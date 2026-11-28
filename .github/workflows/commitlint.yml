@@ -18,7 +18,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          re='^(feat|fix|docs|chore|refactor|test|perf|ci|build)(\([a-z0-9._/-]+\))?!?: ([^.[:space:]]|[^[:space:]].*[^.[:space:]])$'
+          re='^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: ([^.[:space:]]|[^[:space:]].*[^.[:space:]])$'
           bad=0
           check() {
             if [ "${#1}" -gt 72 ] || ! printf '%s' "$1" | grep -Eq "$re"; then
