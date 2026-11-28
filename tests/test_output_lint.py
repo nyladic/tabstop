@@ -205,6 +205,11 @@ def stored_spans(db) -> set[str]:
     return spans
 
 
+def bare_screen(text: str) -> str:
+    """A lint-mode screen without its marks and colours, to compare with the plain one."""
+    return SGR.sub("", text.replace(MARKS[0], "").replace(MARKS[1], ""))
+
+
 def check(
     route: lint_routes.Route,
     text: str,
@@ -213,7 +218,7 @@ def check(
 ) -> list[str]:
     """The checks on one route. `text` ran in lint mode, with cleaned user text between marks,
     and `plain` is the same route without lint mode."""
-    bare = SGR.sub("", text.replace(MARKS[0], "").replace(MARKS[1], ""))
+    bare = bare_screen(text)
     found = raw_breaches(route.name, bare, route.allows) + shown_breaches(
         route.name, bare, route.shows
     )
@@ -240,7 +245,13 @@ def check(
         leaked = sorted((shingles(ids_gone) & set(spans) | whole) - typed_runs)
         found += [f"unclassified stored text in {route.name}: {run!r}" for run in leaked[:3]]
     if plain is not None and route.name not in CHANGES and plain != bare and '"as_of"' not in bare:
-        found.append(f"lint mode changed the screen in {route.name}")
+        first = next(
+            (pair for pair in zip(plain.split("\n"), bare.split("\n")) if pair[0] != pair[1]),
+            (plain[-60:], bare[-60:]),
+        )
+        found.append(
+            f"lint mode changed the screen in {route.name}, {first[0]!r} became {first[1]!r}"
+        )
     if not route.json:
         found += prose_breaches(route.name, program)
     return found
@@ -439,7 +450,12 @@ class OutputLint(textcanary.TextCase):
         found = []
         for route in routes:
             plain = None if route.name in CHANGES else self.run_any(route, info)
-            found += check(route, self.run_any(route, info, lint=True), plain, spans)
+            text = self.run_any(route, info, lint=True)
+            if plain is not None and plain != bare_screen(text):
+                # a relative age such as "3 min ago" can turn between the two runs on a slow
+                # machine, so the plain screen is taken once more after the lint run
+                plain = self.run_any(route, info)
+            found += check(route, text, plain, spans)
         return found
 
     def report(self, found: list[str]) -> None:
