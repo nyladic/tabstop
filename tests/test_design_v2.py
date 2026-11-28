@@ -15,13 +15,12 @@ import shlex
 import subprocess
 import sys
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fake import FakeSession
 from globalkit import old_global_install
 from tabstop.cli import help
 from tabstop.core import textclean
@@ -47,10 +46,8 @@ from v2kit import (
     plain,
     row,
     rows,
-    short_date,
     wrap,
 )
-from fake import answer, call
 
 TODAY = "today"
 PROOF_KEYS = (KEYS - {"version", "project"}) | {"failed"}
@@ -178,7 +175,6 @@ class Overview(World):
         self.build()
         self.assertEqual(plain(self.run_tty(columns=30)), self.overview(width=40))
 
-
     def test_a_problem_is_a_plain_row_and_does_not_need_you(self):
         self.make("alpha", cwd="/work/alpha").ai(
             "tabstop state: here\ntabstop decided broken format"
@@ -233,7 +229,6 @@ class Overview(World):
         self.assertEqual(api["proof"]["failed"], ["test_limit"])
 
 
-
 class Status(World):
     def status_api(self, width=96):
         width = max(min(width, 96), 40)
@@ -255,7 +250,6 @@ class Status(World):
     def test_failing_project_matches_the_mockup(self):
         self.build()
         self.assertEqual(clocked(self.out("status", "api")), clocked(self.status_api()))
-
 
     def test_untested_project_matches_the_mockup(self):
         self.build()
@@ -289,7 +283,6 @@ class Status(World):
         self.assertEqual(
             clocked(self.out("status", "hist")), blocks([header("status", "hist")], *groups)
         )
-
 
     def test_empty_project_is_one_sentence(self):
         self.build()
@@ -396,7 +389,6 @@ class Status(World):
         self.assertEqual(labels, ["now", "decided", "rule"])
 
 
-
 class Todo(World):
     def lists(self, sources=False):
         d = TODAY if sources else ""
@@ -442,14 +434,6 @@ class Todo(World):
                 ),
             ],
         ]
-
-
-
-
-
-
-
-
 
 
 class Check(World):
@@ -499,8 +483,6 @@ class Check(World):
 
 
 class Fix(World):
-
-
     def test_forget_names_the_note_type(self):
         self.build()
         ref = self.ref("no comments in v1, to keep moderation out")
@@ -532,7 +514,6 @@ class Fix(World):
         text = result.stderr + result.stdout
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(text[:1].isupper(), repr(text))
-
 
 
 class Search(World):
@@ -679,22 +660,9 @@ class Show(World):
         self.assertIn(line(None, "", "tabstop decided: test it", named=False), got.splitlines())
 
 
-
 class Report(World):
     def day(self):
         return day_word(date.today())
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class Review(World):
@@ -705,9 +673,6 @@ class Review(World):
         self.make("notes2", cwd="/work/notes", at=RECENT).typed("still working")
         self.run_tabstop("read")
         return (RECENT - timedelta(days=30, minutes=-2)).astimezone().date()
-
-
-
 
 
 class InstallKit(World):
@@ -762,12 +727,13 @@ class Install(InstallKit):
         )
         self.assertEqual(self.out("install", str(folder), tty=True), want)
 
-
     def test_missing_command_says_how_to_run_it(self):
         folder = self.folder()
         self.pin_path(False)
         got = self.out("install", str(folder), tty=True).splitlines()
-        full = textclean.home(f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}")
+        full = textclean.home(
+            f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}"
+        )
         self.assertEqual(got[-1], "To turn it off, run tabstop uninstall ~/proj/notes.")
         self.assertEqual(got[-2], "")
         self.assertEqual(
@@ -841,7 +807,8 @@ class Uninstall(InstallKit):
         notice = [part for part in paragraphs if "still reads all folders" in part]
         self.assertEqual(
             " ".join(" ".join(notice).split()),
-            f"Tabstop still reads all folders. To keep this one out, run tabstop ignore {self.under_home(folder)}.",
+            "Tabstop still reads all folders. To keep this one out, "
+            f"run tabstop ignore {self.under_home(folder)}.",
         )
         return "\n\n".join(part for part in paragraphs if part not in notice) + "\n"
 
@@ -878,7 +845,10 @@ class Uninstall(InstallKit):
         self.five()
         folder = self.folder("shop")
         flat = " ".join(self.out("uninstall", str(folder), tty=True).split())
-        say = f"Tabstop still reads all folders. To keep this one out, run tabstop ignore {self.under_home(folder)}."
+        say = (
+            "Tabstop still reads all folders. To keep this one out, "
+            f"run tabstop ignore {self.under_home(folder)}."
+        )
         self.assertTrue(
             flat.endswith(f"{say} To turn it back on, run tabstop install ~/proj/shop."), flat
         )
@@ -888,7 +858,10 @@ class Uninstall(InstallKit):
         folder = self.folder()
         self.run_tabstop("install", str(folder), tty=True)
         out = self.out("uninstall", str(folder), tty=True)
-        say = f"Tabstop still reads all folders. To keep this one out, run tabstop ignore {self.under_home(folder)}."
+        say = (
+            "Tabstop still reads all folders. To keep this one out, "
+            f"run tabstop ignore {self.under_home(folder)}."
+        )
         self.assertTrue(" ".join(out.split()).endswith(say), out)
 
     def test_no_other_folders_is_one_sentence(self):
@@ -975,8 +948,6 @@ class Init(World, Fake):
         s.typed("we should use sqlite")
         s.ai("Agreed.")
         self.run_tabstop("read")
-
-
 
 
 class Codex(InstallKit):
@@ -1110,7 +1081,6 @@ class Help(World):
             self.assertLessEqual(max(len(x) for x in got.splitlines()), max(min(width, 96), 40))
 
 
-
 class Hooks(World):
     def card(self, cwd="/work/api", on_path=True, **env):
         self.pin_path(on_path)
@@ -1118,8 +1088,6 @@ class Hooks(World):
         result = self.run_tabstop("hook", stdin=json.dumps({"cwd": cwd}))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-
-
 
     def test_helper_lines_say_tabstop_when_it_is_a_command(self):
         self.build()
@@ -1136,10 +1104,6 @@ class Hooks(World):
         self.assertIn(f"See one with {real} status <name>", got)
 
 
-
-
-
-
 class Tags(World):
     def status(self, reply, name="t"):
         s = self.make(name, cwd="/work/tagged", at=self.at(5))
@@ -1147,13 +1111,6 @@ class Tags(World):
         s.ai(reply)
         self.run_tabstop("read")
         return self.data("status", "tagged")
-
-
-
-
-
-
-
 
 
 class Cross(World):
@@ -1178,13 +1135,6 @@ class Cross(World):
         for args, text in shown.items():
             self.assertTrue(text.strip(), f"tabstop {' '.join(args)} printed nothing")
         return shown
-
-
-
-
-
-
-
 
 
 class ProofStates(World):
@@ -1254,7 +1204,6 @@ class ProofStates(World):
             if part.splitlines()[0].startswith(name + " "):
                 return part.splitlines()
         return []
-
 
     def test_the_card_has_a_line_only_for_stale_failed_and_failure_then_edit(self):
         states = self.states()
@@ -1417,7 +1366,6 @@ class FoldersMore(InstallKit):
         )
         self.assertEqual(self.out("folders"), want)
 
-
     def test_it_reads_only_and_runs_no_model(self):
         import hashlib
 
@@ -1458,14 +1406,11 @@ class TagsMore(World, Fake):
     def open_texts(self):
         return [n["text"] for n in self.data("status", "tagged")["open"]]
 
-
-
     def test_a_stopped_note_replaces_a_state_note_as_the_current_one(self):
         self.make("t0", cwd="/work/tagged", at=self.at(30)).ai("tabstop state: first")
         self.make("t1", cwd="/work/tagged", at=self.at(20)).ai("tabstop stopped: second")
         self.run_tabstop("read")
         self.assertEqual([n["text"] for n in self.data("status", "tagged")["state"]][-1], "second")
-
 
     def test_readme_and_docs_teach_only_the_new_tags(self):
         root = Path(__file__).resolve().parent.parent
@@ -1475,11 +1420,7 @@ class TagsMore(World, Fake):
             self.assertNotIn("tabstop state:", text, path.name)
 
 
-
-
-
 class NarrowEverywhere(InstallKit):
-
     def run_tty_both(self, *arguments, columns):
         """The command's stdout and stderr together, on a terminal of a known width."""
         leader, follower = pty.openpty()
@@ -1499,10 +1440,6 @@ class NarrowEverywhere(InstallKit):
         return raw.decode().replace("\r\n", "\n")
 
 
-
-
-
-
 class SearchFooter(World, Fake):
     def test_the_footer_names_the_first_displayed_result_a_note(self):
         self.build()
@@ -1518,13 +1455,10 @@ class SearchFooter(World, Fake):
         self.assertEqual(lines[-1], "To read a whole turn, run tabstop show blog-1.")
 
 
-
 class TagLifecycle(World):
     def write(self, name, minutes, text):
         self.make(name, cwd="/work/tagged", at=self.at(minutes)).ai(text)
         self.run_tabstop("read")
-
-
 
     def test_was_replaces_in_both_directions_for_decisions_and_rules(self):
         """Guard: already holds on the old code; protects compatibility."""
@@ -1550,9 +1484,6 @@ class TagLifecycle(World):
         self.assertIn("tabstop decided:", card)
 
 
-
-
-
 class WorstCaseWidths(World):
     LONG = "averylongprojectname"
 
@@ -1568,8 +1499,6 @@ class WorstCaseWidths(World):
     def names(self, shown):
         nw = min(len(self.LONG) + 2, 18, max(shown // 3, 9))
         return nw, self.LONG  # a name wider than its column goes on a line of its own
-
-
 
 
 class MigrationAgents(World):
@@ -1642,7 +1571,6 @@ class MigrationAgents(World):
         keys = ("state", "open", "decisions", "rules", "done", "problems")
         return {key: data[key] for key in keys}
 
-
     def test_a_schema_12_store_with_agent_records_reaches_13_intact(self):
         run = self.make_agent()
         self.run_tabstop("agents", "--since", "2020-01-01")
@@ -1693,8 +1621,6 @@ class CrossSetup(InstallKit):
         for name, text in shown.items():
             self.assertTrue(text.strip(), f"tabstop {name} printed nothing")
         return shown
-
-
 
     def test_errors_start_with_the_prefix_and_fit_the_width(self):
         self.build()
@@ -1749,7 +1675,9 @@ class CrossSetup(InstallKit):
         self.out("status", "blog")  # a command reads the new session
         ref = self.ref("status answers are short lines only.")
         asked = self.prompt("forget", ref).stdout
-        self.assertIn(f"{ref}, status answers are short lines only? [y/N] Nothing was changed.", asked)
+        self.assertIn(
+            f"{ref}, status answers are short lines only? [y/N] Nothing was changed.", asked
+        )
         asked = self.prompt("erase", ref).stdout
         self.assertIn(f"{ref}, status answers are short lines only, for good? [y/N] ", asked)
         self.assertNotIn(".?", asked)
@@ -1790,7 +1718,6 @@ class CrossSetup(InstallKit):
         wrapped = [x for x in got if x.startswith(" ") and x.strip()]
         self.assertTrue(wrapped)
         self.assertTrue(all(len(x) - len(x.lstrip()) in (12, 14) for x in wrapped), wrapped)
-
 
 
 if __name__ == "__main__":

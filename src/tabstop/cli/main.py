@@ -64,6 +64,11 @@ def contract_call(arguments: list[str]) -> bool:
 class Parser(argparse.ArgumentParser):
     """Report a wrong command line in Tabstop's style, with the usual exit code."""
 
+    def __init__(self, *args, **kwargs) -> None:
+        if sys.version_info >= (3, 14):  # Tabstop styles its own help, never argparse's colours
+            kwargs["color"] = False
+        super().__init__(*args, **kwargs)
+
     def format_help(self) -> str:
         """The top-level help is the grouped guide; each command keeps its own usage."""
         if self.prog == "tabstop":
@@ -158,8 +163,6 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
     return parser, subs
 
 
-
-
 def add_reading_arguments(subs: dict[str, Parser]) -> None:
     """Add the options of the commands that read: status, search, show and whats-new."""
     subs["check"].add_argument("project", nargs="?", help="the project's name")
@@ -239,8 +242,8 @@ def add_action_arguments(subs: dict[str, Parser]) -> None:
                 "also read Codex CLI sessions beside Claude Code's, which are its session list "
                 "and the sessions of your chosen projects"
                 if name == "install"
-                else "stop reading the selected Codex home. Other registered homes stay on, and so do "
-                "Claude Code's sessions"
+                else "stop reading the selected Codex home. Other registered homes stay on, "
+                "and so do Claude Code's sessions"
             ),
         )
     subs["install"].add_argument(
@@ -453,7 +456,7 @@ def run_contract(command: str, options, as_json: bool) -> None:
     run_command(db, command, options, as_json)
 
 
-def run_with_store(command: str, options, as_json: bool) -> None:
+def run_with_store(command: str, options, as_json: bool) -> None:  # noqa: PLR0912 - one flat command dispatch
     from tabstop.cli.commands.status import first_run_line, off_data, off_message
     from tabstop.store import migrations
 

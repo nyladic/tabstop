@@ -106,9 +106,7 @@ def check_status(case, doc):
         keys(
             case,
             project,
-            (
-                "name branch last_active stopped_at decided rules commits tests problems"
-            ).split(),
+            ("name branch last_active stopped_at decided rules commits tests problems").split(),
         )
         clean(case, project["name"], 400)
         clean(case, project["branch"], 400, empty=True)
@@ -235,18 +233,27 @@ class Contract(Screen):
             check(self, doc)
         return found.returncode, doc, found.stderr
 
+    def answered(self, doc: dict) -> dict:
+        """A document a test reads as a success. An error fails with its own message, so the
+        cause shows on any platform instead of a missing key."""
+        if doc.get("kind") == "error":
+            self.fail(f"the contract answered an error, {doc['error']}")
+        return doc
+
     def status(self, *project):
-        return self.call("status", "--json", *(("--", *project) if project else ()))[1]
+        return self.answered(
+            self.call("status", "--json", *(("--", *project) if project else ()))[1]
+        )
 
     def search(self, query):
-        return self.call("search", "--json", "--", query)[1]
+        return self.answered(self.call("search", "--json", "--", query)[1])
 
     def show(self, ref):
         return self.call("show", "--json", "--", ref)
 
     def new(self, since=None):
         arguments = ["whats-new", "--json", *(["--since", since] if since else [])]
-        return self.call(*arguments)[1]
+        return self.answered(self.call(*arguments)[1])
 
     def talk(self, name, cwd, *lines, at=RECENT, ai=True):
         """One session that says its lines. Names are long so their ids are 6 characters or more."""
@@ -321,7 +328,8 @@ class Contract(Screen):
 
 
 class Golden(unittest.TestCase):
-    """The documents the reader program's own tests decode, checked by the same rules as our output."""
+    """The documents the reader program's own tests decode, checked by the same rules as our
+    output."""
 
     FIXTURES = Path(__file__).resolve().parent / "fixtures" / "contract"
 
@@ -1302,7 +1310,10 @@ class Ids(Contract):
 
     def test_an_item_whose_id_prints_like_a_message_is_left_out_and_reported(self):
         self.talk(
-            "shopsession", "/work/shop", "tabstop decided: pineapple todo", "tabstop decided: kept todo"
+            "shopsession",
+            "/work/shop",
+            "tabstop decided: pineapple todo",
+            "tabstop decided: kept todo",
         )
         note = self.ref_of("shop", "decided", "pineapple")
         s = FakeSession(self.root, "othersession", cwd="/work/shop", at=RECENT)
@@ -1454,7 +1465,9 @@ class Cursor(Contract):
     def test_more_than_fifty_new_events_give_the_newest_fifty_and_the_count(self):
         self.three()
         first = self.new()
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         doc = self.new(first["cursor"])
         self.assertEqual((len(doc["events"]), doc["dropped"]), (50, 10))
         self.assertEqual(doc["events"][-1]["text"], "decided: bulk 59")
@@ -1462,7 +1475,9 @@ class Cursor(Contract):
         self.assertEqual(self.new(doc["cursor"])["events"], [])
 
     def test_a_first_call_with_many_events_gives_the_newest_fifty_and_no_dropped(self):
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         doc = self.new()
         self.assertEqual((len(doc["events"]), doc["dropped"], doc["reset"]), (50, 0, False))
         self.assertEqual(
@@ -1481,7 +1496,6 @@ class Cursor(Contract):
         original.close()
         self.env["TABSTOP_DB"] = str(copy)
         self.assertEqual(self.new(first["cursor"]), same)
-
 
     def test_filtered_out_rows_do_not_move_the_cursor(self):
         self.three()
@@ -1512,9 +1526,6 @@ class EventKinds(Contract):
         self.add_run("shop", "pytest -q", "passed", RECENT - timedelta(hours=1))
         events = [e for e in self.new()["events"] if e["type"] == "test"]
         self.assertEqual([e["text"] for e in events], ["pytest -q passed"])
-
-
-
 
     def test_an_event_text_is_cut_to_120_bytes_with_dots(self):
         self.talk("shopsession", "/work/shop", "tabstop decided: " + "word " * 60)
@@ -1550,7 +1561,6 @@ class EventIds(Contract):
         self.assertEqual([e["id"] for e in events], [f"t{number:08d}"])
 
 
-
 class NoCommitEvents(Contract):
     def test_commits_are_not_events_in_contract_1(self):
         folder = self.repo("shop", commits=3)
@@ -1567,7 +1577,9 @@ class Redaction(Contract):
     def test_an_item_text_with_a_token_becomes_the_marker_in_every_secret_shape(self):
         for name, secret in SECRETS.items():
             with self.subTest(name):
-                self.talk(f"{name}session", f"/work/{name}", f"tabstop decided: rotate {secret} now")
+                self.talk(
+                    f"{name}session", f"/work/{name}", f"tabstop decided: rotate {secret} now"
+                )
                 project = self.status(name)["projects"][0]
                 self.assertEqual(project["decided"][0]["text"], "[redacted]")
                 self.check_clean(project)
@@ -1692,7 +1704,9 @@ class Structural(Contract):
         self.assertEqual(doc["dropped"], 1)
 
     def test_a_status_item_with_an_unusable_id_is_left_out_and_reported(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute("UPDATE note_rows SET ref = 'o1' WHERE text = 'fine one'")
@@ -1702,7 +1716,9 @@ class Structural(Contract):
         self.assertTrue([p for p in project["problems"] if "left out" in p])
 
     def test_an_unparsable_time_drops_the_entry(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute("UPDATE note_rows SET at = 'sometime' WHERE text = 'fine one'")
@@ -1966,7 +1982,9 @@ class ShowHidden(Contract):
 
 class EmptyAfterCleaning(Contract):
     def test_a_note_with_only_control_characters_is_left_out_and_counted(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: \x07\x07", "tabstop decided: kept one")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: \x07\x07", "tabstop decided: kept one"
+        )
         project = self.status("shop")["projects"][0]
         self.assertEqual([i["text"] for i in project["decided"]], ["kept one"])
         doc = self.new()
@@ -1986,7 +2004,9 @@ class StructuralOutcomes(Contract):
     def test_dropped_counts_both_the_overflow_and_the_unusable_entries(self):
         self.talk("firstsession", "/work/shop", "tabstop decided: before")
         first = self.new()
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute(
@@ -2045,7 +2065,9 @@ class EdgeCases(Contract):
         self.assertEqual(self.search("needle")["results"][0]["snippet"], "[redacted]")
 
     def test_a_time_with_no_utc_form_drops_the_entry_not_the_call(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: odd one", "tabstop decided: fine one")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: odd one", "tabstop decided: fine one"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         self.store("UPDATE note_rows SET at = '0001-01-01T00:00:00+01:00' WHERE text = 'odd one'")
         doc = self.new()
@@ -2225,14 +2247,59 @@ class NoUserWrites(Contract):
                 "ALTER TABLE meta ADD COLUMN y",
                 "PRAGMA user_version = 1",
                 "PRAGMA wal_checkpoint",
+                "PRAGMA writable_schema = ON",
+                "UPDATE sqlite_master SET sql = 'CREATE TABLE meta (x)' WHERE name = 'meta'",
+                "UPDATE sqlite_schema SET sql = 'CREATE TABLE meta (x)' WHERE name = 'meta'",
+                "ATTACH DATABASE 'sqlite_temp_master' AS aux",
+                "ATTACH DATABASE ':memory:' AS aux",
+                "VACUUM",
+                "VACUUM INTO 'copy.db'",
             ):
                 with self.assertRaises(sqlite3.DatabaseError, msg=sql):
                     db.execute(sql)
             db.execute("CREATE TEMP TABLE scratch AS SELECT 1 AS x")
             self.assertEqual(db.execute("SELECT x FROM scratch").fetchone()[0], 1)
+            db.execute("CREATE TEMP TABLE listed AS SELECT value FROM json_each(?)", ("[7, 8]",))
+            self.assertEqual(db.execute("SELECT SUM(value) FROM listed").fetchone()[0], 15)
+            # a temporary trigger or view is the call's own, but what it does to the store is not
+            db.execute(
+                "CREATE TEMP TRIGGER carry AFTER INSERT ON scratch BEGIN "
+                "INSERT INTO meta (key, value) VALUES ('carried', 1); END"
+            )
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("INSERT INTO scratch VALUES (2)")
+            db.execute("CREATE TEMP VIEW seen AS SELECT key FROM main.meta")
+            db.execute(
+                "CREATE TEMP TRIGGER unsee INSTEAD OF DELETE ON seen BEGIN "
+                "DELETE FROM meta WHERE key = old.key; END"
+            )
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("DELETE FROM seen")
         finally:
             db.close()
         self.assertEqual(self.files(), before)
+
+    def test_the_schema_step_of_a_table_valued_function_is_not_a_write(self):
+        """SQLite before 3.41 reports declaring json_each's table on first use as updates of
+        main.sqlite_master, so the authorizer lets those through. A real change of the schema still
+        needs a CREATE, DROP or ALTER action or writable_schema, which it refuses."""
+        for column in ("type", "name", "tbl_name", "rootpage", "sql"):
+            self.assertEqual(
+                connection.reads_only(sqlite3.SQLITE_UPDATE, "sqlite_master", column, "main", None),
+                sqlite3.SQLITE_OK,
+            )
+        for action, first in (
+            (sqlite3.SQLITE_UPDATE, "meta"),
+            (sqlite3.SQLITE_INSERT, "sqlite_master"),
+            (sqlite3.SQLITE_DELETE, "sqlite_master"),
+            (sqlite3.SQLITE_CREATE_TABLE, "t"),
+            (sqlite3.SQLITE_CREATE_VTABLE, "t"),
+        ):
+            self.assertEqual(
+                connection.reads_only(action, first, None, "main", None),
+                sqlite3.SQLITE_DENY,
+                (action, first),
+            )
 
     @unittest.skipUnless(hasattr(sqlite3.Connection, "setconfig"), "needs Python 3.12")
     def test_a_call_never_checkpoints_a_log_another_process_left(self):
@@ -2562,7 +2629,6 @@ class ContractFields(Contract):
         self.assertEqual(seen, set(FIELDS))
 
 
-
 class InitMoments(Contract):
     """An init import is an authorized event too, so its time counts as a moment."""
 
@@ -2574,4 +2640,3 @@ class InitMoments(Contract):
         fake.write_text("#!/bin/sh\ncat > /dev/null\nprintf 'tabstop decided: write docs\\n'\n")
         fake.chmod(0o755)
         self.env.update(PATH=f"{folder}:{self.env['PATH']}")
-

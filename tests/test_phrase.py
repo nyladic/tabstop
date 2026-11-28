@@ -78,9 +78,6 @@ def sites() -> Counter:
 
 
 class Phrase(unittest.TestCase):
-
-
-
     def test_tabstop_db_does_not_change_fallback(self):
         """STRICT is never read from the environment, so a user's TABSTOP_DB keeps the fallback."""
         code = (

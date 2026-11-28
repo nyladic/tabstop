@@ -167,7 +167,9 @@ def read_status(db, ctx, name, now, as_json: bool, options: tuple, outcome: dict
     outcome.clear()
     target = name or here_project(db)  # this attempt's own, so a retry resolves it again
     outcome["target"] = target
-    outcome["here"] = not name  # the current folder, named to a person as this folder, never by its ID
+    outcome[
+        "here"
+    ] = not name  # the current folder, named to a person as this folder, never by its ID
     if not target:
         outcome["nowhere"] = True
         return readtypes.Rendered("")
@@ -262,4 +264,3 @@ def overview_command(db, as_json: bool, everything: bool) -> None:
             )
 
     in_snapshot(db, body)
-

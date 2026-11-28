@@ -4,7 +4,7 @@ and no model is called."""
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
-from tabstop.cli.output import fail, say, say_laid_out, show_json, styler, terminal_width
+from tabstop.cli.output import fail, say_laid_out, show_json, styler, terminal_width
 from tabstop.cli.snapshot import in_snapshot
 from tabstop.core import agents as core
 from tabstop.core import snapshots

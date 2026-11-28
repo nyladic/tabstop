@@ -29,8 +29,6 @@ class Suggest(Proof):
         out = self.run_tabstop(*arguments)
         return out.returncode, " ".join(out.stderr.split())
 
-
-
     def test_a_typo_suggests(self):
         for arguments in (("status", "alpa"), ("check", "alpa")):
             code, err = self.said(*arguments)

@@ -31,7 +31,9 @@ class RichStatus(Screen):
         self.assertEqual(len(data["tests"]), 7)
         self.assertEqual(set(data["tests"][0]), {"at", "result", "command"})
         self.assertEqual(len(data["commits"]), 9)
-        self.assertTrue(all(set(c) == {"sha", "subject", "at"} and c["at"] for c in data["commits"]))
+        self.assertTrue(
+            all(set(c) == {"sha", "subject", "at"} and c["at"] for c in data["commits"])
+        )
 
     def test_rich_status_gives_commits_for_a_project_with_no_notes(self):
         folder = self.repo(commits=3)

@@ -9,7 +9,6 @@ import json
 import re
 import sys
 import unittest
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,12 +76,6 @@ class Clean(CliTest):
         return found
 
 
-
-
-
-
-
-
 class Json(Clean):
     def test_each_command_prints_one_object_with_version_1(self):
         self.fill()
@@ -93,23 +86,13 @@ class Json(Clean):
             self.assertEqual(data["version"], 1, arguments)
             self.assertEqual(result.stdout.count("\n"), 1, arguments)
 
-
-
-
-
     def test_errors_go_to_stderr_and_stdout_stays_empty(self):
         self.fill()
-        for arguments in (
-            ["status", "nosuchproject"],
-        ):
+        for arguments in (["status", "nosuchproject"],):
             result = self.run_tabstop(*arguments, "--json", *rich(arguments))
             self.assertNotEqual(result.returncode, 0, arguments)
             self.assertEqual(result.stdout, "", arguments)
             self.assertTrue(result.stderr, arguments)
-
-
-
-
 
     def test_commands_without_json_refuse_it(self):
         result = self.run_tabstop("install", "--json", tty=False)
@@ -141,7 +124,6 @@ class Json(Clean):
             "keep the headings plain", unquoted(data["messages"])
         )  # the person's last words stay in --json; the screen leaves them out
 
-
     def test_search_json_text_is_cut_like_the_text(self):
         self.session("a").typed("pineapple " + "word " * 100)
         shown = self.text_of("search", "pineapple").splitlines()[2]
@@ -152,8 +134,6 @@ class Json(Clean):
         )
         self.assertLessEqual(len(hit["excerpt"]), 340)
         self.assertIn("pineapple word", shown)
-
-
 
 
 if __name__ == "__main__":

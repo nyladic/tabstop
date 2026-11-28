@@ -17,6 +17,7 @@ from tabstop.core.viewfindings import (
     stored_findings,
 )
 from tabstop.core.viewnotes import (
+    RETIRED_TYPES,
     apply_references,
     distinct_notes,
     file_notes,
@@ -24,7 +25,6 @@ from tabstop.core.viewnotes import (
     replacement_versions,
     status_item,
     unnoted_turns,
-    RETIRED_TYPES,
     without_retired,
 )
 from tabstop.core.viewprojects import (

@@ -27,7 +27,7 @@ AI coding sessions end mid-task. The next one starts from zero, and across sever
 
 Claude Code sessions are read through hooks. Codex CLI sessions are read from their transcripts, as Tabstop installs no Codex hooks yet, and only after you run `tabstop install --codex`. Tabstop calls no model, has no telemetry, sync or update check of its own, and it runs your `git`.
 
-Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.13 but is not supported yet.
+Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
 
 ## Install
 

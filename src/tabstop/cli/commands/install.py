@@ -10,11 +10,11 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from tabstop.cli import emit, style
-from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands import folders as folders_module
+from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands.folders import installed
 from tabstop.cli.output import fail, screen_width, styler
 from tabstop.cli.settings import (
@@ -153,7 +153,7 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     target = refuse_outside_link(path, folder, retry) if folder else path  # what is read is written
     settings = read_settings(target, retry)
     style_target = check_style(named, settings, retry) if status_style else None
-    made = bool(style_target) and style.is_ours(style_target) is None
+    made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
     hooks = without_ours(settings.get("hooks", {}))
     for event, command, seconds in (
@@ -261,7 +261,10 @@ def uninstalled_text(
     if folder and everything and projects.is_ignored(root, list(ignored)):
         say = f"Tabstop still reads {reads}, and this one stays out because it is ignored."
     elif folder and everything:
-        say = f"Tabstop still reads {reads}. To keep this one out, run tabstop ignore {command_path(root)}."
+        say = (
+            f"Tabstop still reads {reads}. To keep this one out, "
+            f"run tabstop ignore {command_path(root)}."
+        )
     else:
         say = ""
     still = grid.wrapped(say, width) if say else []
@@ -430,7 +433,8 @@ def legacy_hook_folders(root: str) -> list[str]:
 
 def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
     """The folders whose settings this uninstall cleans, and those that had an empty `hooks`
-    setting before install, with the events that were empty lists. Each folder install changed for the project is one, as is the folder
+    setting before install, with the events that were empty lists. Each folder install changed
+    for the project is one, as is the folder
     named, whose own settings may hold hooks an older install wrote, and for a project with no
     record, every folder in the project that holds Tabstop's hooks, since a project can hold both
     an older install and a newer one."""
@@ -449,13 +453,15 @@ def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
     return list(dict.fromkeys([*recorded, os.path.realpath(folder)])), empty
 
 
-def uninstall(folder: str | None) -> None:
+def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
     """Remove only Tabstop's hooks, from every settings file install changed for the project.
     Notes stay until the user deletes them."""
     retry = f"tabstop uninstall {command_path(folder)}" if folder else "tabstop uninstall --global"
-    empty: dict[str, list[str]] = {}
+    empty: dict[Any, list[str]] = {}
+    places: list[str | None]
     if folder:
-        places, empty = uninstall_targets(folder)
+        found_places, empty = uninstall_targets(folder)
+        places = [*found_places]
     else:
         places = [None]
         connection.connect().close()  # a store that cannot be opened is found before any change
@@ -515,7 +521,7 @@ def uninstall(folder: str | None) -> None:
     emit.line(screen)
 
 
-def switch(command: str, options) -> None:
+def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, split would hide the order
     """Turn Tabstop on or off for one explicit folder, refusing what the user cannot mean."""
     folders = list(options.folder or [])
     if options.codex and not (folders or options.here or getattr(options, "everywhere", False)):

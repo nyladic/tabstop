@@ -41,7 +41,6 @@ class RepeatedActions(CliTest):
         self.assertNotIn("Brought back", again.stdout)
 
 
-
 class EraseAsks(CliTest):
     def setUp(self):
         super().setUp()
@@ -96,7 +95,8 @@ class SinceLine(unittest.TestCase):
             since_note(files=1, unknown="no commits yet"), "1 uncommitted file (no commits yet)"
         )
         self.assertEqual(
-            since_note(messages=1, files=2), "1 message from you since this note, 2 uncommitted files"
+            since_note(messages=1, files=2),
+            "1 message from you since this note, 2 uncommitted files",
         )
         self.assertEqual(
             since_note(turns=1, anchor="the newest note"), "1 turn used file tools with no note"
@@ -115,12 +115,10 @@ class DidYouMean(Screen):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Did you mean", result.stderr)
 
-
     def test_a_far_miss_flag_adds_no_line(self):
         result = self.run_tabstop("status", "--bogus")
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Did you mean", result.stderr)
-
 
 
 class IgnoreTwice(CliTest):
@@ -243,8 +241,6 @@ class UnforgetKeepsItsChecks(CliTest):
             result = self.run_tabstop(command, full, "--yes")
             self.assertEqual(result.returncode, 2, command)
             self.assertIn("belongs to two different records", result.stderr)
-
-
 
 
 class HelpText(CliTest):

@@ -9,7 +9,6 @@ import importlib.util
 import json
 import os
 import pty
-import re
 import shutil
 import subprocess
 import sys
@@ -28,14 +27,14 @@ from fake import START, FakeSession
 from fake import seed as fake_seed
 from tabstop.core import view as tabstop_view
 from tabstop.core import viewtypes
-from tabstop.core.notes import note_ref, parse_line, parse_reply
+from tabstop.core.notes import note_ref, parse_line
 from tabstop.hooks import session
 from tabstop.render import card as render_card
 from tabstop.render import status
 from tabstop.render import text as render_text
 from tabstop.render.grid import MAX_WIDTH, Grid
-from tabstop.store import actions, connection, reader
-from v2kit import blocks, header, line
+from tabstop.store import connection, reader
+from v2kit import line
 
 NOW = START + timedelta(hours=2)
 ALPHA = tabstop_projects.project_id("/work/alpha")
@@ -72,23 +71,6 @@ class Store(unittest.TestCase):
         reader.read_all(self.db, self.root, now)
         return tabstop_view.view(self.db, now)
 
-    def record(self, now=NOW):
-        return tabstop_ask.build_record(self.db, self.read(now), ALPHA, now)
-
-    def ask(self, ids, now=NOW, **kwargs):
-        seen = self.read(now)
-        calls = []
-
-        def fake(message, schema=""):
-            calls.append((message, schema))
-            return {"ids": ids}
-
-        with mock.patch.object(tabstop_ask, "ask_claude", fake):
-            text = tabstop_ask.ask(
-                self.db, seen, ALPHA, seen.names[ALPHA], "what do we use?", now=now, **kwargs
-            )
-        return text, calls
-
 
 class NoChat(unittest.TestCase):
     def test_no_chat_module_remains(self):
@@ -111,13 +93,6 @@ class Record(Store):
     pass
 
 
-
-
-
-
-
-
-
 class Validation(Store):
     def setUp(self):
         super().setUp()
@@ -128,18 +103,8 @@ class Validation(Store):
         self.two = note_ref("rule", a.ai("tabstop rule: no new dependencies"), 0)
 
 
-
-
-
 class Output(Store):
     pass
-
-
-
-
-
-
-
 
 
 class Rows(unittest.TestCase):
@@ -281,7 +246,6 @@ class Status(Store):
 
 
 class Instruction(unittest.TestCase):
-
     def test_the_short_note_line_comes_right_before_the_writing_rule(self):
         lines = session.NOTE_INSTRUCTION.splitlines()
         keep = next(
@@ -294,10 +258,8 @@ class Instruction(unittest.TestCase):
             )
         )
 
-
     def test_old_rows_for_another_project_still_load(self):
         self.assertEqual(parse_line("tabstop[other] state: on the docs", "e1", 0).project, "other")
-
 
 
 class Targets(unittest.TestCase):
@@ -412,21 +374,14 @@ print(open({str(self.reply)!r}).read())
         finally:
             os.close(follower)
 
-
     def test_piped_output_has_no_colour(self):
         self.answer({"ids": [self.note]})
         self.assertNotIn("\033", self.run_tabstop("ask", "what do we use", "alpha").stdout)
-
-
-
-
 
     def test_an_unknown_project_is_refused_before_any_call(self):
         result = self.run_tabstop("ask", "q", "ghost")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.seen.exists())
-
-
 
 
 class PromptAtEnd(unittest.TestCase):

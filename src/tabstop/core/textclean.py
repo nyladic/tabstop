@@ -127,13 +127,19 @@ ACCOUNT_HOME = rf"/(?:home|Users)/{_C}*[^{_NOT_NAME}.]"
 _WIN_BAD = r"\\/*?\"<>|\r\n'`()\]}" + chr(58)
 # One character of a spaced name. An apostrophe inside a word and a short parenthesis pair belong
 # to a name, as in a surname with an apostrophe or a name with a note after it. An opening
-# square bracket counts as a plain character only when no closing one follows, so a pair is read whole.
-_WIN_CH = rf"(?:[^{_WIN_BAD}\[]|\[(?![^{_WIN_BAD}]{{0,30}}\])|'(?=\w)|\([^{_WIN_BAD}]{{1,30}}\)|\[[^{_WIN_BAD}]{{1,30}}\])"
+# square bracket counts as a plain character only when no closing one follows, so a pair is
+# read whole.
+_WIN_CH = (
+    rf"(?:[^{_WIN_BAD}\[]|\[(?![^{_WIN_BAD}]{{0,30}}\])|'(?=\w)"
+    rf"|\([^{_WIN_BAD}]{{1,30}}\)|\[[^{_WIN_BAD}]{{1,30}}\])"
+)
 _END = r"(?=[\s.,]*(?:[)'\"`\]}>]|\n|$))"  # a closing quote or bracket, or the line's end, follows
 WINDOWS_HOME = re.compile(
     rf"(?<![\w.~$-])(?:[A-Za-z]{chr(58)}|/mnt/[A-Za-z])[\\/]+(?i:Users)[\\/]+"
     rf"(?:{_WIN_CH}{{1,64}}(?=[\\/])"  # a name with spaces, a separator follows
-    rf"|{_WIN_CH}{{0,63}}(?:[^{_WIN_BAD}\s,.;]|\([^{_WIN_BAD}]{{1,30}}\)|\[[^{_WIN_BAD}]{{1,30}}\]){_END}"  # the path ends at the name
+    # the path ends at the name
+    rf"|{_WIN_CH}{{0,63}}(?:[^{_WIN_BAD}\s,.;]|\([^{_WIN_BAD}]{{1,30}}\)"
+    rf"|\[[^{_WIN_BAD}]{{1,30}}\]){_END}"
     rf"|[^{_WIN_BAD}\s,.;]{{1,64}})"
 )
 # A shell home of a named account, as in ~name/x. A name starts with a letter or underscore, so
@@ -150,8 +156,10 @@ def home(text: str) -> str:
         text = WINDOWS_HOME.sub("~", text)
     if "~" in text:
         text = NAMED_HOME.sub("~", text)
-    if "/home/" not in text and "/Users/" not in text and not any(
-        folder in text for folder in home_folders()
+    if (
+        "/home/" not in text
+        and "/Users/" not in text
+        and not any(folder in text for folder in home_folders())
     ):
         return text
     names = "|".join([ACCOUNT_SPACED, *map(re.escape, home_folders()), ACCOUNT_HOME])
@@ -330,7 +338,7 @@ def _copied(words: list[str], context: list[str]) -> bool:
     return False
 
 
-def flags(raw: str, note_type: str, context: dict | None = None) -> list[str]:
+def flags(raw: str, note_type: str, context: dict | None = None) -> list[str]:  # noqa: ARG001 - kept so every caller passes the note type
     """The note style rules a note's words break, as short phrases, checked mechanically. Code in
     backticks, clock times, file:line references and links are not prose, so their colons count
     for nothing. `context` holds `same`, the folded texts of the standing notes of the same type and

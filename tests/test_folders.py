@@ -392,7 +392,6 @@ class Folders(Case):
         self.assertNotIn(os.path.realpath("/work/ign"), allowed)
         self.assertIn("/work/alpha", allowed)
 
-
     @new
     def test_each_folder_checked_once_per_context(self):
         from unittest import mock
@@ -447,7 +446,6 @@ class Folders(Case):
             "three reads in one context call event_in_scope once per distinct folder in total",
         )
 
-
     @new
     def test_inventory_prune_keeps_live_folders(self):
         self.talk("s1", "/work/alpha", "tabstop open: a")
@@ -492,6 +490,7 @@ class Folders(Case):
             "unignore alone does not unhide stored rows",
         )
         self.assertNotIn("hidden", [s.text for s in self.view().statuses])
+
     @new
     def test_every_allowed_build_clears_the_cache(self):
         """two consecutive builds around a nested-repository change differ, with no cache_clear by

@@ -7,11 +7,11 @@ from tabstop.core.readtypes import Closure, Reduced, Want
 from tabstop.core.slim import replace
 from tabstop.core.viewfindings import stored_findings
 from tabstop.core.viewnotes import (
+    RETIRED_TYPES,
     apply_references,
     note_key,
     replacement_versions,
     status_item,
-    RETIRED_TYPES,
     without_retired,
 )
 from tabstop.core.viewtypes import WORK_NOTES, Finding, Status, finding_refs

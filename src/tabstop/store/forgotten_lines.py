@@ -12,7 +12,9 @@ from tabstop.store import states
 
 
 def hidden_refs(db: sqlite3.Connection) -> set[str]:
-    return {ref for ref, state in states.action_states(db).items() if state.erased or not state.visible}
+    return {
+        ref for ref, state in states.action_states(db).items() if state.erased or not state.visible
+    }
 
 
 def stripped(db: sqlite3.Connection, row, hidden: set[str]) -> tuple[str, bool]:
@@ -32,7 +34,9 @@ def stripped(db: sqlite3.Connection, row, hidden: set[str]) -> tuple[str, bool]:
         return text, False
     lines = text.rstrip().splitlines()
     first = notes.block_start(lines, notes.ATTEMPT)
-    kept = [line for number, line in enumerate(lines) if number < first or number - first not in gone]
+    kept = [
+        line for number, line in enumerate(lines) if number < first or number - first not in gone
+    ]
     return "\n".join(kept).rstrip(), True
 
 

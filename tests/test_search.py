@@ -18,7 +18,7 @@ from tabstop.cli.commands import search
 from tabstop.store import connection, refs, scope
 from test_cli import ROOT, Polish
 from test_output import Screen
-from v2kit import RESET, YELLOW, blocks, header, line
+from v2kit import RESET, YELLOW, header
 
 ROW = (
     r"(?m)^(?:\w+ +)?(?:asked|answered|script) +.*  +(\S+) +"
@@ -40,7 +40,9 @@ class Search(Screen):
         from fake import FakeSession
         from test_cli import RECENT
 
-        old = FakeSession(self.root, "s0", cwd="/work/averyverylongprojectname", at=RECENT - timedelta(days=1))
+        old = FakeSession(
+            self.root, "s0", cwd="/work/averyverylongprojectname", at=RECENT - timedelta(days=1)
+        )
         old.typed("kiwi long")
         for number in range(3):
             self.session(f"s{number + 1}").typed(f"kiwi short {number}")
@@ -369,15 +371,6 @@ class Show(Screen):
         self.assertIn("show", self.run_tabstop("--help").stdout)
 
 
-
-
-
-
-
-
-
-
-
 class Footers(Screen):
     """A blank line comes before every footer or hint block."""
 
@@ -389,7 +382,6 @@ class Footers(Screen):
     def test_overview_footer(self):
         self.session().ai("tabstop state: here\ntabstop decided: write the docs")
         self.assert_blank_before(self.run_tabstop().stdout, "Next, run ")
-
 
     def test_empty_status_hint(self):
         self.session().typed("only words")
@@ -405,7 +397,6 @@ class Footers(Screen):
         self.assertEqual(
             out, 'Nothing matches "zebra". Try other words with tabstop search <words>.\n'
         )
-
 
 
 class Overview(Screen):
@@ -426,7 +417,6 @@ class Overview(Screen):
         scripted = self.session("b", cwd="/work/mixed")
         scripted.typed("run it", origin="sdk")
         self.assertIn("mixed", self.run_tabstop().stdout)
-
 
     def test_nothing_printed_comes_from_the_raw_query(self):
         """A query mixing a credential and two home paths leaks nowhere, in text or JSON."""
@@ -454,14 +444,15 @@ class Overview(Screen):
                     for word in hidden:
                         self.assertNotIn(word, message.get("terms", []), word)
 
-
     def test_a_home_path_query_needs_every_word_of_the_path(self):
         account = "al" + "ice"
         path = "/" + "home" + "/" + account
         s = self.session()
         s.typed("ship the shop release")
         s.typed(f"edited {path}/shop today")
-        data = json.loads(self.run_tabstop("search", "--json", "--rich", "--", f"{path}/shop").stdout)
+        data = json.loads(
+            self.run_tabstop("search", "--json", "--rich", "--", f"{path}/shop").stdout
+        )
         self.assertEqual(data["mode"]["messages"], "all")
         self.assertEqual(len(data["results"]), 1)
         self.assertIn("today", data["results"][0]["text"])
@@ -497,7 +488,6 @@ class Overview(Screen):
         self.assertEqual(data["results"][0]["terms"], ["shop*"])
         self.assertNotIn(account, out)
 
-
     def test_masked_credential_marker_is_not_a_searched_word(self):
         self.session().typed("the password was rotated before launch")
         query = 'password="to be or not to be" launch'
@@ -505,11 +495,12 @@ class Overview(Screen):
         self.assertEqual(data["mode"]["messages"], "all")
         self.assertEqual(data["words"], ["password", "launch"])
 
-
     def test_typed_marker_stays_a_searched_word(self):
         self.session().typed("redacted launch completed")
         self.session().typed("launch completed")
-        data = json.loads(self.run_tabstop("search", "--json", "--rich", "--", "[redacted] launch").stdout)
+        data = json.loads(
+            self.run_tabstop("search", "--json", "--rich", "--", "[redacted] launch").stdout
+        )
         self.assertEqual(data["words"], ["redacted", "launch"])
         self.assertEqual(len(data["results"]), 1)
 
@@ -527,7 +518,7 @@ class Overview(Screen):
             with self.subTest(query=query):
                 self.assertEqual(query_texts(query), (expect, expect, expect))
         value = "hunter" + "2extra"
-        matched, shown, searched = query_texts(f"{key}={mark}{value} launch")
+        matched, shown, _searched = query_texts(f"{key}={mark}{value} launch")
         self.assertEqual((matched, shown), (f"{key}={mark} launch", f"{key}={mark} launch"))
         for text in query_texts(f"{key}={value} {mark}"):
             self.assertNotIn(value, text)

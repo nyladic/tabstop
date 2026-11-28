@@ -132,15 +132,12 @@ class Limits(StatusScreen):
             ["decision number 0", "decision number 1", "decision number 2"],
         )
 
-
-
     def test_all_shows_every_row_and_no_more_line(self):
         self.busy()
         out = "\n".join(self.lines("--all"))
         self.assertEqual(out.count("open number"), 0)
         self.assertEqual(out.count("decision number"), 6)
         self.assertNotIn("more in", out)
-
 
 
 class SectionFlags(StatusScreen):
@@ -152,8 +149,6 @@ class SectionFlags(StatusScreen):
         self.assertEqual(out.count("decision number"), 6)
         for other in ("stopped at", "to do", "rule ", "commits", "more"):
             self.assertNotIn(other, out)
-
-
 
     def test_a_flag_works_without_the_project_name(self):
         folder = self.busy()
@@ -175,12 +170,10 @@ class SectionFlags(StatusScreen):
 
 
 class LongRows(StatusScreen):
-
     def test_the_decision_cap_is_the_same_whatever_the_terminal(self):
         self.busy()
         out = plain(self.run_tty("status", "shop", columns=60))
         self.assertEqual(out.count("decision number"), 5)
-
 
 
 class NoteProblems(StatusScreen):
@@ -188,9 +181,6 @@ class NoteProblems(StatusScreen):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop decided broken format\ntabstop state: here")
         self.session("s2", cwd=str(folder)).ai("tabstop rule broken too\ntabstop state: there")
-
-
-
 
 
 class JsonNulls(StatusScreen):
@@ -201,7 +191,6 @@ class JsonNulls(StatusScreen):
         self.session(cwd=str(folder)).typed("hello there")
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertIsNone(data["activity"])
-
 
     def test_no_value_in_status_json_is_an_empty_string(self):
         import json

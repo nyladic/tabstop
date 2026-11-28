@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_contract_json import RECENT, Contract
+from test_contract_json import Contract
 
 OLD = "fee is 30 quokka"
 MID = "fee is 40 quokka"
@@ -25,7 +25,9 @@ LOOK = "fee is 300 quokka"  # shares a prefix with the first, is not in the chai
 class ForgottenInHistory(Contract):
     def setUp(self):
         super().setUp()
-        self.talk("firstsession", "/work/shop", f"tabstop decided: {OLD}", f"tabstop decided: {LOOK}")
+        self.talk(
+            "firstsession", "/work/shop", f"tabstop decided: {OLD}", f"tabstop decided: {LOOK}"
+        )
         self.run_tabstop()
         self.old = self.ref_of("shop", "decided", OLD)
         self.look = self.ref_of("shop", "decided", LOOK)
@@ -72,7 +74,9 @@ class ForgottenInHistory(Contract):
                 self.assertNotIn("fee is 40", out)  # the new note's own line still names its target
         rows = json.loads(self.outputs(self.new)["rich"])["history"]
         self.assertEqual([row["id"] for row in rows], [self.new])
-        self.assertTrue(json.loads(self.run_tabstop("show", "--json", "--", self.new).stdout)["truncated"])
+        self.assertTrue(
+            json.loads(self.run_tabstop("show", "--json", "--", self.new).stdout)["truncated"]
+        )
 
     def test_a_forgotten_newer_note_marks_its_predecessors_history_truncated(self):
         self.run_tabstop("forget", self.new, "--yes")
@@ -99,13 +103,21 @@ class ForgottenInHistory(Contract):
 
     def test_a_direct_show_of_a_forgotten_note_says_it_is_forgotten(self):
         self.run_tabstop("forget", self.old, "--yes")
-        for args in (("show", "--", self.old), ("show", "--json", "--", self.old),
-                     ("show", "--json", "--rich", "--", self.old)):
+        for args in (
+            ("show", "--", self.old),
+            ("show", "--json", "--", self.old),
+            ("show", "--json", "--rich", "--", self.old),
+        ):
             with self.subTest(args):
                 run = self.run_tabstop(*args)
                 out = run.stdout + run.stderr
                 self.assertNotIn(OLD, out)
-                self.assertIn("unknown_id" if args[:2] == ("show", "--json") and "--rich" not in args else "forgotten", out)
+                self.assertIn(
+                    "unknown_id"
+                    if args[:2] == ("show", "--json") and "--rich" not in args
+                    else "forgotten",
+                    out,
+                )
 
     def test_a_forgotten_note_of_an_ignored_folder_is_refused_as_unknown(self):
         folder = self.real("elsewhere")

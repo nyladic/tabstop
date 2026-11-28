@@ -1381,7 +1381,9 @@ class Layout(Agents):
         self.two_projects(kind="claude-code-guide")
         lines = self.plain(100)
         row = next(line for line in lines if "claude-code-guide" in line)
-        self.assertRegex(row, r"\b(done|running|failed|stopped|no result)\s+\w{7}\s+claude-code-guide\s+\S")
+        self.assertRegex(
+            row, r"\b(done|running|failed|stopped|no result)\s+\w{7}\s+claude-code-guide\s+\S"
+        )
 
     def test_a_long_type_is_stacked_above_its_row_whole(self):
         self.two_projects(kind="a-very-long-agent-type-name")

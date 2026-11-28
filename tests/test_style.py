@@ -32,12 +32,9 @@ class Emphasis(Screen):
         super().setUp()
         self.session().ai("tabstop decided: write the launch notes\ntabstop stopped: shipping")
 
-
     def test_status_prints_no_folder_path(self):
         out = self.run_tty("status", "alpha")
         self.assertNotIn("/work/alpha", out)
-
-
 
     def test_a_project_name_is_not_dim(self):
         out = self.run_tty()
@@ -65,17 +62,18 @@ class Emphasis(Screen):
         self.assertTrue(line.startswith(f"{DIM}decided{END} "), line)
         self.assertNotIn(BOLD, line)
         self.assertRegex(line, re.escape(DIM) + r"d[0-9a-f]{8}" + re.escape(END))
+
     def test_labels_are_dim_with_the_padding_outside_the_escape(self):
         out = self.run_tty("status", "alpha")
         for label in ("decided", "now"):
             self.assertRegex(out, r"(?m)^" + re.escape(f"{DIM}{label}{END}") + r" +\S")
+
     def test_ids_and_days_are_dim(self):
         out = self.run_tty("status", "alpha")
         line = next(line for line in out.splitlines() if "write the launch notes" in line)
         pieces = re.findall(re.escape(DIM) + r"([^\x1b]+)" + re.escape(END), line)
         self.assertEqual(len(pieces), 3, line)  # label, id, day
         self.assertRegex(pieces[1], r"^d[0-9a-f]+\s*$")
-
 
 
 class NoEscapes(Screen):
@@ -150,21 +148,12 @@ class JsonAndProgress(unittest.TestCase):
             output.fail("it broke", "Try again")
         return stream.getvalue()
 
-    def progress_on_terminal(self):
-        stream = FakeTerminal()
-        with mock.patch.object(sys, "stderr", stream):
-            report.show_progress(1, 2)
-            report.show_progress(2, 2)
-        return stream.getvalue()
-
     def test_a_failure_on_a_terminal_is_plain_sentences_with_no_prefix(self):
         self.assertEqual(self.fail_on_terminal(), "it broke. Try again\n")
 
     def test_a_failure_after_json_is_parsed_has_no_escape(self):
         output.set_json_mode(True)
         self.assertEqual(self.fail_on_terminal(), "it broke. Try again\n")
-
-
 
     def test_a_failed_json_command_has_no_escape_on_either_stream(self):
         leader, follower = pty.openpty()
@@ -187,7 +176,6 @@ class JsonAndProgress(unittest.TestCase):
         output = drain_terminal(leader, follower, process)
         self.assertEqual(process.wait(timeout=60), 2)
         self.assertNotIn(b"\x1b", output)
-
 
 
 if __name__ == "__main__":

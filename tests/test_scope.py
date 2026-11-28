@@ -115,7 +115,6 @@ class Off(ScopeTest):
         found = self.run_tabstop("search", "alpha", "--json", "--rich")
         self.assertTrue(json.loads(found.stdout)["off"])
 
-
     def test_the_session_start_card_is_empty_before_install(self):
         self.talk(self.shop, "s1", "alpha")
         result = self.run_tabstop("hook", stdin=json.dumps({"cwd": str(self.shop)}))

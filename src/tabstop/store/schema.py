@@ -204,14 +204,15 @@ INDEXES_10 = (
 STAMP = "UPDATE meta SET value = value + 1 WHERE key = 'seq'; "
 
 
-REPAIR_INDEXES = tuple(
-    (statement.split()[5], statement)
-    for statement in INDEXES_10
-    if "sources_session" in statement
-    or "actions_ref_seq" in statement
-    or "events_erased" in statement
-    or "events_session_time" in statement
-) + (
+REPAIR_INDEXES = (
+    *(
+        (statement.split()[5], statement)
+        for statement in INDEXES_10
+        if "sources_session" in statement
+        or "actions_ref_seq" in statement
+        or "events_erased" in statement
+        or "events_session_time" in statement
+    ),
     # the runs an older reader filed that still wait for their check (meta.PARKED), so asking
     # whether any waits reads no table
     (

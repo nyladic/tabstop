@@ -11,8 +11,12 @@ from tabstop.core.viewtypes import parse_time
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 SGR = re.compile(r"(\x1b\[[0-9;]*m)")
 LINT_MARKS = "\ufdd0\ufdd1"  # the output lint marks around user text take no column
-INIT_MARK = "(from init) "  # an older version's history import wrote it before a note's text as provenance
-INIT_SESSION = "init-"  # a history import of an older version is read from a file named init-<project>
+INIT_MARK = (
+    "(from init) "  # an older version's history import wrote it before a note's text as provenance
+)
+INIT_SESSION = (
+    "init-"  # a history import of an older version is read from a file named init-<project>
+)
 
 
 def plain(_kind: str, text: str) -> str:

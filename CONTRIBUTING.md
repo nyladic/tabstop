@@ -37,17 +37,15 @@ mypy
 
 ## Commits and pull requests
 
-Commit subjects and PR titles use Conventional Commits.
+PR titles use Conventional Commits, and CI checks the title. A PR is squash merged, GitHub fills the merge commit's subject from the title, and the person merging keeps it. Commits on your branch are not checked.
 
 ```text
 <type>(<scope>)?: <subject>
 ```
 
-- Types are `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `ci`, `build`.
+- Types are `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, `revert`.
 - Scope is lowercase letters, digits, `.`, `_`, `/` or `-`.
-- Subject at most 72 characters, no trailing period or space.
-- Body lines at most 100.
-- Merge commits are not checked, but the commits and the PR title are.
+- Title at most 72 characters, no trailing period or space.
 - One change per PR.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything a user would notice.
 

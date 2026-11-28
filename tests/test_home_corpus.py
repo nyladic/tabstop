@@ -58,7 +58,11 @@ class HomeCorpus(unittest.TestCase):
         lines = {
             f"/{HOME}/{ALICE}/a and /{USERS}/{BOB}/b and ~{ALICE}/c": "~/a and ~/b and ~/c",
             f"/mnt/c/{USERS}/{ANN_LEE}/a then " + win("C", LOW, BOB, "b"): "~/a then ~" + BS + "b",
-            win("C", USERS, ANN_LEE, "a") + " " + win("C", USERS, ANN_LEE, "a"): "~" + BS + "a ~" + BS + "a",
+            win("C", USERS, ANN_LEE, "a") + " " + win("C", USERS, ANN_LEE, "a"): "~"
+            + BS
+            + "a ~"
+            + BS
+            + "a",
             f"/{HOME}/{ALICE}/x /{HOME}/{ALICE}/x": "~/x ~/x",
         }
         for text, want in lines.items():

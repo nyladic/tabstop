@@ -919,9 +919,6 @@ class Events(StoreTest):
         ):
             self.assertEqual(without_footer(f"Done.\n\n{footer}"), "Done.", footer)
 
-
-
-
     def test_copied_line_in_a_forked_session_counts_once(self):
         one, two = self.session("s1"), self.session("s2")
         one.typed("shared words", uuid="same")
@@ -1205,10 +1202,6 @@ class Status(StoreTest):
             (statuses[first].status, statuses[second].status), ("replaced", "standing")
         )
 
-
-
-
-
     def test_rule_cannot_replace_a_decision(self):
         fake = self.session()
         fake.ai("tabstop decided: a")
@@ -1229,7 +1222,6 @@ class Status(StoreTest):
         self.read()
         self.assertEqual(self.statuses()[target].status, "standing")
         self.assertIn("wrong-project", self.kinds())
-
 
     def test_bracket_with_a_typo_is_visible(self):
         self.session().ai("tabstop[alhpa] state: x")
@@ -1257,7 +1249,6 @@ class Status(StoreTest):
         self.assertIn("conflict", self.kinds())
         self.assertEqual(statuses[self.ref("b")].status, "standing")
         self.assertEqual(statuses[self.ref("c")].status, "standing")
-
 
     def test_rules_never_go_quiet(self):
         self.session().ai("tabstop rule: never force push")
@@ -1550,8 +1541,6 @@ class Replay(StoreTest):
         self.assertEqual(helpers.compute(self.db, NOW), before)
 
 
-
-
 def read_in_process(db_path, root):
     """Run one read from a separate process, the way two session starts would."""
     db = connection.connect(Path(db_path))
@@ -1586,7 +1575,6 @@ class Together(StoreTest):
 class StatusView(StoreTest):
     def view(self, now=NOW):
         return status.status_view(self.db, "alpha", now)
-
 
     def test_each_note_is_one_record_with_day_and_id_under_its_heading(self):
         self.session().ai("tabstop rule: no daemon")
@@ -1632,7 +1620,6 @@ class StatusView(StoreTest):
             )
 
 
-
 CARD_WORDS = ("todo", "rule", "decided")
 
 
@@ -1650,8 +1637,6 @@ class Card(StoreTest):
 
     def test_says_the_ids_are_not_commits(self):
         self.assertIn("a note ID (not a commit)", self.card("nothing"))
-
-
 
     def test_other_projects_stay_out(self):
         self.session().ai("tabstop decided: alpha thing")
@@ -1930,7 +1915,6 @@ class Card(StoreTest):
         }
         self.assertEqual(statuses, {"erased"})
 
-
     def test_forget_refuses_a_message_id(self):
         fake = self.session(at=START)
         ref = fake.typed("hello")
@@ -2069,7 +2053,6 @@ class Card(StoreTest):
         self.read()
         self.assertIn("commits unknown", self.card())
 
-
     def test_stays_under_the_limit_and_says_what_it_cut(self):
         fake = self.session()
         fake.ai(
@@ -2079,9 +2062,6 @@ class Card(StoreTest):
         card = self.card()
         self.assertLessEqual(len(card), render_card.CARD_CHARS)
         self.assertRegex(card, r"\d+ decisions\b[^\n]* not shown\.")
-
-
-
 
     def test_a_long_line_does_not_block_a_shorter_one(self):
         self.session("s1", at=START).ai("tabstop decided: short old")
@@ -2202,7 +2182,6 @@ class Card(StoreTest):
         self.assertNotIn("not-at-end", self.card(now=at + week))  # the next prompt tells the writer
         self.assertNotIn("PROBLEM", self.card(now=at + week + timedelta(seconds=1)))
 
-
     def test_a_project_with_only_an_old_warning_leaves_no_empty_overview_row(self):
         fake = self.session()
         fake.ai("tabstop decided: lost note\nA footer follows it.")
@@ -2251,6 +2230,7 @@ class Card(StoreTest):
         card = self.card()
         for text in ("use sqlite", "write tests", "no daemon", "building"):
             self.assertIn(f"{self.ref(text)} 2026-11-01 {text}", card)
+
     def test_identical_text_shows_once(self):
         fake = self.session()
         fake.ai("tabstop decided: same words")
@@ -2258,6 +2238,7 @@ class Card(StoreTest):
         fake.ai("tabstop decided: same words")
         self.read()
         self.assertEqual(self.card().count("same words"), 1)
+
     def test_after_each_types_newest_the_newest_overall_goes_in(self):
         self.session("s1", at=START).ai(
             "\n".join(f"tabstop decided: older {n} with some more words" for n in range(50))

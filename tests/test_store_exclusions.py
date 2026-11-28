@@ -6,7 +6,6 @@ try:
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import re
-import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -198,7 +197,6 @@ class Review(Case):
             "a folder the session only did file changes in is part of the diagnostic's provenance",
         )
 
-
     @new
     def test_8_no_python_311_only_exception_api(self):
         self.assertIn(">=3.10", (SRC.parent.parent / "pyproject.toml").read_text().replace(" ", ""))
@@ -208,7 +206,6 @@ class Review(Case):
             if re.search(r"sys\.exception\(|ExceptionGroup|except\*", p.read_text())
         ]
         self.assertEqual(found, [])
-
 
 
 class ExcludedProjects(Case):

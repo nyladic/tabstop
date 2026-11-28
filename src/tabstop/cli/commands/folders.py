@@ -1,7 +1,5 @@
 """`tabstop folders`: where Tabstop is turned on."""
 
-import os
-
 from tabstop.cli import emit
 from tabstop.cli.output import screen_width, show_json, styler
 from tabstop.cli.settings import settings_path

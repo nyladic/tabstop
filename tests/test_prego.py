@@ -55,7 +55,6 @@ class Installed(CliTest):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout)["project"], "blog")
 
-
     def test_agents_json_is_the_normal_empty_object(self):
         out = self.run_tabstop("agents", "blog", "--json")
         self.assertEqual((out.returncode, out.stderr), (0, ""))
@@ -103,7 +102,9 @@ class Installed(CliTest):
             out = self.run_tabstop(command, cwd=plain)
             self.assertEqual(out.returncode, 2, command)
             self.assertEqual(
-                out.stderr, f"Tabstop has no notes or messages for this folder yet. {way}\n", command
+                out.stderr,
+                f"Tabstop has no notes or messages for this folder yet. {way}\n",
+                command,
             )
 
     def test_an_unknown_name_keeps_the_not_found_errors_and_the_way_on(self):
@@ -139,7 +140,6 @@ class Installed(CliTest):
             "Reading your Claude Code transcripts on this computer for the first time.\n"
             "Read 1 transcript.\n",
         )
-
 
 
 class Off(CliTest):
@@ -264,7 +264,9 @@ class Problems(Screen):
         self.assertNotIn("see tabstop status", out)
 
     def test_a_cut_detail_ends_with_an_ellipsis(self):
-        self.reply("tabstop decided: " + "word " * 500 + "\n\nclosing words")  # over 2,000 characters
+        self.reply(
+            "tabstop decided: " + "word " * 500 + "\n\nclosing words"
+        )  # over 2,000 characters
         out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertRegex(out, r"…\)\n\Z")
 

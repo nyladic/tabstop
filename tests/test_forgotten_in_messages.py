@@ -89,7 +89,10 @@ class ForgottenNotesInMessages(Contract):
         self.run_tabstop()
         for text in ("only line quokka", GONE, KEPT):
             self.run_tabstop("forget", self.ref_of("shop", "decided", text), "--yes")
-        for args in (("show", "--json", "--", "secondsession2"), ("search", "--json", "--", "zebra")):
+        for args in (
+            ("show", "--json", "--", "secondsession2"),
+            ("search", "--json", "--", "zebra"),
+        ):
             out = self.run_tabstop(*args).stdout
             for gone in ("quokka", GONE, KEPT):
                 self.assertNotIn(gone, out)

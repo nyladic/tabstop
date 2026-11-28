@@ -81,7 +81,6 @@ class MetaOnTheRight(Busy):
                 self.assertEqual(render_text.cells(line), 96, line)
         self.assertEqual(id_starts, {ID_AT}, lines)
 
-
     def test_no_trailing_spaces_anywhere(self):
         self.busy()
         for columns in (190, 100, 60, 40):
@@ -109,6 +108,7 @@ class MetaOnTheRight(Busy):
         self.assertNotIn("…", " ".join(lines))
         self.assertIn(LONG.rsplit(maxsplit=1)[-1], " ".join(lines))
         self.assertTrue(lines[at + 1].startswith(" " * 14), lines[at + 1])
+
     def test_a_pipe_has_the_same_cap_and_wraps_the_text(self):
         self.busy()
         out = self.run_tabstop("status", "shop").stdout.splitlines()
@@ -116,6 +116,7 @@ class MetaOnTheRight(Busy):
         self.assertEqual(render_text.cells(row), 96)
         self.assertNotIn("…", "\n".join(out))
         self.assertIn(LONG.rsplit(maxsplit=1)[-1], "\n".join(out))
+
     def test_a_narrow_terminal_keeps_the_id_and_drops_the_date(self):
         self.busy()
         lines = self.status(50)
@@ -126,9 +127,6 @@ class MetaOnTheRight(Busy):
         )
         for line in lines:
             self.assertLessEqual(render_text.cells(line), 50, line)
-
-
-
 
 
 class Rhythm(Busy):
@@ -175,7 +173,6 @@ class Overview(Busy):
 
 
 class Lists(Busy):
-
     def test_search_puts_the_id_on_the_right_and_keeps_who_before_the_text(self):
         s = self.session()
         s.typed("pineapple launch readme words")
@@ -199,6 +196,3 @@ class Report(Busy):
     def test_there_is_no_horizontal_rule(self):
         self.busy_at("/work/alpha")
         self.assertFalse(any("─" in line for line in self.report()))
-
-
-

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import canary
 import readlib
-from readlib import NOW, Case, new, preserves
+from readlib import Case, new, preserves
 from test_hook_imports import CHILD, ROOT, Child  # constants only
 
 SRC = ROOT / "src" / "tabstop"
@@ -83,7 +83,6 @@ class Surfaces(Canary):
                 f"no canary row is excluded by the {clause} clause alone: a mutation of that "
                 "clause could not be detected",
             )
-
 
     def restore(self, seed_db, seed_root):
         """Put the seed back at the SAME store path and transcript root (no new filename, no new
@@ -201,7 +200,6 @@ class Surfaces(Canary):
             "paths, folders, scope, ignores, cursors, ok rows)",
         )
         return results
-
 
     @new
     def test_preview_and_confirm_do_not_reveal_excluded(self):
@@ -346,9 +344,9 @@ class Surfaces(Canary):
         self.assertEqual(
             {k: v for k, v in mixed.items() if v != plain[k]},
             {},
-            "complete output (streams, status and the prompt text) changed when excluded rows were added",
+            "complete output (streams, status and the prompt text) changed when excluded rows "
+            "were added",
         )
-
 
 
 class Hooks(Canary):

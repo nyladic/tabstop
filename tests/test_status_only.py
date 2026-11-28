@@ -14,10 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from test_cli import ROOT, CliTest
-
 from tabstop.cli import help as helptext
 from tabstop.hooks import session
+from test_cli import ROOT, CliTest
 
 REMOVED = ("todo", "done", "reopen", "review", "watch", "report", "standup", "ask", "init")
 KEPT = (
@@ -52,11 +51,15 @@ class Commands(CliTest):
             self.assertRegex(out, rf"(?m)^{re.escape(name)}\s")
         for name in REMOVED:
             self.assertNotRegex(out, rf"(?m)^{name}\s")
-        self.assertNotRegex(out, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea|your Claude\b(?! Code)")
+        self.assertNotRegex(
+            out, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea|your Claude\b(?! Code)"
+        )
         for name in KEPT:
             sub = self.run_tabstop(name, "--help")
             self.assertEqual(sub.returncode, 0, name)
-            self.assertNotRegex(sub.stdout, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea", name)
+            self.assertNotRegex(
+                sub.stdout, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea", name
+            )
 
     def test_no_module_calls_the_model(self):
         gone = ["ask", "cli/commands/report.py", "cli/commands/init.py", "cli/commands/review.py"]
@@ -66,7 +69,9 @@ class Commands(CliTest):
             self.assertFalse((ROOT / "src" / "tabstop" / name).exists(), name)
         for path in (ROOT / "src" / "tabstop").rglob("*.py"):
             body = path.read_text()
-            self.assertNotRegex(body, r"--no-model|run_claude|\"claude\", \"-p\"|which\(.claude.", str(path))
+            self.assertNotRegex(
+                body, r"--no-model|run_claude|\"claude\", \"-p\"|which\(.claude.", str(path)
+            )
 
     def test_status_flags_for_todos_are_gone(self):
         self.session().ai("tabstop now: here")
@@ -150,7 +155,9 @@ class Notes(CliTest):
         stored = {row[0]: row[1] for row in db.execute("SELECT ref, text FROM notes")}
         for text in ("Pick the quokka currency.", "Try a narwhal theme."):
             self.assertIn(text, stored.values())
-        self.assertEqual(sum(ref[0] in "qiwx" for ref in stored), 4, stored)  # ask, idea, dropped, done
+        self.assertEqual(
+            sum(ref[0] in "qiwx" for ref in stored), 4, stored
+        )  # ask, idea, dropped, done
         text = {row[0] for row in db.execute("SELECT text FROM notes")}
         self.assertIn("Wire the zebra exporter.", text)
 
@@ -226,9 +233,7 @@ class Notes(CliTest):
         self.run_tabstop()
         db = sqlite3.connect(self.db_path)
         for number, text in enumerate(("Wire the zebra exporter.", "Pick the quokka currency.")):
-            db.execute(
-                "UPDATE note_rows SET ref = ? WHERE text = ?", (f"o123456a{number}", text)
-            )
+            db.execute("UPDATE note_rows SET ref = ? WHERE text = ?", (f"o123456a{number}", text))
         db.commit()
         db.close()
         shown = self.run_tabstop("show", "o12345")
@@ -242,7 +247,9 @@ class Notes(CliTest):
         fake = self.old_session()
         self.run_tabstop()
         ref = self.note_id("Wire the zebra exporter.")
-        fake.ai(f"tabstop rule: Never skip the tests, was: {ref}\ntabstop decided: Ship it, was: {ref}")
+        fake.ai(
+            f"tabstop rule: Never skip the tests, was: {ref}\ntabstop decided: Ship it, was: {ref}"
+        )
         for args in (("status", "alpha", "--all"), ("status", "alpha", "--json", "--rich")):
             shown = self.run_tabstop(*args).stdout
             self.assertNotIn(ref, shown, args)
@@ -266,7 +273,9 @@ class Notes(CliTest):
         fake = self.old_session()
         fake.ai("tabstop decided: Keep it small, was: d00000000")
         self.run_tabstop()
-        doc = json.loads(self.run_tabstop("show", "--json", "--", self.note_id("Keep it small")).stdout)
+        doc = json.loads(
+            self.run_tabstop("show", "--json", "--", self.note_id("Keep it small")).stdout
+        )
         self.assertTrue(doc["truncated"])
 
     def test_a_unique_prefix_of_a_retired_id_still_reaches_forget(self):

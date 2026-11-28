@@ -66,7 +66,6 @@ class Examples(unittest.TestCase):
         return set(re.findall(r"`(tabstop [a-z]+: [A-Z][^`]*)`", text))
 
 
-
 class Version(unittest.TestCase):
     """One version, in tabstop/__init__.py, read by the build, --version, help and the changelog."""
 

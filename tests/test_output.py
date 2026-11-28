@@ -21,15 +21,14 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest import mock
 
 from globalkit import old_global_install
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from tabstop.cli import help
-from tabstop.core import textclean
 from tabstop.cli.commands import search
+from tabstop.core import textclean
 from tabstop.render import overview
 from tabstop.render import text as render_text
 from tabstop.store import connection
@@ -199,11 +198,9 @@ class ProjectList(Screen):
         self.session().ai("tabstop state: building the reader\ntabstop open: write docs")
         self.session("s2", cwd="/work/beta").typed("hello there")
 
-
     def test_header_counts_a_problem_in_words(self):
         self.session().ai("tabstop decided broken format")
         self.assertEqual(counts_line(self.run_tabstop().stdout), "Tabstop · 1 project")
-
 
     def test_the_header_counts_problems_only_on_screen(self):
         from datetime import datetime, timezone
@@ -236,7 +233,6 @@ class ProjectList(Screen):
             self.assertNotIn(gone, output)
         self.assertRegex(output, r"(?m)^gamma    stopped at  - waiting on review +\d+ \w{3}$")
         self.assertRegex(output, r"(?m)^alpha    now         - building the reader +today$")
-
 
     def test_a_project_you_only_typed_in_gets_no_block_and_never_what_you_said(self):
         self.two_projects()
@@ -365,7 +361,6 @@ class ProjectList(Screen):
         )
 
 
-
 class OneProject(Screen):
     def notes(self, decisions=5, rules=4, opens=2):
         return [
@@ -405,7 +400,6 @@ class OneProject(Screen):
         self.assertEqual(render_text.tilde(str(Path.home() / "projects" / "x")), "~/projects/x")
         self.assertEqual(render_text.tilde("/work/alpha"), "/work/alpha")
 
-
     def test_where_it_stands_has_a_since_then_line(self):
         self.session().ai("tabstop state: the switch-over is done")
         output = self.run_tabstop("status", "alpha").stdout
@@ -427,7 +421,6 @@ class OneProject(Screen):
         self.assertEqual(len(re.findall(r"rule number", output)), 4)
         self.assertIn("decision number 4", output)
         self.assertIn("decision number 1", output)
-
 
     def test_rows_start_with_the_id_then_the_day_then_the_text(self):
         self.session().ai("tabstop decided: keep it simple")
@@ -497,8 +490,6 @@ class OneProject(Screen):
             output,
         )
 
-
-
     def test_the_store_line_shows_only_when_the_store_was_moved(self):
         import json
 
@@ -523,6 +514,7 @@ class OneProject(Screen):
             (5, 4, 5),
         )
         self.assertNotIn("more:", output)
+
     def test_problems_stay_on_top_in_words(self):
         self.session().ai("tabstop decided broken format\ntabstop state: here")
         lines = self.run_tabstop("status", "alpha").stdout.splitlines()
@@ -533,6 +525,7 @@ class OneProject(Screen):
         self.assertIn(
             "tabstop decided broken format", self.run_tabstop("status", "alpha", "--all").stdout
         )
+
     def test_json_status_keeps_its_keys(self):
         import json
 
@@ -559,7 +552,6 @@ class OneProject(Screen):
         )
         self.assertEqual(len(data["decisions"]), 5)
         self.assertTrue("since this note" in data["activity"])
-
 
 
 class Welcome(Screen):
@@ -608,7 +600,9 @@ class Welcome(Screen):
         self.assertEqual(
             lines[-3],
             "tabstop is not a command in this terminal yet, so run it as "
-            + textclean.home(f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}"),
+            + textclean.home(
+                f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}"
+            ),
         )
 
     def test_a_terminal_gets_bold_headings(self):
@@ -714,11 +708,6 @@ class Guide(Screen):
         self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.3.0\n")
 
 
-
-
-
-
-
 class SearchScreen(Screen):
     def hit(self):
         fake = self.session()
@@ -775,14 +764,6 @@ class SearchScreen(Screen):
         self.assertIn(f"{total} messages", out.splitlines()[0])
         self.assertEqual(out.count("asked       pineapple"), 3)
         self.assertIn(f"and {total - 3} more in tabstop search pineapple --full", out)
-
-
-
-
-
-
-
-
 
 
 class Commands(Screen):
@@ -865,7 +846,9 @@ class Commands(Screen):
         self.run_tabstop("status", "alpha")
         out = self.run_tabstop("erase", self.note_id("zebraword"), "--yes").stdout
         self.assertIn("This cannot be undone.", out)
-        self.assertIn("The session's own transcript, kept by Claude Code or Codex, may still hold it.", out)
+        self.assertIn(
+            "The session's own transcript, kept by Claude Code or Codex, may still hold it.", out
+        )
 
 
 class InitScreen(Screen):
@@ -884,8 +867,6 @@ class InitScreen(Screen):
         fake_session = self.session()
         fake_session.typed("we should use sqlite")
         fake_session.ai("Agreed.")
-
-
 
 
 class EmptyAndErrorStates(Screen):
@@ -907,7 +888,6 @@ class EmptyAndErrorStates(Screen):
             'Nothing matches "zebra". Try other words with tabstop search <words>.',
         )
 
-
     def test_a_project_with_no_notes_says_how_to_load_it(self):
         self.session().typed("only words")
         out = self.run_tabstop("status", "alpha").stdout
@@ -916,7 +896,6 @@ class EmptyAndErrorStates(Screen):
         self.assertEqual(
             self.last(out), "Nothing recorded for alpha yet. To see your projects, run tabstop."
         )
-
 
     def test_an_unknown_id_names_the_commands_that_find_one(self):
         self.assertTrue(
@@ -938,8 +917,6 @@ class EmptyAndErrorStates(Screen):
             " ".join(err.split()),
             r"Run it again with one of those names, such as tabstop status \S*api",
         )
-
-
 
     def test_errors_are_plain_with_no_colour(self):
         self.assertNotIn("\x1b", self.run_tabstop("bogus").stderr)
@@ -1022,8 +999,6 @@ class Everywhere(Screen):
         out = self.run_tty("status", "alpha", NO_COLOR="1")
         for word in ("now", "rule", "decided"):
             self.assertIn(word, out)
-
-
 
 
 if __name__ == "__main__":

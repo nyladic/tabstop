@@ -107,9 +107,7 @@ class SearchOverflow(World):
         command = re.search(r"and 2 more in (tabstop search .+)$", got, re.M).group(1)
         self.assertIn("<your words>", command)
         self.assertNotIn("~", command)
-        self.assertEqual(
-            full_command("shop", False, False), "tabstop search shop --full"
-        )
+        self.assertEqual(full_command("shop", False, False), "tabstop search shop --full")
 
     def test_a_partial_match_shows_when_the_only_exact_match_is_an_init_message(self):
         s = self.make("chat", cwd="/work/chat", at=self.at(5))
@@ -199,7 +197,10 @@ class HookCommands(World):
 
     def test_hook_text_names_the_real_program_when_it_is_not(self):
         got = self.context_with(False)
-        self.assertIn(f"run `{sys.executable} ", got)
+        from tabstop.render.text import tilde
+
+        # an interpreter under the home folder is shown from ~, as every path is
+        self.assertIn(f"run `{tilde(sys.executable)} ", got)
         self.assertRegex(got, r"tabstop\.py\S* search <words>")
         self.assertRegex(got, r"with \S*python\S* \S*tabstop\.py\S* status <name>")
 

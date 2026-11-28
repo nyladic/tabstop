@@ -256,4 +256,3 @@ def answer(session, tid, text="ok", error=False):
         "is_error": error,
     }
     return session._append({"type": "user", "message": {"role": "user", "content": [block]}})
-

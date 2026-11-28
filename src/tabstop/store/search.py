@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from functools import lru_cache
+from typing import cast
 
 from .forgotten_lines import without_forgotten
 from .refs import authorize_events, script_sessions
@@ -197,4 +198,4 @@ def search_partial(
         if row["ref"] not in seen:
             seen.add(row["ref"])
             unique.append((row, held))
-    return unique
+    return cast("list[tuple[sqlite3.Row, list[str]]]", unique)

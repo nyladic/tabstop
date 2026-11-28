@@ -35,14 +35,12 @@ class Feedback(HookBase):
         fake.typed("next")
         return fake, db, note_ref("decided", made, 0)
 
-
     def test_a_note_for_an_unknown_project_is_explained(self):
         fake, db, _ = self.started()
         text = self.turn(fake, db, "Ok.\ntabstop[nobody] decided: keep it short.")
         self.assertIn("had no effect", text)
         self.assertIn("names nobody, which is not one known project", text)
         self.assertIn("Name a project Tabstop knows", text)
-
 
     def test_the_prompt_never_teaches_a_retired_tag(self):
         fake, db, _ = self.started()
@@ -53,8 +51,8 @@ class Feedback(HookBase):
 
     def test_a_note_aimed_at_a_retired_one_is_not_said_to_replace_it(self):
         fake, db, _ = self.started()
-        old = self.turn(fake, db, "tabstop todo: Wire the zebra exporter.")
-        ref = [r[0] for r in db.execute("SELECT ref FROM note_rows WHERE text LIKE 'Wire%'")][0]
+        self.turn(fake, db, "tabstop todo: Wire the zebra exporter.")
+        ref = next(r[0] for r in db.execute("SELECT ref FROM note_rows WHERE text LIKE 'Wire%'"))
         text = self.turn(fake, db, f"tabstop decided: Ship it, was: {ref}")
         self.assertNotIn(ref, text)
         self.assertNotIn("replaces", text)
@@ -75,7 +73,6 @@ class Feedback(HookBase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(textclean.flags(text, "decided"), [])
-
 
     def test_a_reply_whose_note_you_forgot_never_sends_its_bad_line_back(self):
         from tabstop.store import actions
@@ -142,6 +139,7 @@ class Feedback(HookBase):
             db.execute("SELECT text FROM note_rows WHERE text LIKE 'You may%'").fetchone()[0],
             "You may want this: a thing; with a semicolon",
         )
+
     def test_a_line_that_could_not_count_is_explained(self):
         fake, db, _ = self.started()
         text = self.turn(fake, db, "Ok.\ntabstop decided:\ntabstop decided: write the docs")

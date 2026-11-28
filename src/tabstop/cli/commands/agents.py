@@ -4,7 +4,15 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from tabstop.cli import emit
 from tabstop.cli.commands.folders import settle
-from tabstop.cli.output import fail, say, say_laid_out, screen_width, show_json, styler, terminal_width
+from tabstop.cli.output import (
+    fail,
+    say,
+    say_laid_out,
+    screen_width,
+    show_json,
+    styler,
+    terminal_width,
+)
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import agents as core
 from tabstop.core import projects, snapshots

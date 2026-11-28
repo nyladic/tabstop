@@ -428,8 +428,6 @@ class Install(CliTest):
                     f"/ is too broad, so {command} a project folder inside it instead", err
                 )
 
-
-
     def test_here_means_this_folder_only(self):
         path = self.global_env()
         here = self.dir / "proj"  # the home folder itself is refused
@@ -537,6 +535,11 @@ class Install(CliTest):
         self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall --here.$")
 
 
+# macOS maps /home to a system folder, so a made-up home there resolves to another path. A
+# person's home on macOS is under /Users.
+HOME_BASE = "/Users" if sys.platform == "darwin" else "/home"
+
+
 class SharedName(CliTest):
     """Two different folders with one name must never pass notes to each other's sessions."""
 
@@ -545,7 +548,7 @@ class SharedName(CliTest):
         self.a = self.session("a1", cwd="/work/one/api")
         self.a.typed("employer secret words")
         self.a.ai("ok\n\ntabstop decided: employer secret decision")
-        self.b = self.session("b1", cwd="/home/me/api")
+        self.b = self.session("b1", cwd=f"{HOME_BASE}/me/api")
         self.b.typed("my own words")
         self.b.ai("ok\n\ntabstop decided: my own decision")
 
@@ -553,7 +556,7 @@ class SharedName(CliTest):
         return self.context(json.dumps({"cwd": folder}))
 
     def test_a_session_sees_only_its_own_folder(self):
-        context = self.card_for("/home/me/api")
+        context = self.card_for(f"{HOME_BASE}/me/api")
         self.assertIn("my own decision", context)
         self.assertIn("my own words", context)
         self.assertNotIn("employer secret", context)
@@ -561,12 +564,15 @@ class SharedName(CliTest):
 
     def test_the_prompt_hook_passes_nothing_across(self):
         self.run_tabstop()
-        data = {"cwd": "/home/me/api", "session_id": "b1", "transcript_path": str(self.b.path)}
+        data = {
+            "cwd": f"{HOME_BASE}/me/api",
+            "session_id": "b1",
+            "transcript_path": str(self.b.path),
+        }
         self.a.typed("more")
         self.a.ai("ok\n\ntabstop decided: employer later decision")
         output = self.run_tabstop("prompt", stdin=json.dumps(data)).stdout
         self.assertNotIn("employer", output)
-
 
     def test_a_person_sees_two_named_projects(self):
         output = self.run_tabstop("--all").stdout
@@ -582,7 +588,6 @@ class SharedName(CliTest):
         context = self.card_for("/work/personal/web")
         self.assertNotIn("client words", context)
         self.assertNotIn("client decision", context)
-
 
     def test_one_folder_is_not_a_clash(self):
         other = self.session("c1", cwd="/work/solo")
@@ -656,9 +661,6 @@ class SharedNameInit(CliTest):
         self.env["PATH"] = f"{bin_dir}:{os.environ['PATH']}"
 
 
-
-
-
 class Privacy(CliTest):
     def test_store_and_folder_are_private_from_the_first_byte(self):
         home = self.dir / "home"
@@ -714,9 +716,6 @@ class EraseImports(CliTest):
         return {row["text"]: row["ref"] for row in db.execute("SELECT text, ref FROM notes")}
 
 
-
-
-
 class Init(CliTest):
     REPLY = (
         "tabstop state: reader works\ntabstop decided: use sqlite, because it is "
@@ -746,20 +745,11 @@ class Init(CliTest):
     def test_refused_without_a_terminal(self):
         self.assertNotEqual(self.run_tabstop("init", "alpha", tty=False).returncode, 0)
 
-
-
-
-
-
-
     def test_closing_and_replacing_lines_are_rejected(self):
         output = self.run_tabstop("init", "alpha", stdin="all\n").stdout
         self.assertNotIn("o12345678", output)
         self.assertNotIn("stdlib only", output)
         self.assertNotIn("not a note", output)
-
-
-
 
     def test_a_failing_model_keeps_nothing(self):
         self.env["TABSTOP_FAKE_EXIT"] = "3"
@@ -772,7 +762,6 @@ class Init(CliTest):
 
 
 class Overview(CliTest):
-
     def test_finished_items_are_not_counted_as_open(self):
         fake = self.session()
         fake.ai("tabstop open: a task")
@@ -788,7 +777,6 @@ class Overview(CliTest):
         self.assertIn("and 1 more in tabstop --all", output)
         self.assertNotIn("you said", output)
         self.assertEqual("Next, run tabstop --all.", output.splitlines()[-1])
-
 
     def test_newest_project_comes_first(self):
         FakeSession(self.root, "s1", cwd="/work/old", at=RECENT - timedelta(days=3)).typed("x")
@@ -1004,7 +992,6 @@ class PromptHook(CliTest):
         other.ai(f"tabstop decided: use json, was: {old}")
         self.assertIn(f"replaces {old}", self.prompt())
 
-
     def test_says_when_history_is_still_being_read_in_the_background(
         self,
     ):  # the generic line, never a size
@@ -1069,7 +1056,6 @@ class NoteInstruction(CliTest):
             self.context(),
         )
 
-
     def test_temporary_folders_are_not_offered_as_projects(self):
         scratch = tempfile.gettempdir() + "/tabstop-scratch-project"
         FakeSession(self.root, "s9", cwd=scratch).ai("hello")
@@ -1084,8 +1070,6 @@ class NoteInstruction(CliTest):
 
     def test_says_a_plan_is_not_a_note(self):
         self.assertIn("Never write a next step or your own plan", self.context())
-
-
 
 
 class Commands(CliTest):
@@ -1296,7 +1280,6 @@ class Polish(CliTest):
         self.session().typed("the --zebra flag")
         self.assertIn("--zebra flag", self.run_tabstop("search", "--", "--zebra").stdout)
 
-
     def test_an_unknown_project_is_named_once(self):
         self.session().typed("hello")
         self.env = {**self.env, "PATH": str(Path(sys.executable).parent.parent / "nothing-here")}
@@ -1316,7 +1299,6 @@ class Polish(CliTest):
         self.assertIn("Tabstop has no command", self.run_tabstop("model", "status").stderr)
         self.assertNotIn("--local", self.run_tabstop("ask", "--help").stdout)
         self.assertNotIn("--claude", self.run_tabstop("ask", "--help").stdout)
-
 
     def test_the_pitch_is_the_same_everywhere(self):
         for name in ("pyproject.toml", "README.md"):
@@ -1453,7 +1435,6 @@ class TerminalOnlyHint(CliTest):
                 f"Run this in your own terminal. {command} forget sbaa45186"
             )
         )
-
 
     def test_a_folder_with_a_space_can_be_copied(self):
         self.assertIn("ignore 'my folder'", self.last_line("ignore", "my folder"))
@@ -1593,11 +1574,8 @@ class ExitCodes(CliTest):
                 self.assertEqual(result.stdout, "")
 
 
-
-
 class ExitCodesWhileOff(CliTest):
     seeded = False
-
 
 
 if __name__ == "__main__":

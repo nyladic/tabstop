@@ -90,7 +90,6 @@ class Wording(unittest.TestCase):
         self.assertIn("`tabstop now:` where the work stands now", session.NOTE_INSTRUCTION)
         self.assertNotIn("tabstop stopped:", session.NOTE_INSTRUCTION)
 
-
     def test_readme_and_reference_teach_now_and_keep_stopped(self):
         readme = (ROOT / "README.md").read_text()
         reference = (ROOT / "docs" / "reference.md").read_text()

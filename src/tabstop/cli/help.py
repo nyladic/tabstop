@@ -107,8 +107,8 @@ COMMANDS = {
     ),
     "erase": (
         "remove a note's text for good",
-        "Remove a note's or message's text from Tabstop's store for good, with every note written in "
-        "the same message. This cannot be undone.",
+        "Remove a note's or message's text from Tabstop's store for good, with every note "
+        "written in the same message. This cannot be undone.",
         "tabstop erase d1a2b3c4d",
     ),
 }

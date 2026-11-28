@@ -1,6 +1,7 @@
 """Resolve a typed id to a note or message and check that the user may act on it."""
 
 import sqlite3
+from typing import cast
 
 from tabstop.core.projects import (
     Scope,
@@ -139,7 +140,11 @@ def resolve_ref(db: sqlite3.Connection, ref: str, retired: bool = False) -> str:
             for table in ("event_rows", "note_rows")
             for row in db.execute(
                 f"SELECT DISTINCT ref FROM {table} WHERE ref >= ? AND ref < ?"
-                + (" AND type NOT IN ('open', 'done')" if table == "note_rows" and not retired else ""),
+                + (
+                    " AND type NOT IN ('open', 'done')"
+                    if table == "note_rows" and not retired
+                    else ""
+                ),
                 (ref, ref + "\U0010ffff"),
             )
         }
@@ -376,4 +381,4 @@ def turn_rows(db: sqlite3.Connection, ref: str) -> tuple[sqlite3.Row | None, lis
         "ORDER BY byte, id",
         (row["session"], row["turn"]),
     ).fetchall()
-    return row, without_forgotten(db, turn)
+    return row, cast("list[sqlite3.Row]", without_forgotten(db, turn))

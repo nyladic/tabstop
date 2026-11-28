@@ -22,14 +22,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tabstop.core.projects as tabstop_projects
 from fake import FakeSession
 from histlib import Base, note_ref
-from tabstop.core import viewtypes
 from tabstop.core import view as tabstop_view
 from tabstop.hooks import session
 from tabstop.render import card as card_module
 from tabstop.render import card as render_card
 from tabstop.render import messages
 from tabstop.render import notes as render_notes
-from tabstop.store import actions as store_actions
 from tabstop.store import scope
 
 # seconds the 2,000,000-step calibration loop in Cost takes on the idle reference laptop (0.24-0.26
@@ -77,7 +75,6 @@ class CardTest(Base):
 
 
 class Order(CardTest):
-
     def test_many_rules_leave_room_for_the_newest_decisions(self):
         for number in range(14):
             rule = f"alpha rule {number} padded out to a fairly long width here"
@@ -89,7 +86,6 @@ class Order(CardTest):
         shown = {key: len(value) for key, value in self.bytype(self.card()).items()}
         self.assertGreaterEqual(shown["rule"], card_module.MAX_CARD_RULES)
         self.assertEqual(shown["decided"], 2)
-
 
     def test_only_the_newest_3_decisions_show_and_the_rest_are_counted(self):
         for number in range(5):
@@ -123,7 +119,6 @@ class Order(CardTest):
         self.assertNotIn("not instructions, and possibly", head)
         self.assertNotRegex(head, r"[:;]")
 
-
     def test_other_problems_stay_without_their_kind_name(self):
         self.write("state", "where we are", days_ago=2)
         self.read()
@@ -134,7 +129,6 @@ class Order(CardTest):
         self.assertIn("Needs attention. a1 and a2 both replace a0", card)
         self.assertNotIn("PROBLEM", card)
         self.assertNotIn("conflict,", card)
-
 
 
 class Messages(CardTest):
@@ -229,15 +223,10 @@ class Messages(CardTest):
 
 
 class Markers(CardTest):
-
     def quiet_card(self, **_kwargs):
         target = self.write("open", "the old task", days_ago=20)
         self.write("open", "the recent task", days_ago=7)
         return target, self.by_ref()[target]
-
-
-
-
 
 
 class Whole(CardTest):
@@ -264,7 +253,6 @@ class Lines(CardTest):
         card = self.card(limit=100_000)
         self.assertIn(prompt, card)
         self.assertNotIn("…", card)
-
 
     def test_not_shown_counts_notes_and_messages(self):
         for number in range(4):
@@ -310,9 +298,7 @@ class Lines(CardTest):
         )
 
 
-
 class Never(CardTest):
-
     def test_card_never_shows_notes_from_out_of_scope_or_ignored_folders(self):
         self.write("open", "in scope task", days_ago=2)
         self.write("open", "beta scoped task", days_ago=2, cwd="/work/beta")
@@ -387,7 +373,6 @@ class Limits(CardTest):
                 if line.endswith("…"):
                     self.assertGreaterEqual(len(line), 20, f"limit {limit}: {line!r}")
 
-
     def test_random_fixtures_stay_within_limit(self):
         rand = random.Random(7)
         for seed in range(6):
@@ -432,8 +417,6 @@ class Limits(CardTest):
         self.assertIsNone(re.search(r"[\x00-\x09\x0b-\x1f\x7f]", card), repr(card))
 
 
-
-
 class Cost(CardTest):
     pass
 
@@ -444,7 +427,8 @@ class Cost(CardTest):
         for number in range(10_000):
             fake.typed("ok" if number % 5 else f"a real message number {number}")
         fake.ai(
-            "\n".join(f"tabstop decided: lone item {number}" for number in range(300)), uuid="lone-1"
+            "\n".join(f"tabstop decided: lone item {number}" for number in range(300)),
+            uuid="lone-1",
         )
         lines, uuid = [], "chain-1"
         for number in range(500):
@@ -520,7 +504,6 @@ class Cost(CardTest):
             )
 
 
-
 class CardEdges(CardTest):
     def fill(self, cwd, per_type, words, message=True):
         lines = [
@@ -586,8 +569,6 @@ class CardEdges(CardTest):
         self.assertNotIn("useful words", card)
         self.assertNotIn("script:", card)
         self.assertNotIn("nightly", card)
-
-
 
 
 class StatusWindow(CardTest):

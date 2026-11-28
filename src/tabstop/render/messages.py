@@ -94,5 +94,3 @@ def card_messages(db: sqlite3.Connection, project: str, most: int) -> tuple[list
         else []
     )
     return typed, sent
-
-

@@ -6,7 +6,6 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import json
 import re
 import sys
 import unittest
@@ -62,8 +61,6 @@ class Signature(Screen):
             "sqlite, because it is local"
         )
         return folder
-
-
 
     def test_a_narrow_terminal_wraps_content_under_its_column(self):
         self.session().ai(
@@ -169,11 +166,7 @@ class Signature(Screen):
         self.assertRegex(out, r"(?m)^To resume it, run this command\.\n  claude --resume s1$")
 
 
-
 class ReportTests(Screen):
-
-
-
     def test_a_piped_report_wraps_at_100_columns(self):
         self.session().ai("tabstop decided: " + "word " * 60 + ", because")
         out = self.run_tabstop("report", "--no-model").stdout

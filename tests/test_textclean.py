@@ -237,7 +237,6 @@ class OneSafe(unittest.TestCase):
         self.assertEqual(contracttext.plain("a\nb\r\nc", multiline=True), "a\nb\nc")
 
 
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -302,5 +301,3 @@ class ExcerptPlaceholders(unittest.TestCase):
         self.assertEqual(textclean.clean(raw, "EXCERPT"), "literal \ue0000\ue001 and hello here.")
         huge = "x \ue000" + "9" * 5000 + "\ue001 and `y` end."
         self.assertIn("and y end.", textclean.clean(huge, "EXCERPT"))
-
-

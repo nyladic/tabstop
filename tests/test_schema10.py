@@ -570,7 +570,6 @@ class Stamps(Case):
             "the reader's rows got unique allocator values from the triggers",
         )
 
-
     @new
     def test_preview_allocator_rolls_back(self):
         self.talk("s1", "/work/alpha", "tabstop open: keep me")

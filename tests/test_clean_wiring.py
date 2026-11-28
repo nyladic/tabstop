@@ -6,16 +6,12 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import sys
 import unittest
-from datetime import date
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import textcanary
-from tabstop.core import textclean
-from tabstop.render import text as render_text
 
 TEXT_TABLES = ("event_rows", "note_rows", "test_runs", "problems")
 ROUTES = (
@@ -53,7 +49,6 @@ class Wiring(textcanary.TextCase):
             any(textcanary.RLO in "".join(map(str, r)) for r in raw),
             "the payload is stored as written",
         )
-
 
 
 if __name__ == "__main__":

@@ -184,7 +184,8 @@ class Hits:
 
 
 def from_init(row) -> bool:
-    """A message an older version imported from history: it only carries its notes, so search leaves it out."""
+    """A message an older version imported from history: it only carries its notes, so search
+    leaves it out."""
     return row["ref"].startswith("init-")
 
 
@@ -421,9 +422,7 @@ def message_groups(hits: Hits, today, pattern) -> list[list[tuple]]:
         return [items + render_search.more_item(len(hits.rows) - len(rows), command)]
     shown_ = hits.partial[:limit]
     results = [(text_message(row, hits.names), held) for row, held in shown_]
-    groups = render_search.word_match_items(
-        results, hits.distinct, today, pattern, hits.hidden
-    )
+    groups = render_search.word_match_items(results, hits.distinct, today, pattern, hits.hidden)
     if groups:
         groups[-1] += render_search.more_item(len(hits.partial) - len(shown_), command)
     return groups

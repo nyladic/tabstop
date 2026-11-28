@@ -68,6 +68,7 @@ class Rows(Wrap):
 
     def test_status_rows_wrap_under_the_text_column(self):
         self.wrap_check(("status", "alpha"), "decided     - ", 14)
+
     def test_no_ellipsis_from_cutting(self):
         out = "\n".join(self.shown("status", "alpha", columns=80))
         self.assertNotIn("…", out)

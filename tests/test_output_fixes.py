@@ -21,10 +21,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from fake import seed as fake_seed
-from histlib import Base
 from tabstop.core.clock import clock as time_of_day
 from tabstop.core.view import view
-from tabstop.render import card as render_card
 from tabstop.render import delta as render_delta
 from tabstop.render import git as render_git
 from tabstop.render import text as render_text
@@ -84,8 +82,6 @@ class Whole(Screen):
         end = next((i for i in range(at, len(lines)) if not lines[i].strip()), len(lines))
         shown = " ".join(" ".join(lines[at:end]).split())
         self.assertIn(NOTE_180, shown.replace("alpha now ", "").replace(" today", ""))
-
-
 
     def test_first_sentence_follows_the_conservative_rule(self):
         first = getattr(render_text, "first_sentence", lambda text: " ".join(text.split()))
@@ -159,6 +155,7 @@ class Whole(Screen):
         kept = [t for t in re.findall(r'"((?:abcdef )+abcdef[^"]*)"', data) if len(t) > 1000]
         self.assertEqual([len(t) for t in kept], [2000], [len(t) for t in kept])
         self.assertTrue(kept[0].endswith("…"))
+
     def test_no_note_shows_the_last_commit(self):
         folder = self.repo("shop", commits=3)
         sha = subprocess.run(
@@ -184,8 +181,11 @@ class Whole(Screen):
         self.assertEqual((entries[0].get("last_commit") or {}).get("sha"), sha)
         got = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertEqual((got.get("last_commit") or {}).get("subject"), "commit number 2")
+
     def test_no_note_and_no_git_says_nothing_noted(self):
-        FakeSession(self.root, "s1", cwd="/work/plainfolder", at=RECENT).ai("tabstop decided: x docs")
+        FakeSession(self.root, "s1", cwd="/work/plainfolder", at=RECENT).ai(
+            "tabstop decided: x docs"
+        )
         self.session("s2").ai("tabstop decided: write docs")
         for arguments in (("--all",), ("status", "plainfolder"), ("status", "alpha")):
             with self.subTest(arguments=arguments):
@@ -194,9 +194,6 @@ class Whole(Screen):
                 self.assertIn("nothing noted yet", out.stdout)
                 self.assertNotIn("last commit", out.stdout)
                 self.assertEqual(out.stderr.count("rror"), 0, out.stderr)
-
-
-
 
 
 class Agent(Agents):
@@ -270,8 +267,6 @@ class Search(Screen):
         self.assertEqual(hit["text"], text)
         self.assertIn("zebra", hit["excerpt"])
         self.assertLess(len(hit["excerpt"]), 340)
-
-
 
 
 class Tests(Proof):
@@ -389,17 +384,6 @@ class NeedsYouOnce(Proof):
         return found
 
 
-
-
-
-
-
-
-
-
-
-
-
 class LastCommit(Screen):
     """The fallback is bounded and private: the lookup gives a whole answer or none."""
 
@@ -488,7 +472,6 @@ class LastCommit(Screen):
         self.assertIsNone(render_git.last_commit(str(filed)))
         self.assertEqual(render_git.last_commit(str(real))["subject"], "commit number 1")
 
-
     def test_status_with_only_a_commit_still_shows_it(self):
         folder = self.repo("shop", commits=2)
         FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).typed("hello there")
@@ -533,9 +516,6 @@ class AskInput(unittest.TestCase):
         return found
 
 
-
-
-
 class SourceProblems(unittest.TestCase):
     def test_a_problem_names_its_transcript_file_whole(self):
         from fake import seed
@@ -577,8 +557,6 @@ class Names(Screen):
         out = self.run_tabstop().stdout
         self.assertIn(f"\n{name}\n", out)
         self.assertNotIn("…", out)
-
-
 
 
 if __name__ == "__main__":

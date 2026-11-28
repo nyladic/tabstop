@@ -10,8 +10,8 @@ import os
 import sqlite3
 import unittest
 
-from v2kit import World
 from test_cli import CliTest
+from v2kit import World
 
 MARK = "tabstop"
 
@@ -39,7 +39,7 @@ class Tracked(World):
         self.assertEqual(self.data("folders")["folders"], [])
 
     def test_folders_names_the_file_install_changed(self):
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         self.run_tabstop("install", str(app), tty=True)
         found = self.data("folders")["folders"][0]
         self.assertTrue(found["settings"].endswith("/repo/app/.claude/settings.local.json"), found)
@@ -64,7 +64,7 @@ class Tracked(World):
         self.assertEqual(self.settings_of(app), other)
 
     def test_hooks_of_other_tools_that_are_empty_stay(self):
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         (app / ".claude").mkdir()
         start = {"hooks": {"Notification": []}, "model": "x"}
         (app / ".claude" / "settings.local.json").write_text(json.dumps(start))
@@ -76,7 +76,7 @@ class Tracked(World):
     def test_a_store_that_cannot_be_opened_is_found_before_the_settings_change(self):
         import sqlite3
 
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         db = sqlite3.connect(self.env["TABSTOP_DB"])
         db.execute("PRAGMA user_version = 999")
         db.execute("CREATE TABLE t (x)")
@@ -87,7 +87,7 @@ class Tracked(World):
         self.assertFalse((app / ".claude" / "settings.local.json").exists())
 
     def test_a_folder_with_codex_does_both(self):
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         done = self.run_tabstop("install", str(app), "--codex", tty=True)
         self.assertTrue(self.hooked(app), done.stdout)
         self.assertIn("codex", done.stdout.lower())
@@ -117,7 +117,7 @@ class Tracked(World):
         self.assertEqual(self.settings_of(app), start)
 
     def test_an_empty_hooks_setting_comes_back(self):
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         (app / ".claude").mkdir()
         start = {"hooks": {}}
         (app / ".claude" / "settings.local.json").write_text(json.dumps(start))
@@ -126,7 +126,7 @@ class Tracked(World):
         self.assertEqual(self.settings_of(app), start)
 
     def test_hook_events_that_were_empty_come_back(self):
-        repo, app = self.repo_with_app()
+        _repo, app = self.repo_with_app()
         (app / ".claude").mkdir()
         start = {"hooks": {"Stop": [], "SessionStart": []}, "model": "x"}
         (app / ".claude" / "settings.local.json").write_text(json.dumps(start))

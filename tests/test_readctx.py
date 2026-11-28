@@ -569,7 +569,6 @@ class Protocol(Snap):
         self.assertFalse(R.deliver(self.db, "sb", d.top, d.rebuild_generation))
         self.assertIsNone(self.delivered("sb"))
 
-
     @new
     def test_delivery_after_close_and_atomic(self):
         inside = []
@@ -689,7 +688,6 @@ class Protocol(Snap):
         with mock.patch.object(render_home(self.E, "delta"), "_changes", excluded_writes):
             pending = self.changes(self.b, "viewer", BEGAN)
         self.assertEqual(pending, plain)
-
 
     @new
     def test_caller_owned_savepoint_context(self):
@@ -852,7 +850,6 @@ class Protocol(Snap):
         self.assertEqual(
             events, ["write", "emit", "deliver"], "commit is not called when deliver refuses"
         )
-
 
 
 if __name__ == "__main__":

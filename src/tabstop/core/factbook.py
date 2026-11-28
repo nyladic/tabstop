@@ -14,7 +14,6 @@ many narrow test commands still give one verdict.
 import json
 import sqlite3
 
-
 PASSED = ("passed", "output says passed")
 FAILED = ("failed", "output says failed")
 ALLOWED = "cwd IN (SELECT cwd FROM allowed_folders)"
@@ -62,5 +61,3 @@ def tied_runs(
         "moved": any(low < max(r["seq"], r["changed_seq"]) <= high for r in rows),
         "results": results,
     }
-
-

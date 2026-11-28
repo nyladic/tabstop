@@ -5,7 +5,7 @@ import shlex
 import shutil
 import sys
 import time
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from tabstop.cli import emit
 from tabstop.render import grid
@@ -64,7 +64,7 @@ def show_json(data: dict) -> None:
 
 
 # A holder rather than a module global: main sets it once, every later styler call reads it.
-_JSON_RUN = {"on": False, "contract": False, "document": ""}
+_JSON_RUN: dict[str, Any] = {"on": False, "contract": False, "document": ""}
 STARTED = time.monotonic()  # when this process began, for a call that must end in 10 seconds
 INTERNAL = "Tabstop hit an unexpected problem and gave no answer"
 CONTRACT_EXITS = {"internal": 1, "bad_request": 2, "unknown_project": 2, "ambiguous_project": 2}

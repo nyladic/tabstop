@@ -71,7 +71,6 @@ class ForgetChains(Store):
         self.read()
         return a, b, c
 
-
     def test_a_chain_before_anything_is_forgotten(self):
         a, b, c = self.chain()
         self.assertEqual(
@@ -109,7 +108,6 @@ class ForgetChains(Store):
 
 
 class Preview(Store):
-
     def test_unforget_previews_the_reverse(self):
         fake = FakeSession(self.root, "s", cwd="/work/alpha")
         ref = note_ref("decided", fake.ai("tabstop decided: keep"), 0)
@@ -171,9 +169,6 @@ class Commands(unittest.TestCase):
         db = connection.connect(self.dir / "cli.db")
         self.addCleanup(db.close)
         return db.execute("SELECT COUNT(*) FROM actions").fetchone()[0]
-
-
-
 
 
 if __name__ == "__main__":

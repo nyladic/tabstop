@@ -114,7 +114,6 @@ class Existence(Case):
         self.assertFalse(self.E.store_refs.has_project(self.db, beta))
         self.assertTrue(self.E.store_refs.has_project(self.db, self.project("/work/alpha")))
 
-
     @new
     def test_session_start_says_new_for_a_project_with_only_excluded_content(self):
         c = hook_home(self.E, "session")
@@ -132,8 +131,6 @@ class Existence(Case):
         finally:
             ctx.close()
         self.assertIn("a project new to it", text)
-
-
 
 
 class Leak(Base):
