@@ -496,7 +496,8 @@ def kill_group(process) -> None:
     if os.name != "posix":
         process.kill()
         return
-    with contextlib.suppress(ProcessLookupError):
+    # macOS answers EPERM instead of ESRCH for a group whose only member has exited
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
 
 

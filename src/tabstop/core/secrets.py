@@ -21,7 +21,7 @@ is a heuristic, and docs/privacy.md says so. No pattern finds every secret.
 
 import re
 from bisect import bisect_right
-from typing import NamedTuple
+from collections import namedtuple
 
 REDACTED = "[redacted]"
 KEY_WORDS = (
@@ -237,23 +237,15 @@ PLAIN_END = ".,!?\u2026" + SEMI + COLON
 MARKS = "\ufdd0\ufdd1"  # the marks lint mode puts around cleaned text, never part of a value
 
 
-class _Edit(NamedTuple):
-    """One value to hide. `start` is where its key begins, for `sub`, and `real` is false for the
-    marker given to a key with nothing after it, which is not a secret."""
+# Plain namedtuples, because a typing.NamedTuple class loads ast on Python 3.14, which a hook
+# must not import.
+_Edit = namedtuple("_Edit", ["start", "first", "last", "real"], defaults=[True])
+_Edit.__doc__ = """One value to hide. `start` is where its key begins, for `sub`, and `real` is
+false for the marker given to a key with nothing after it, which is not a secret."""
 
-    start: int
-    first: int
-    last: int
-    real: bool = True
-
-
-class _Value(NamedTuple):
-    outer_first: int
-    outer_last: int
-    first: int  # the text inside the quotes, or the whole value when it has none
-    last: int
-    quoted: bool
-    pure: bool  # a quoted string that is the whole value, with nothing run on after its quote
+# first and last are the text inside the quotes, or the whole value when it has none. pure is a
+# quoted string that is the whole value, with nothing run on after its quote.
+_Value = namedtuple("_Value", ["outer_first", "outer_last", "first", "last", "quoted", "pure"])
 
 
 def _kind(key: str) -> str:  # noqa: PLR0911 - each early return names one verdict

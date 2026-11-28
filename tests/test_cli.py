@@ -535,6 +535,11 @@ class Install(CliTest):
         self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall --here.$")
 
 
+# macOS maps /home to a system folder, so a made-up home there resolves to another path. A
+# person's home on macOS is under /Users.
+HOME_BASE = "/Users" if sys.platform == "darwin" else "/home"
+
+
 class SharedName(CliTest):
     """Two different folders with one name must never pass notes to each other's sessions."""
 
@@ -543,7 +548,7 @@ class SharedName(CliTest):
         self.a = self.session("a1", cwd="/work/one/api")
         self.a.typed("employer secret words")
         self.a.ai("ok\n\ntabstop decided: employer secret decision")
-        self.b = self.session("b1", cwd="/home/me/api")
+        self.b = self.session("b1", cwd=f"{HOME_BASE}/me/api")
         self.b.typed("my own words")
         self.b.ai("ok\n\ntabstop decided: my own decision")
 
@@ -551,7 +556,7 @@ class SharedName(CliTest):
         return self.context(json.dumps({"cwd": folder}))
 
     def test_a_session_sees_only_its_own_folder(self):
-        context = self.card_for("/home/me/api")
+        context = self.card_for(f"{HOME_BASE}/me/api")
         self.assertIn("my own decision", context)
         self.assertIn("my own words", context)
         self.assertNotIn("employer secret", context)
@@ -559,7 +564,11 @@ class SharedName(CliTest):
 
     def test_the_prompt_hook_passes_nothing_across(self):
         self.run_tabstop()
-        data = {"cwd": "/home/me/api", "session_id": "b1", "transcript_path": str(self.b.path)}
+        data = {
+            "cwd": f"{HOME_BASE}/me/api",
+            "session_id": "b1",
+            "transcript_path": str(self.b.path),
+        }
         self.a.typed("more")
         self.a.ai("ok\n\ntabstop decided: employer later decision")
         output = self.run_tabstop("prompt", stdin=json.dumps(data)).stdout

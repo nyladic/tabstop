@@ -39,7 +39,9 @@ def _collect_fields(cls) -> dict[str, Field]:
     for base in reversed(cls.__mro__[1:]):
         fields.update(getattr(base, "__dataclass_fields__", {}))
     # `inspect` is exactly what this module avoids importing.
-    annotations = cls.__dict__.get("__annotations__", {})  # noqa: RUF063
+    annotations = cls.__dict__.get("__annotations__")  # noqa: RUF063
+    if annotations is None:  # Python 3.14 builds a class's annotations lazily (PEP 649)
+        annotations = _lazy_annotations(cls)
     for name, shown in annotations.items():
         if "ClassVar" in str(shown) or "InitVar" in str(shown) or "KW_ONLY" in str(shown):
             raise TypeError(
@@ -55,6 +57,21 @@ def _collect_fields(cls) -> dict[str, Field]:
         elif name in cls.__dict__:
             delattr(cls, name)  # a field with a factory has no class default
     return fields
+
+
+def _lazy_annotations(cls) -> dict:
+    """A class's own annotations where Python no longer keeps them in its namespace. The class's
+    own annotate function is asked first, because annotationlib imports ast, which a hook must not
+    load. A name that is not defined yet falls back to annotationlib's forward references."""
+    annotate = getattr(cls, "__annotate__", None)
+    if annotate is None:  # before 3.14 the namespace always holds them, so there are none
+        return {}
+    try:
+        return annotate(1)  # annotationlib.Format.VALUE
+    except NameError:
+        import annotationlib  # type: ignore[import-not-found]  # Python 3.14 and later
+
+        return annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
 
 
 def _check_order(cls, fields: dict[str, Field]) -> None:

@@ -200,7 +200,7 @@ CI runs these checks.
 
 - the suite on Linux and macOS across Python 3.10, 3.11, 3.12, 3.13 and 3.14
 - ruff and codespell
-- a smoke test on Windows with Python 3.13
+- a smoke test on Windows with Python 3.14
 - an install of the built package into a clean environment
 - a check that the source archive carries the tests
 - on a pull request, its title and commit subjects

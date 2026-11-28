@@ -64,6 +64,11 @@ def contract_call(arguments: list[str]) -> bool:
 class Parser(argparse.ArgumentParser):
     """Report a wrong command line in Tabstop's style, with the usual exit code."""
 
+    def __init__(self, *args, **kwargs) -> None:
+        if sys.version_info >= (3, 14):  # Tabstop styles its own help, never argparse's colours
+            kwargs["color"] = False
+        super().__init__(*args, **kwargs)
+
     def format_help(self) -> str:
         """The top-level help is the grouped guide; each command keeps its own usage."""
         if self.prog == "tabstop":

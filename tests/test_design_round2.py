@@ -197,7 +197,10 @@ class HookCommands(World):
 
     def test_hook_text_names_the_real_program_when_it_is_not(self):
         got = self.context_with(False)
-        self.assertIn(f"run `{sys.executable} ", got)
+        from tabstop.render.text import tilde
+
+        # an interpreter under the home folder is shown from ~, as every path is
+        self.assertIn(f"run `{tilde(sys.executable)} ", got)
         self.assertRegex(got, r"tabstop\.py\S* search <words>")
         self.assertRegex(got, r"with \S*python\S* \S*tabstop\.py\S* status <name>")
 

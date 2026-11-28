@@ -57,7 +57,9 @@ def prose_breaches(name: str, text: str) -> list[str]:
     lines = text.split("\n")
     for line in lines:
         if line != line.rstrip():
-            found.append(f"line ends in spaces in {name}: {line.strip()[:60]!r}")
+            found.append(
+                f"line ends in spaces in {name}: {line.strip()[:60]!r}, ends {line[-24:]!r}"
+            )
         if line.lstrip().startswith(ARGPARSE):  # argparse's own headings, as test_plain_prose
             continue
         bare = TICKS.sub("x", URL.sub("x", TIME.sub("x", COMMIT.sub("x ", line))))
