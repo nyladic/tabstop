@@ -119,7 +119,12 @@ ALWAYS_CHANGING = {"incremental_vacuum", "wal_checkpoint", "optimize"}
 
 def reads_only(action: int, first, second, database, _trigger) -> int:
     """An authorizer that lets a connection read the store and write only its temporary tables."""
-    if action in WRITES and database != "temp" and first != "sqlite_temp_master":
+    if action == sqlite3.SQLITE_UPDATE and first == "sqlite_master" and database == "main":
+        # SQLite before 3.41 reports declaring a table-valued function's table, such as
+        # json_each's on first use, as updates of main.sqlite_master. A real schema change still
+        # needs a CREATE, DROP or ALTER action or writable_schema, which are refused.
+        return sqlite3.SQLITE_OK
+    if action in WRITES and database != "temp":
         return sqlite3.SQLITE_DENY
     if action == sqlite3.SQLITE_PRAGMA:
         name = (first or "").lower()

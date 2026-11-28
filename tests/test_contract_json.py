@@ -2247,14 +2247,59 @@ class NoUserWrites(Contract):
                 "ALTER TABLE meta ADD COLUMN y",
                 "PRAGMA user_version = 1",
                 "PRAGMA wal_checkpoint",
+                "PRAGMA writable_schema = ON",
+                "UPDATE sqlite_master SET sql = 'CREATE TABLE meta (x)' WHERE name = 'meta'",
+                "UPDATE sqlite_schema SET sql = 'CREATE TABLE meta (x)' WHERE name = 'meta'",
+                "ATTACH DATABASE 'sqlite_temp_master' AS aux",
+                "ATTACH DATABASE ':memory:' AS aux",
+                "VACUUM",
+                "VACUUM INTO 'copy.db'",
             ):
                 with self.assertRaises(sqlite3.DatabaseError, msg=sql):
                     db.execute(sql)
             db.execute("CREATE TEMP TABLE scratch AS SELECT 1 AS x")
             self.assertEqual(db.execute("SELECT x FROM scratch").fetchone()[0], 1)
+            db.execute("CREATE TEMP TABLE listed AS SELECT value FROM json_each(?)", ("[7, 8]",))
+            self.assertEqual(db.execute("SELECT SUM(value) FROM listed").fetchone()[0], 15)
+            # a temporary trigger or view is the call's own, but what it does to the store is not
+            db.execute(
+                "CREATE TEMP TRIGGER carry AFTER INSERT ON scratch BEGIN "
+                "INSERT INTO meta (key, value) VALUES ('carried', 1); END"
+            )
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("INSERT INTO scratch VALUES (2)")
+            db.execute("CREATE TEMP VIEW seen AS SELECT key FROM main.meta")
+            db.execute(
+                "CREATE TEMP TRIGGER unsee INSTEAD OF DELETE ON seen BEGIN "
+                "DELETE FROM meta WHERE key = old.key; END"
+            )
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("DELETE FROM seen")
         finally:
             db.close()
         self.assertEqual(self.files(), before)
+
+    def test_the_schema_step_of_a_table_valued_function_is_not_a_write(self):
+        """SQLite before 3.41 reports declaring json_each's table on first use as updates of
+        main.sqlite_master, so the authorizer lets those through. A real change of the schema still
+        needs a CREATE, DROP or ALTER action or writable_schema, which it refuses."""
+        for column in ("type", "name", "tbl_name", "rootpage", "sql"):
+            self.assertEqual(
+                connection.reads_only(sqlite3.SQLITE_UPDATE, "sqlite_master", column, "main", None),
+                sqlite3.SQLITE_OK,
+            )
+        for action, first in (
+            (sqlite3.SQLITE_UPDATE, "meta"),
+            (sqlite3.SQLITE_INSERT, "sqlite_master"),
+            (sqlite3.SQLITE_DELETE, "sqlite_master"),
+            (sqlite3.SQLITE_CREATE_TABLE, "t"),
+            (sqlite3.SQLITE_CREATE_VTABLE, "t"),
+        ):
+            self.assertEqual(
+                connection.reads_only(action, first, None, "main", None),
+                sqlite3.SQLITE_DENY,
+                (action, first),
+            )
 
     @unittest.skipUnless(hasattr(sqlite3.Connection, "setconfig"), "needs Python 3.12")
     def test_a_call_never_checkpoints_a_log_another_process_left(self):
