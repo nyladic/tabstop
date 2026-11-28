@@ -4,3 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # one PR for all action updates, so actions that move together (CodeQL's init and analyze)
+    # never land apart, and a "ci:" title that the PR title check accepts
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
