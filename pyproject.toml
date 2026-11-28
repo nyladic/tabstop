@@ -1,0 +1,97 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tabstop"
+dynamic = ["version"]
+description = "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call, and the context it adds to a Claude Code session uses that session's tokens."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+]
+authors = [{ name = "Yateesh R" }]
+keywords = ["claude-code", "codex", "ai-agents", "cli", "developer-tools", "sqlite"]
+
+[project.urls]
+Homepage = "https://github.com/nyladic/tabstop"
+Documentation = "https://github.com/nyladic/tabstop/blob/main/docs/README.md"
+Issues = "https://github.com/nyladic/tabstop/issues"
+Changelog = "https://github.com/nyladic/tabstop/blob/main/CHANGELOG.md"
+
+[project.scripts]
+tabstop = "tabstop.hooks.entry:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "tabstop.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+extend-exclude = ["tests/legacy", "tests/schema8_db.py", "tests/schema9_db.py"]  # frozen copies kept byte-identical
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "C90", "RUF", "PL", "PTH", "TRY", "ARG", "T20"]
+ignore = [
+    "PLC0415",  # commands and hooks import lazily to keep startup fast
+    "PLR0913",  # internal helpers take their context as explicit arguments instead of globals
+    "PLR0917",  # internal helpers take their context as explicit arguments instead of globals
+    "PLR2004",  # terminal widths and limits read clearer as numbers at the comparison
+    "TRY003",  # messages built at the raise site are fine in a small CLI
+    "TRY300",  # return inside try is the clearer shape in several readers
+    "TRY301",  # raise inside try is used deliberately to funnel errors
+    "TRY004",  # ValueError is the documented error for bad values here
+    "PLW1510",  # subprocess calls check the return code themselves
+    "RUF001",  # non-ASCII punctuation in user-facing strings is intended
+    "B905",  # zip runs over rows built to equal length; strict= would only add noise
+    "PLW1509",  # preexec_fn is used to detach hook children on purpose
+    "SIM905",  # long word lists are kept as one string for readability
+    "PTH",  # the code uses os.path consistently; a pathlib rewrite would be churn without a gain
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tabstop.py" = ["E402"]  # puts src on sys.path before importing the package
+"tests/*" = ["E402", "T201"]  # tests set up sys.path first and print their progress
+"tests/histlib.py" = ["F401", "I001"]  # re-exports names that test modules import from it
+"tests/watchkit.py" = ["F401", "I001"]  # re-exports names that test modules import from it
+"scripts/*" = ["E402", "T201"]  # scripts set up sys.path first and print reports
+"src/tabstop/cli/*" = ["T201"]  # the CLI writes its output with print
+"src/tabstop/cli/style.py" = ["E501"]  # the style text keeps one line per rule, as Claude Code reads it
+"src/tabstop/hooks/*" = ["T201"]  # hooks write their context with print
+"src/tabstop/render/*" = ["T201"]  # renderers print to stdout
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.10"
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+
+[tool.codespell]
+skip = ".git,*.gif,*.cast,tests/legacy"
+# afile: a test path name; alhpa, stauts: deliberate typos under test; unparseable: an accepted spelling in
+# test text
+ignore-words-list = "afile,alhpa,stauts,unparseable"

@@ -1,0 +1,8 @@
+{"contract":2,"kind":"status","as_of":"2026-11-14T11:58:00Z","projects":[
+{"name":"shop","branch":"main","last_active":"2026-11-14T11:50:00Z",
+ "stopped_at":{"id":"s6cdec692","date":"2026-11-05T10:00:00Z","text":"shop.py has DELIVERY_FEE 40 and its tests pass"},
+ "decided":[{"id":"de832b48b","date":"2026-11-09T09:00:00Z","text":"the delivery fee is 40, because you changed it from 30"}],
+ "rules":[{"id":"r6d911393","date":"2026-11-09T09:00:00Z","text":"Claude uses the standard library unless you agree to a package"}],
+ "commits":[{"sha":"a1b2c3d","subject":"auth: session refresh","date":"2026-11-14T11:45:00Z"}],
+ "tests":[{"command":"python3 -m unittest discover -s tests","verdict":"passed","evidence":"exit_status","date":"2026-11-14T11:46:00Z"}],
+ "problems":[]}]}

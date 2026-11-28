@@ -1,0 +1,355 @@
+"""`tabstop status`: where a project stopped, what needs you, then its rows."""
+
+import shlex
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from tabstop.core import proof, textclean
+from tabstop.core.clock import clock
+from tabstop.core.viewtypes import Status, View
+from tabstop.store.refs import allowed_loaded
+
+from .facts import needs_you, problem_items, problem_text, proof_item
+from .git import changed_text, last_commit_of, latest_commits
+from .grid import MAX_WIDTH, Grid, blocks, point, title
+from .messages import recent_messages
+from .notes import (
+    HOUSEKEEPING,
+    last_active,
+    latest_states,
+    project_seen,
+    real_problems,
+    session_ends,
+    standing,
+)
+from .since import IN_SCOPE, activity_line, since_then
+from .testview import count_sentence, every_run, proof_data, result_word, testruns
+from .text import (
+    counted,
+    day_word,
+    from_init,
+    local_day,
+    plain,
+    printable,
+    said,
+    short_day,
+    state_label,
+)
+
+MAX_STATUS_MESSAGES = 5
+COMMITS_SHOWN = 5
+NOTES_SHOWN = 5  # the newest decisions and rules shown before "and N more"
+SECTION_FLAGS = ("decisions", "rules", "commits", "tests")  # the order shown
+
+
+def database_path() -> Path:
+    from tabstop.store.paths import default_db_path
+
+    return default_db_path()
+
+
+def status_sections(
+    db: sqlite3.Connection, seen: View, project: str, now: datetime
+) -> list[tuple[str, str, list[Status]]]:
+    """Give a project's notes by section: a label, a key for --json, and the notes, rules,
+    decisions oldest first (other readers rely on this order; see newest_sections)."""
+    notes = [n for n in seen.statuses if n.project == project]
+    return [
+        ("stopped at", "state", latest_states(notes, session_ends(db, project), now)),
+        ("rule", "rules", standing(notes, "rule", False)),
+        ("decided", "decisions", standing(notes, "decided", False)),
+    ]
+
+
+NEWEST_FIRST = ("rules", "decisions")
+
+
+def newest_sections(
+    db: sqlite3.Connection, seen: View, project: str, now: datetime
+) -> list[tuple[str, str, list[Status]]]:
+    """status_sections with rules and decisions newest first, as status shows them."""
+    return [
+        (label, key, notes[::-1] if key in NEWEST_FIRST else notes)
+        for label, key, notes in status_sections(db, seen, project, now)
+    ]
+
+
+def status_data(db: sqlite3.Connection, seen: View, project: str, now: datetime) -> dict:
+    """Give what `tabstop status` shows, as data, for the text view and --json alike."""
+    notes = [n for n in seen.statuses if n.project == project]
+    sections = newest_sections(db, seen, project, now)
+    return {
+        "project": seen.names.get(project, project),
+        "folder": seen.roots.get(project) or None,
+        "store": str(database_path()),
+        "problems": [
+            {
+                "kind": f.kind,
+                "detail": textclean.clean(f.detail, "DETAIL"),
+                "refs": list(f.refs),
+                "at": f.at or None,
+            }
+            for f in seen.findings
+            if f.project == project
+        ],
+        "activity": activity_line(db, seen, project, notes, sections[0][2]),
+        "messages": recent_messages(db, project, MAX_STATUS_MESSAGES),
+        "commits": printed_commits(latest_commits(seen.roots.get(project, ""), None)[0]),
+        "last_commit": None
+        if sections[0][2]
+        else printed_commit(last_commit_of(db, seen.roots.get(project, ""))),
+        "tests": [
+            {key: run[key] for key in ("at", "result", "command")}
+            for run in testruns.history(db, project)
+        ],
+        "proof": proof_data(db, project),
+        "sections": sections,
+    }
+
+
+def printed_commit(commit: dict | None) -> dict | None:
+    """A commit as a screen or JSON shows it, with its subject cleaned by the COMMIT profile."""
+    if not commit:
+        return commit
+    return {**commit, "subject": textclean.clean(commit["subject"], "COMMIT")}
+
+
+def printed_commits(commits: list[dict]) -> list[dict]:
+    return [printed_commit(commit) or commit for commit in commits]
+
+
+def note_item(label: str, note: Status, today, marked: bool = False) -> tuple:
+    """A note's row: its text, then ID and day at the right."""
+    text = printable(said(note.text, note.session))
+    text += ", from init" if marked and from_init(note.text, note.session) else ""
+    return (label, point(text), note.ref, day_word(note.at, today))
+
+
+def note_items(label: str, notes: list[Status], today) -> list[tuple]:
+    return [note_item("" if number else label, note, today) for number, note in enumerate(notes)]
+
+
+def codex_item(db: sqlite3.Connection, project: str) -> list[tuple]:
+    """For a project with Codex sessions, count the messages from them and say what they lack."""
+    found = db.execute(
+        "SELECT COUNT(*) FROM events WHERE project = ? AND session LIKE 'codex:%'"
+        + (IN_SCOPE if allowed_loaded(db) else ""),
+        (project,),
+    ).fetchone()[0]
+    if not found:
+        return []
+    text = (
+        f"{counted(found, 'message')} from Codex sessions, tests and file changes come from Claude"
+    )
+    return [("codex", text + " sessions only")]
+
+
+class _Screen:
+    """One project's status rows, in the order every view keeps."""
+
+    def __init__(self, db, seen, project, now, grid, everything, sections, with_unclear):
+        self.db, self.seen, self.project, self.grid = db, seen, project, grid
+        self.everything, self.with_unclear = everything, with_unclear
+        self.notes = [n for n in seen.statuses if n.project == project]
+        self.name = printable(seen.names.get(project, project))
+        self.have = {key: group for _, key, group in newest_sections(db, seen, project, now)}
+        self.root = seen.roots.get(project, "")
+        self.now, self.today = now, now.astimezone().date()
+        self.chosen = tuple(key for key in SECTION_FLAGS if key in sections)
+        self.found = proof.read(db, project)
+        self.history = testruns.history_summary(db, project)
+
+    def wanted(self, key: str) -> bool:
+        return not self.chosen or key in self.chosen
+
+    def full(self) -> bool:
+        """Whether every row shows: --all, or a section flag."""
+        return bool(self.chosen) or self.everything
+
+    def capped(self, label: str, key: str) -> list[tuple]:
+        """A note section's newest rows, then "and N more" with the flag that lists it in full."""
+        notes = self.have[key]
+        shown_ = notes if self.full() else notes[:NOTES_SHOWN]
+        items = note_items(label, shown_, self.today)
+        if len(notes) > len(shown_):
+            items.append(("", f"and {len(notes) - len(shown_)} more in {self.command('--' + key)}"))
+        return items
+
+    def empty(self) -> bool:
+        return not (
+            self.notes
+            or self.history["total"]
+            or self.found.state != "none"
+            or self.problems()
+            or self.root_changes()
+            or self.last_commit()
+        )
+
+    def problems(self) -> list[str]:
+        mine = [f for f in self.seen.findings if f.project == self.project]
+        shown_ = real_problems(mine) + (
+            [f for f in mine if f.kind in HOUSEKEEPING] * self.everything
+        )
+        return [problem_text(f) for f in shown_]
+
+    def problem_rows(self, quoted: str) -> list[tuple]:
+        """Tabstop's own note problems as one counted line, in full only with --all. They are
+        about the notes' format, not the project, so --all is where they are read."""
+        found = self.problems()
+        if self.everything or not found:
+            return problem_items(found, quoted, None, point=False)
+        word = "note problem" if len(found) == 1 else "note problems"
+        return [("problem", f"{len(found)} {word}, listed by {self.command('--all')}")]
+
+    def last_commit(self) -> dict | None:
+        """The newest commit, for a project with no stopped note; None when git cannot say."""
+        if "last" not in self.__dict__:
+            self.last = (
+                None if self.have["state"] or not self.root else last_commit_of(self.db, self.root)
+            )
+        return self.last
+
+    def root_changes(self) -> str:
+        return changed_text(self.root) if self.root else ""
+
+    def stopped(self) -> list[tuple]:
+        states = self.have["state"]
+        items: list[tuple]
+        if states:
+            items = [
+                (
+                    "" if number else state_label(states[0].at, self.today),
+                    point(printable(said(note.text, note.session))),
+                    "",
+                    self._day(note.at),
+                )
+                for number, note in enumerate(states)
+            ]
+        elif commit := self.last_commit():
+            items = [
+                (
+                    "last commit",
+                    point(textclean.clean(commit["subject"], "COMMIT")),
+                    commit["sha"],
+                    self._day(commit["at"]),
+                )
+            ]
+        else:
+            when = self._day(last_active(self.db, self.project))
+            items = [("stopped at", "nothing noted yet", "", when)]
+        since = since_then(self.db, self.seen, self.project, self.notes, states)
+        return items + ([("", since)] if since else [])
+
+    def _day(self, moment: str) -> str:
+        return day_word(moment, self.today) if moment else ""
+
+    def tests(self) -> list[tuple]:
+        first = proof_item(self.db, self.project)
+        items = [first] if first else []
+        label = "" if first else "tests"
+        if self.chosen or self.with_unclear or self.everything:
+            if self.history["total"] == 0:
+                return items
+            every = testruns.history(self.db, self.project)
+            items.append((label, count_sentence(every, self.with_unclear)))
+            return items + every_run(every, self.today, self.with_unclear)
+        if self.history["total"] == 0:
+            return items
+        every = testruns.history(self.db, self.project)
+        runs = [run for run in every if testruns.has_result(run)]
+        return items + ([(label, self.summary(runs))] if runs else [])
+
+    def summary(self, runs: list[dict]) -> str:
+        """The newest day's runs in one sentence; `--tests` lists the commands."""
+        newest = runs[0]
+        day = local_day(newest["at"])
+        found = [run for run in runs if local_day(run["at"]) == day]
+        today = day == self.today.isoformat()
+        if not today:
+            return f"{counted(len(found), 'run')} on {short_day(newest['at'], self.today)}"
+        failed = sum(result_word(run["result"]) == "failed" for run in found)
+        last = clock(newest["at"])
+        return f"{counted(len(found), 'run')} today, {failed} failed, the last at {last}"
+
+    def command(self, flag: str) -> str:
+        """The command that lists one section in full; a name with a leading dash follows `--`."""
+        if self.name.startswith("-"):
+            return f"tabstop status {flag} -- {shlex.quote(self.name)}"
+        return f"tabstop status {shlex.quote(self.name)} {flag}"
+
+    def commits(self) -> list[tuple]:
+        if not self.root:
+            return []
+        rows, total = latest_commits(self.root, None if self.full() else COMMITS_SHOWN)
+        items: list[tuple] = [
+            (
+                "" if number else "commits",
+                point(textclean.clean(row["subject"], "COMMIT")),
+                row["sha"],
+                self._day(row["at"]),
+            )
+            for number, row in enumerate(rows)
+        ]
+        if total > len(rows):
+            items.append(("", f"and {total - len(rows)} more in {self.command('--commits')}"))
+        return items
+
+    def groups(self) -> list[list[tuple]]:
+        quoted = shlex.quote(self.name)
+        sections: list[tuple[str, list]] = [
+            ("stopped", self.stopped() if not self.chosen else []),
+            ("tests", self.tests() if self.wanted("tests") else []),
+            ("problem", self.problem_rows(quoted) if not self.chosen else []),
+            ("decisions", self.capped("decided", "decisions") if self.wanted("decisions") else []),
+            ("rules", self.capped("rule", "rules") if self.wanted("rules") else []),
+            (
+                "changed",
+                [("changed", self.root_changes())]
+                if self.root_changes() and not self.chosen
+                else [],
+            ),
+            ("commits", self.commits() if self.wanted("commits") else []),
+            ("codex", codex_item(self.db, self.project) if not self.chosen else []),
+        ]
+        out: list[list[tuple]] = []
+        for _, items in sections:
+            if items:
+                out.append(items)
+        return out
+
+    def facts(self) -> list[str]:
+        facts = [self.name]
+        if self.chosen:
+            return facts
+        if needs_you(self.db, self.project, self.now, self.found):
+            facts.append("needs you")
+        return facts
+
+    def render(self, style) -> str:
+        if self.empty():
+            return f"Nothing recorded for {self.name} yet. To see your projects, run tabstop."
+        top = title("status", self.facts(), self.grid.width, style)
+        return "\n".join(blocks(top, *(self.grid.block("", group) for group in self.groups())))
+
+
+def status_view(
+    db: sqlite3.Connection,
+    project: str,
+    now: datetime,
+    style=plain,
+    width: int | None = None,
+    everything: bool = False,
+    sections: tuple = (),
+    with_unclear: bool = False,
+    ctx=None,
+) -> str:
+    """Show a project for a person: where it stopped, what needs you, then every row it has.
+
+    `everything` also lists Tabstop's own housekeeping notes; `sections` names the only sections
+    to print.
+    """
+    seen, project = project_seen(db, project, now, ctx)
+    grid = Grid(width or MAX_WIDTH, 0, style)
+    screen = _Screen(db, seen, project, now, grid, everything, sections, with_unclear)
+    return screen.render(style)

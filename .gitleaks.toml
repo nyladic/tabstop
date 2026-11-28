@@ -1,0 +1,8 @@
+# gitleaks settings for .github/workflows/gitleaks.yml: the default rules, minus known fake values.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "SQL meta keys in tests (key = 'normalized_3'), which the generic-api-key rule reads as keys"
+regexes = ['''^normalized_\d+$''']

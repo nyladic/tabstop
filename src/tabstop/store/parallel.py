@@ -1,0 +1,134 @@
+"""Read many transcripts at once in worker processes, for a read big enough to wait on.
+
+The files are the ones read_all already admitted. Each worker opens its own connection and runs the
+same per-file reader the serial loop runs, so every scope check, cursor and batch is the one a
+serial read makes. SQLite takes the workers' short batch transactions one at a time.
+"""
+
+import os
+import sqlite3
+from pathlib import Path
+
+from .paths import is_rollout, is_subagent_file
+
+PARALLEL_FROM = 64 * 1024 * 1024  # below this a read is over before workers would start
+MOST_WORKERS = 8
+
+_worker: dict = {}  # in a worker process: the queue its progress goes back on
+
+
+def workers() -> int:
+    """How many processes a big read uses: one per core this process may run on, within reason."""
+    count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    return min(count, MOST_WORKERS)
+
+
+def phases(todo: list[Path], left: dict) -> list[list[tuple]]:
+    """The jobs of a read in the serial loop's order: main transcripts, then subagent files. A main
+    transcript's notes and its runs are two jobs, as each pass keeps its own cursor and tables, so
+    the longest transcript is never read twice in a row. Biggest first, so none starts last."""
+    mains, subagents = [], []
+    for path in todo:
+        _, notes, runs = left[path]
+        if is_subagent_file(path):
+            subagents.append((notes, "notes", path))
+        else:
+            mains.append((notes, "notes", path))
+            if runs is not None and not is_rollout(path):
+                mains.append((runs, "runs", path))
+    jobs = [sorted(found, key=lambda job: -job[0]) for found in (mains, subagents)]
+    return [[(kind, path) for _, kind, path in found] for found in jobs if found]
+
+
+def read(
+    db: sqlite3.Connection, todo: list[Path], left: dict, now, tally, gentle: bool = False
+) -> bool:
+    """Read the files with a pool of workers. False when the workers could not start or one of them
+    died: nothing is lost, since every batch commits alone, and the caller reads what is left."""
+    import multiprocessing
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    from concurrent.futures.process import BrokenProcessPool
+
+    store = db.execute("PRAGMA database_list").fetchone()["file"]
+    try:
+        context = multiprocessing.get_context("spawn")  # the same on every system
+        sent = context.Queue()
+        pool = ProcessPoolExecutor(
+            min(workers(), len(todo)), context, initializer=_start, initargs=(sent, store, gentle)
+        )
+    except (OSError, ImportError, ValueError):
+        return False
+    try:
+        for jobs in phases(todo, left):  # a phase ends before the next one starts
+            running = {pool.submit(_read_one, (*job, now)) for job in jobs}
+            while running:
+                done, running = wait(running, timeout=0.1, return_when=FIRST_COMPLETED)
+                _drain(sent, tally)
+                for job in done:
+                    job.result()  # a worker's error is raised here, as the serial loop raises it
+    except BrokenProcessPool:
+        return False
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+        _drain(sent, tally)
+    return True
+
+
+def _drain(sent, tally) -> None:
+    import queue
+
+    try:
+        while True:
+            tally.moved_by(sent.get_nowait())
+    except queue.Empty:
+        return
+
+
+def _start(sent, store: str, gentle: bool) -> None:
+    """Set a worker up for the whole read: its progress queue, its connection, and one read's worth
+    of remembered answers, as the serial loop keeps for all its files."""
+    from tabstop.core.projects import one_read
+    from tabstop.store import connection
+
+    if gentle and hasattr(os, "nice"):
+        os.nice(10)  # a background read gives way to whatever the person is doing
+    _worker["sent"] = sent
+    _worker["db"] = connection.connect(Path(store))
+    _worker["read"] = one_read()
+    _worker["read"].__enter__()  # left open: the worker process ends with the read
+
+
+def _read_one(job: tuple) -> None:
+    """One pass over one file, as the serial loop makes it."""
+    from tabstop.store import runpass
+    from tabstop.store.reader import agent_start, read_file, unread_bytes
+
+    kind, path, now = job
+    db = _worker["db"]
+    start, notes, runs = unread_bytes(db, path)
+    if kind == "notes":
+        report = Moved(start, notes)
+        read_file(db, path, now, on_batch=report)
+    else:
+        assert runs is not None  # `unread_bytes` leaves it out only when asked not to count it
+        report = Moved(agent_start(db, path), runs)
+        runpass.read_runs(db, path, report)
+    report.finish()
+
+
+class Moved:
+    """Tell the coordinator how many more bytes of one cursor's share were read."""
+
+    def __init__(self, start: int, limit: int):
+        self.start, self.limit, self.told = start, limit, 0
+
+    def __call__(self, at: int) -> None:
+        self.tell(min(max(at - self.start, 0), self.limit))
+
+    def finish(self) -> None:
+        self.tell(self.limit)
+
+    def tell(self, done: int) -> None:
+        if done > self.told and "sent" in _worker:
+            _worker["sent"].put(done - self.told)
+            self.told = done

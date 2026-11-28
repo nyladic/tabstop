@@ -1,0 +1,129 @@
+"""`tabstop folders`: where Tabstop is turned on."""
+
+import os
+
+from tabstop.cli import emit
+from tabstop.cli.output import screen_width, show_json, styler
+from tabstop.cli.settings import settings_path
+from tabstop.core import projects, textclean
+from tabstop.render import grid, text
+from tabstop.store import connection
+from tabstop.store import scope as store_scope
+
+NONE = "No folders are on. To turn one on, run tabstop install <folder>."
+EVERY = (
+    "The every-project install is on, so Tabstop reads every project except the ones you ignore. "
+    "To turn it off, run tabstop uninstall --global."
+)
+
+
+def installed_named(db, name: str) -> list[dict]:
+    """The installed folders a person means by `name`: the one whose path it is, else every one
+    whose folder name it is (compared the way recorded projects are, by lower-cased name).
+
+    More than one is a name two folders share.
+    """
+    found = installed(db)
+    exact = [entry for entry in found if entry["folder"] == name]
+    return exact or [e for e in found if e["project"].lower() == name.lower()]
+
+
+def settle(db, roots: dict, target: str, project: str) -> tuple[str, dict | None, list[str]]:
+    """Weigh recorded projects and installed folders together for the name a person typed.
+
+    `roots` are the recorded projects a person may name (project to folder) and `project` the one
+    the usual lookup found, or "". An exact path, installed or recorded, wins. Otherwise every
+    distinct folder the name can mean, recorded or installed, counts, and two or more are
+    ambiguous whether they have notes or not. Returns the project, the installed folder that has
+    no notes yet (or None), and the folders the name is ambiguous between.
+    """
+    found = installed_named(db, target)
+    exact = [entry for entry in found if entry["folder"] == target]
+    if exact:
+        recorded = projects.project_id(target)
+        return (recorded, None, []) if recorded in roots else ("", exact[0], [])
+    kept = [key for key, root in roots.items() if root == target]
+    if kept:
+        return kept[0], None, []
+    named_roots = {root for root in roots.values() if projects.base_name(root) == target.lower()}
+    if project and roots.get(project):
+        named_roots.add(roots[project])
+    folders = named_roots | {entry["folder"] for entry in found}
+    if (
+        len(folders) > 1 and folders != named_roots
+    ):  # recorded projects alone are named by the lookup
+        return "", None, sorted(folders)
+    if project:
+        return project, None, []
+    return "", (found[0] if found else None), []
+
+
+def installed(db) -> list[dict]:
+    """Every folder Tabstop is on for, oldest install first, with its settings and worktrees."""
+    rows = db.execute(
+        "SELECT path FROM read_scope WHERE path != ? ORDER BY at, path", (projects.EVERYTHING,)
+    ).fetchall()
+    found = []
+    for row in rows:
+        files = [str(settings_path(one)) for one in store_scope.install_folders(db, row["path"])]
+        found.append(
+            {
+                "project": textclean.folder_name(row["path"]),
+                "folder": row["path"],
+                "settings": files[0],
+                "settings_more": files[1:],
+                "worktrees": sorted(projects.worktrees(row["path"])),
+            }
+        )
+    return found
+
+
+def everything_on(db) -> bool:
+    """Whether the every-project (global) install is on, which reads every folder."""
+    row = db.execute("SELECT 1 FROM read_scope WHERE path = ?", (projects.EVERYTHING,)).fetchone()
+    return bool(row)
+
+
+def folders(as_json: bool, everything: bool = False) -> None:
+    """Print the installed folders, each with a count of its worktrees, or with `everything`
+    every worktree too. Nothing is written and no model runs."""
+    db = connection.connect()
+    try:
+        found = installed(db)
+        every = everything_on(db)
+    finally:
+        db.close()
+    if as_json:
+        show_json({"version": 1, "everything": every, "folders": found})
+    elif not found:
+        emit.line("\n".join(grid.wrapped(EVERY if every else NONE, screen_width())))
+    else:
+        text_ = screen(found, everything)
+        if every:
+            text_ += "\n\n" + "\n".join(grid.wrapped(EVERY, screen_width()))
+        emit.line(text_)
+
+
+def screen(found: list[dict], everything: bool = False) -> str:
+    width = screen_width()
+    column = grid.name_column([entry["project"] for entry in found], width)
+    lay = grid.Grid(width, column, styler(emit.stdout()))
+    lines = []
+    for entry in found:
+        name = grid.project_name(entry["project"], column)
+        for number, file in enumerate([entry["settings"], *entry["settings_more"]]):
+            lines += lay.path_row("hooks", text.tilde(file), name=name if not number else "")
+        if not everything and entry["worktrees"]:
+            count = f"{len(entry['worktrees'])}, listed by tabstop folders --all"
+            lines += lay.row("worktrees", count, name=name)
+            continue
+        lines += [
+            line
+            for tree in entry["worktrees"]
+            for line in lay.path_row("worktree", text.tilde(tree), name=name)
+        ]
+    trees = sum(len(entry["worktrees"]) for entry in found)
+    facts = [f"{len(found)} installed", *([text.counted(trees, "worktree")] if trees else [])]
+    closing = grid.wrapped("To turn it off, run tabstop uninstall <folder>.", width)
+    top = grid.title("folders", facts, width, lay.style)
+    return "\n".join(grid.blocks(top, lines, closing))

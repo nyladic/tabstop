@@ -1,0 +1,566 @@
+"""Turn Tabstop on or off for one project folder."""
+
+import contextlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import cast
+
+from tabstop.cli import emit, style
+from tabstop.cli.commands.codex import install_codex, uninstall_codex
+from tabstop.cli.commands import folders as folders_module
+from tabstop.cli.commands.folders import installed
+from tabstop.cli.output import fail, screen_width, styler
+from tabstop.cli.settings import (
+    read_settings,
+    refuse_new_link,
+    refuse_outside_link,
+    settings_path,
+    without_ours,
+    write_private,
+    write_settings,
+)
+from tabstop.cli.target import refuse_target
+from tabstop.core import projects, textclean
+from tabstop.core.projects import HOOK_MARK, is_inside
+from tabstop.hooks.session import real_command
+from tabstop.render import grid, text
+from tabstop.store import connection, paths
+from tabstop.store import scope as store_scope
+
+LISTED = 3  # worktrees and other folders a screen names before "and N more"
+STYLE_ROW = (
+    "style",
+    "replies here use short status lines. Switch it off in Claude Code with /output-style default",
+)
+
+
+def reads_text(folder: str, project: str | None) -> str:
+    """Say what Tabstop will read, because turning it on is consent to exactly that.
+
+    The unit is a project: a repository (a subfolder turns on the whole repository, with its git
+    worktrees, including ones added later) or a folder in no repository.
+    """
+    scope = "its subfolders and its git worktrees, including ones added later"
+    if project and project != folder:
+        return f"{project}, {scope}, because {folder} is inside that repository"
+    return f"{folder}, {scope}"
+
+
+def more_items(label: str, names: list[str]) -> list[tuple]:
+    """Rows naming the first few places, then where the rest are listed."""
+    items = [("" if number else label, name) for number, name in enumerate(names[:LISTED])]
+    if len(names) > LISTED:
+        items.append(("", f"and {len(names) - LISTED} more in tabstop folders"))
+    return items
+
+
+def welcome(
+    settings: str,
+    store: str,
+    style=text.plain,
+    folder: str = "",
+    trees: Sequence[str] = (),
+    project: str | None = None,
+    width: int = grid.MAX_WIDTH,
+    extra: Sequence[tuple] = (),
+) -> str:
+    """Return what `tabstop install` prints."""
+    items = [
+        ("changed", f"hooks in {settings}"),
+        ("", f"your record in {store}"),
+        ("reads", f"{reads_text(folder, project)}. Add another with tabstop install <folder>"),
+        *more_items("worktrees", list(trees)),
+        ("stores", "the text of your conversations, on this computer only"),
+        ("", "no model runs when you read it"),
+        *extra,
+        ("next", "restart Claude Code, because open sessions are not affected"),
+    ]
+    return grid.screen("install", [folder, "on"], items, "", width, style)
+
+
+def check_style(folder: str, settings: dict, retry: str) -> Path:
+    """Refuse before anything is written when the folder already uses another output style, or
+    holds a style file of its own at Tabstop's name. Return where the style file goes."""
+    chosen = settings.get("outputStyle")
+    if chosen not in (*style.OFF_STYLES, style.STYLE_NAME):
+        shown = text.printable(text.tilde(os.path.realpath(folder)))
+        fail(
+            f"{shown} already uses the output style {text.printable(str(chosen))}, so nothing "
+            "changed",
+            "To use Tabstop's instead, run /output-style default in Claude Code, then run "
+            f"{retry}.",
+        )
+    target = refuse_outside_link(style.style_path(folder), folder, retry)
+    if style.is_ours(target) is False:
+        fail(
+            f"{text.printable(text.tilde(str(target)))} holds a style of your own, so it was "
+            "left alone",
+            f"Move it away, then run {retry}.",
+        )
+    return target
+
+
+def style_before(settings: dict) -> int:
+    """What `outputStyle` holds now, as the record uninstall gives back. A key set to null is its
+    own shape, apart from a key that is not there."""
+    if "outputStyle" not in settings:
+        return store_scope.STYLE_ABSENT
+    return {
+        None: store_scope.STYLE_NULL,
+        "default": store_scope.STYLE_DEFAULT,
+        style.STYLE_NAME: store_scope.STYLE_OURS,
+    }.get(settings["outputStyle"], store_scope.STYLE_ABSENT)
+
+
+def write_style(target: Path, folder: str, retry: str) -> None:
+    """Write the style file before the settings name it, so they never name a missing style."""
+    with contextlib.suppress(FileExistsError):  # a link in the way is refused just below
+        target.parent.mkdir(parents=True, exist_ok=True)
+    refuse_new_link(target, folder, retry)
+    if not style.is_ours(target):
+        write_private(target, style.STYLE_TEXT, 0o644)
+
+
+def ignored_folder(folder: str) -> str:
+    """The folder, or the project it belongs to (a worktree's main repository), when the user
+    ignored it or a folder holding it, so nothing from it is stored; else ''."""
+    db = connection.connect()
+    try:
+        ignored = store_scope.ignored_paths(db)
+    finally:
+        db.close()
+    for path in dict.fromkeys((os.path.realpath(folder), projects.project_root(folder))):
+        if projects.is_ignored(path, ignored):
+            return path
+    return ""
+
+
+def install(folder: str | None, status_style: bool = False, codex_too: bool = False) -> None:
+    """Add the three hooks, replacing any older Tabstop path and keeping everything else. With
+    `status_style`, also turn on the status reply style for this folder."""
+    from tabstop.ingest import codex  # loaded when a command needs it, not when a hook starts
+
+    path = settings_path(folder)
+    named = cast("str", folder)  # the old every-project install passes None, and is not typed
+    retry = f"tabstop install {command_path(folder)}" if folder else "tabstop install <folder>"
+    target = refuse_outside_link(path, folder, retry) if folder else path  # what is read is written
+    settings = read_settings(target, retry)
+    style_target = check_style(named, settings, retry) if status_style else None
+    made = bool(style_target) and style.is_ours(style_target) is None
+    was = style_before(settings)
+    hooks = without_ours(settings.get("hooks", {}))
+    for event, command, seconds in (
+        ("SessionStart", "hook", 15),
+        ("UserPromptSubmit", "prompt", 5),
+        ("Stop", "stop", 5),
+    ):
+        line = f"{real_command()} {command} {HOOK_MARK}"
+        hooks.setdefault(event, []).append(
+            {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
+        )
+    was_empty = store_scope.empty_bits(settings.get("hooks"), settings.get("hooks") == {})
+    settings["hooks"] = hooks
+    db = connection.connect()  # a store that cannot be opened is found before any file changes
+    try:
+        if style_target:
+            write_style(style_target, named, retry)
+            settings["outputStyle"] = style.STYLE_NAME
+            store_scope.record_style(db, os.path.realpath(named), made, was)
+        write_settings(target, settings, folder, retry)
+        root = store_scope.add_scope(db, folder)
+        if folder:
+            store_scope.record_install(db, os.path.realpath(folder), root, was_empty)
+    finally:
+        db.close()
+    from tabstop.hooks.guard import SELF
+    from tabstop.ingest import reader
+
+    reader.start(SELF)  # past sessions are read now, so the first session and command find them
+    screen = welcome(
+        text.printable(text.tilde(str(path))),
+        text.printable(text.tilde(str(paths.default_db_path().parent))),
+        styler(emit.stdout()),
+        text.printable(text.tilde(os.path.realpath(named))),
+        [text.printable(text.tilde(tree)) for tree in projects.worktrees(root)],
+        text.printable(text.tilde(root)),
+        screen_width(),
+        [*([] if codex_too else codex_items(codex)), *([STYLE_ROW] if status_style else [])],
+    )
+    lines = screen.split("\n")
+    hint = ""
+    if not shutil.which("tabstop"):
+        hint = f"tabstop is not a command in this terminal yet, so run it as {real_command()}"
+    last = [
+        "",
+        *grid.wrapped(
+            f"To turn it off, run tabstop uninstall {off_target(named)}.", screen_width()
+        ),
+    ]
+    emit.line("\n".join([*lines, *([hint] if hint else []), *last]))
+
+
+def off_target(folder: str) -> str:
+    """How to turn this folder off again: --here only from inside it, else its path."""
+    real = os.path.realpath(folder)
+    return "--here" if os.path.realpath(os.getcwd()) == real else command_path(real)
+
+
+def codex_items(codex) -> list[tuple]:
+    """The row that offers Codex, when it is there and nobody turned it on."""
+    if not codex.found_hint() or os.environ.get("TABSTOP_NO_HINTS"):
+        return []
+    db = connection.connect()
+    try:
+        known = db.execute("SELECT 1 FROM codex_homes WHERE consented = 1").fetchone()
+    finally:
+        db.close()
+    if known:
+        return []
+    home = text.tilde(codex.default_home())
+    return [("codex", f"found at {home}. Read it with tabstop install --codex")]
+
+
+def command_path(root: str) -> str:
+    """A folder as a command shows it: the home folder as ~, which the shell expands, and the
+    rest quoted when it needs that, so the command runs and never prints the home path. A folder
+    that masking would change, such as another account's home, shows as a placeholder."""
+    shown = text.tilde(root)
+    home = shown == "~" or shown.startswith("~/")
+    rest = shown[2:] if shown.startswith("~/") else ("" if home else shown)
+    safe = re.fullmatch(r"[\w@%+=:,./-]+", rest) if rest else True
+    lead = ("~/" if rest else "~") if home else ""
+    shown = lead + (rest if safe else shlex.quote(rest))
+    masked = textclean.home(text.printable(shown))
+    # Masking another account's folder writes it as ~, which a shell expands to this account's
+    # home, so a command that names it would act on the wrong folder. A placeholder is honest.
+    return shown if masked == shown else "<folder>"
+
+
+def uninstalled_text(
+    folder: str | None,
+    others: list[dict],
+    everything: bool = False,
+    removed: bool = True,
+    ignored: Sequence[str] = (),
+) -> str:
+    """Return what `tabstop uninstall` prints: what was turned off, what stays, what is on.
+    `removed` is False when the folder had no install of its own to remove. `ignored` lists the
+    folders the person shut out, which the every-project install never reads."""
+    width, style = screen_width(), styler(emit.stdout())
+    root = projects.project_root(folder) if folder else ""
+    what = text.printable(text.tilde(root)) if folder else "every-project install"
+    store = text.tilde(str(paths.default_db_path().parent))
+    reads = "every project except ignored folders" if ignored else "all folders"
+    if folder and everything and projects.is_ignored(root, list(ignored)):
+        say = f"Tabstop still reads {reads}, and this one stays out because it is ignored."
+    elif folder and everything:
+        say = f"Tabstop still reads {reads}. To keep this one out, run tabstop ignore {command_path(root)}."
+    else:
+        say = ""
+    still = grid.wrapped(say, width) if say else []
+    skipped = bool(folder and everything and projects.is_ignored(root, list(ignored)))
+    if not others:
+        done = f"Turned off for {what}." if folder else "Removed the every-project install."
+        if not folder and not removed:
+            done = "The every-project install was already off."
+        if folder and not removed:
+            done = (
+                f"There is nothing to turn off for {what}, as it is ignored."
+                if skipped
+                else f"There is nothing to turn off for {what}, as the every-project install "
+                "still covers it."
+            )
+        return "\n".join(
+            grid.blocks(grid.wrapped(f"{done} Your notes stay in {store}", width), still)
+        )
+    names = [text.printable(text.tilde(entry["folder"])) for entry in others]
+    items = [("kept", f"your notes stay in {store}"), *more_items("still on", names)]
+    if folder and not removed:
+        closing = ""  # the every-project install still covers it
+    elif folder:
+        closing = f"To turn it back on, run tabstop install {command_path(root)}."
+    else:
+        closing = f"To turn it off, run tabstop uninstall {command_path(others[0]['folder'])}."
+    state = "turned off" if folder else ("removed" if removed else "already off")
+    if folder and not removed:
+        state = "ignored" if skipped else "still covered by the every-project install"
+    top = grid.screen("uninstall", [what, state], items, "", width, style).split("\n")
+    return "\n".join(grid.blocks(top, still, grid.wrapped(closing, width) if closing else []))
+
+
+def was_on(folder: str, loaded: list[dict]) -> bool:
+    """Whether uninstalling this folder turns anything off: any of its settings files holds
+    Tabstop's hooks, or the store has it on, by itself or through the older every-project
+    install."""
+    for settings in loaded:
+        hooks = settings.get("hooks", {})
+        if without_ours(hooks) != hooks:
+            return True
+    if not paths.default_db_path().exists():
+        return False
+    db = connection.connect()
+    try:
+        everything = db.execute(
+            "SELECT 1 FROM read_scope WHERE path = ?", (projects.EVERYTHING,)
+        ).fetchone()
+        return bool(everything or store_scope.scope_entries(db, folder))
+    finally:
+        db.close()
+
+
+def git_tracks(target: Path) -> bool | None:
+    """Whether git tracks this file in its own repository, with git's own environment variables
+    left out so none can point it at another repository. A folder that is no repository does not
+    track it. Any other trouble, such as git missing or a failed run, returns None, and the caller
+    keeps the file."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(target.parent), "ls-files", "--error-unmatch", "--", target.name],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode == 0:
+        return True
+    if done.returncode == 1 or "not a git repository" in done.stderr:
+        return False
+    return None
+
+
+def tracked_state(path: Path, target: Path) -> bool | None:
+    """Git's answer for the style file as named and as resolved, so a committed link keeps its
+    target too. True when either is tracked, None when git could not say about either."""
+    answers = [git_tracks(one) for one in dict.fromkeys([path, target])]
+    return True if True in answers else (None if None in answers else False)
+
+
+def tracked_name(path: Path, target: Path) -> Path:
+    """The one of the style file as named and as resolved that git tracks, so the note names what
+    is tracked. The resolved file wins when both are, and a link alone is named as the link."""
+    return target if path == target or git_tracks(target) else path
+
+
+def drop_style(folder: str, settings: dict, retry: str) -> list[str]:
+    """Take the status style off. The file goes only when install wrote it and its text is
+    unchanged, so a committed file stays. `outputStyle` changes only when install recorded
+    changing it and it still names the style, back to what it held before; with no record, or
+    when it was already chosen, it stays. An edited file stays. Return what to say."""
+    db = connection.connect()
+    try:
+        record = store_scope.style_record(db, folder)
+    finally:
+        db.close()
+    wrote = bool(record and record[0])
+    path = style.style_path(folder)
+    target = Path(os.path.realpath(path))
+    if not is_inside(str(target), os.path.realpath(folder)):
+        return []  # a link out of the folder is never Tabstop's to remove
+    ours, named = style.is_ours(target), settings.get("outputStyle") == style.STYLE_NAME
+    if ours is False:
+        shown = text.printable(text.tilde(str(target)))
+        still = " and replies here still use it" if named else ""
+        return [f"{shown} has your own edits, so it was kept{still}."]
+    kept = ""
+    tracked = tracked_state(path, target) if ours and wrote else False
+    if tracked is not False:
+        wrote = False  # a file the user committed is theirs now, and one git cannot vouch for stays
+        shown = text.printable(text.tilde(str(tracked_name(path, target) if tracked else target)))
+        kept = (
+            f"{shown} is tracked by git, so it was kept."
+            if tracked
+            else f"Git could not say whether {shown} is tracked, so it was kept."
+        )
+    if ours and wrote:
+        refuse_new_link(target, folder, retry)
+        target.unlink()
+        with contextlib.suppress(OSError):  # only when nothing else is in it
+            target.parent.rmdir()
+    changed = False
+    if named and record and record[1] != store_scope.STYLE_OURS:  # else it was not install's doing
+        if record[1] == store_scope.STYLE_DEFAULT:
+            settings["outputStyle"] = "default"
+        elif record[1] == store_scope.STYLE_NULL:
+            settings["outputStyle"] = None
+        else:
+            settings.pop("outputStyle")
+        changed = True
+    said = ["The status reply style is off."] if (ours and wrote) or changed else []
+    return [*said, *([kept] if kept else [])]
+
+
+def legacy_hook_folders(root: str) -> list[str]:
+    """Folders inside a project whose settings hold Tabstop's hooks, for a project turned on before
+    install kept a record of where it wrote. The look covers the whole project and its linked
+    worktrees, which git's own pointer files name, so none is guessed. A worktree whose pointer is
+    gone is not found. It skips folders that are not the user's own work and other repositories, and
+    reads only each `.claude/settings.local.json`."""
+    skipped = {".git", "node_modules", ".venv", "venv", "__pycache__", ".tox"}
+    found: list[str] = []
+    bases = [root, *projects.worktrees(root)]  # linked worktrees, from the pointers git keeps
+    for here, names, _ in (step for base in bases for step in os.walk(base)):
+        names[:] = [one for one in names if one not in skipped]
+        if here not in bases and os.path.exists(os.path.join(here, ".git")):
+            names[:] = []  # another repository inside this one has a project of its own
+            continue
+        settings = Path(here) / ".claude" / "settings.local.json"
+        try:
+            if (
+                settings.stat().st_size < 1_000_000
+                and HOOK_MARK in settings.read_text()
+                and projects.project_root(here) == root  # not another repository inside this one
+            ):
+                found.append(here)
+        except (OSError, UnicodeDecodeError):
+            continue
+    return list(dict.fromkeys(found))
+
+
+def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
+    """The folders whose settings this uninstall cleans, and those that had an empty `hooks`
+    setting before install, with the events that were empty lists. Each folder install changed for the project is one, as is the folder
+    named, whose own settings may hold hooks an older install wrote, and for a project with no
+    record, every folder in the project that holds Tabstop's hooks, since a project can hold both
+    an older install and a newer one."""
+    root = projects.project_root(folder)
+    db = connection.connect()  # a store that cannot be opened is found before any change
+    try:
+        recorded = store_scope.install_folders(db, folder)
+        empty = {
+            one: store_scope.had_empty_events(db, one)
+            for one in recorded
+            if store_scope.had_empty_hooks(db, one) or store_scope.had_empty_events(db, one)
+        }
+    finally:
+        db.close()
+    recorded = [*recorded, *legacy_hook_folders(root)]
+    return list(dict.fromkeys([*recorded, os.path.realpath(folder)])), empty
+
+
+def uninstall(folder: str | None) -> None:
+    """Remove only Tabstop's hooks, from every settings file install changed for the project.
+    Notes stay until the user deletes them."""
+    retry = f"tabstop uninstall {command_path(folder)}" if folder else "tabstop uninstall --global"
+    empty: dict[str, list[str]] = {}
+    if folder:
+        places, empty = uninstall_targets(folder)
+    else:
+        places = [None]
+        connection.connect().close()  # a store that cannot be opened is found before any change
+    loaded = []
+    for place in places:
+        path = settings_path(place)
+        target = refuse_outside_link(path, place, retry) if place else path
+        if place and place != os.path.realpath(folder or "") and not target.exists():
+            continue  # a file install changed that is gone has nothing to take out
+        loaded.append((place, target, read_settings(target, retry)))
+    if folder and not was_on(folder, [settings for _, _, settings in loaded]):
+        shown = text.printable(text.tilde(projects.project_root(folder)))
+        fail(
+            f"Tabstop was not on for {shown}, so nothing changed",
+            "To see the folders that are on, run tabstop folders.",
+        )
+    hooks_removed, said = False, []
+    for place, target, settings in loaded:
+        hooks_removed |= without_ours(settings.get("hooks", {})) != settings.get("hooks", {})
+        original = json.loads(json.dumps(settings))
+        said += drop_style(place, settings, retry) if place else []
+        before = settings.get("hooks", {})
+        hooks = without_ours(before)
+        if hooks != before:  # a file with none of Tabstop's hooks keeps its hooks as they are
+            for event in empty.get(place, []):
+                hooks.setdefault(event, [])  # an event that was an empty list comes back
+            if hooks or place in empty:
+                settings["hooks"] = hooks
+            else:
+                settings.pop("hooks", None)
+        if target.exists() and settings != original:
+            write_settings(target, settings, place, retry)
+    db = connection.connect()
+    try:
+        if folder:
+            removed = hooks_removed or bool(store_scope.scope_entries(db, folder))
+        else:
+            removed = hooks_removed or folders_module.everything_on(db)
+        store_scope.remove_scope(db, folder)
+        for place in places:
+            if place:
+                store_scope.forget_style(db, place)
+        others = installed(db)
+        everything = bool(
+            db.execute("SELECT 1 FROM read_scope WHERE path = ?", (projects.EVERYTHING,)).fetchone()
+        )
+        ignored = store_scope.ignored_paths(db)
+    finally:
+        db.close()
+    screen = uninstalled_text(folder, others, everything, removed, ignored)
+    notes = ["\n".join(grid.wrapped(line, screen_width())) for line in dict.fromkeys(said)]
+    body, gap, closing = screen.rpartition("\n\n")
+    if notes and gap:  # the notes go before the last paragraph, which says what to do next
+        screen = "\n\n".join([body, *notes, closing])
+    elif notes:
+        screen = "\n\n".join([screen, *notes])
+    emit.line(screen)
+
+
+def switch(command: str, options) -> None:
+    """Turn Tabstop on or off for one explicit folder, refusing what the user cannot mean."""
+    folders = list(options.folder or [])
+    if options.codex and not (folders or options.here or getattr(options, "everywhere", False)):
+        (install_codex if command == "install" else uninstall_codex)()
+        return
+    if command == "uninstall" and options.everywhere:
+        if folders or options.here:
+            fail("The --global option takes no folder", "Run tabstop uninstall --global.")
+        uninstall(None)
+        if options.codex:  # --global and --codex together do both, the older install first
+            emit.line()  # a blank line, so the two screens read as two
+            uninstall_codex()
+        return
+    if len(folders) > 1:
+        fail(
+            "Give Tabstop one folder at a time",
+            f"For example, run tabstop {command} ~/projects/shop.",
+        )
+    folder = os.getcwd() if options.here else (folders[0] if folders else "")
+    if not folder:
+        verb = "on" if command == "install" else "off"
+        emit.line(
+            f"Turns Tabstop {verb} for one project folder.\n  tabstop {command} .\n  tabstop "
+            f"{command} ~/path/to/project",
+            file=emit.stderr(),
+        )
+        sys.exit(2)
+    reason = refuse_target(
+        folder, bool(os.environ.get("TABSTOP_DB")), uninstalling=command == "uninstall"
+    )
+    if reason:
+        fail(reason, f"Check the path, then run tabstop {command} <folder>.")
+    kept_out = ignored_folder(folder) if command == "install" else ""
+    if kept_out:
+        fail(
+            f"Tabstop keeps {text.printable(text.tilde(kept_out))} out, because you ignored it",
+            "Ignoring has no undo, so turn Tabstop on for another folder.",
+        )
+    if command == "install":
+        install(folder, options.status_style, codex_too=options.codex)
+    else:
+        uninstall(folder)
+    if options.codex:  # a folder and --codex together do both, the folder first
+        emit.line()  # a blank line, so the two screens read as two
+        if command == "install":
+            install_codex(folder_too=True)
+        else:
+            uninstall_codex()

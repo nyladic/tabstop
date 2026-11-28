@@ -1,0 +1,85 @@
+"""Read the actions taken so far and the identities they apply to."""
+
+import hashlib
+import sqlite3
+
+from tabstop.core.slim import dataclass, field
+
+
+def erased_event_refs(db: sqlite3.Connection) -> set[str]:
+    """What is erased, and the entries that carry an erased note."""
+    from tabstop.core import testruns
+
+    erased = erased_refs(db)
+    return erased | testruns.parent_events(db, erased)
+
+
+def erased_refs(db: sqlite3.Connection) -> set[str]:
+    """Return everything the user has erased, which every read must keep erased."""
+    return {row["ref"] for row in db.execute("SELECT ref FROM actions WHERE action = 'erase'")}
+
+
+def erased_sources(db: sqlite3.Connection) -> set[str]:
+    """Every erased ID and every message an erased note was written in. Files kept outside the
+    store are blanked for exactly these."""
+    found = erased_refs(db)
+    for ref in list(found):
+        found |= {
+            row["event_ref"]
+            for row in db.execute("SELECT DISTINCT event_ref FROM note_rows WHERE ref = ?", (ref,))
+        }
+    return found
+
+
+@dataclass
+class ActionState:
+    """What the person's actions made of one ID. Visibility (forget, unforget) and completion (done,
+    reopen) are independent, and an erase is final: later rows change nothing. `events` lists every
+    action in the order it was recorded, as (id, at, action)."""
+
+    erased: bool = False
+    visible: bool = True
+    person_done: bool = False
+    events: list = field(default_factory=list)
+
+
+def action_states(db: sqlite3.Connection) -> dict[str, ActionState]:
+    """Reduce the actions to each ID's state. This is the one place that reads them; every reader
+    asks it.
+    """
+    states: dict[str, ActionState] = {}
+    for row in db.execute("SELECT id, ref, at, action FROM actions ORDER BY id"):
+        state = states.setdefault(row["ref"], ActionState())
+        if state.erased:
+            continue
+        state.events.append((row["id"], row["at"], row["action"]))
+        if row["action"] == "erase":
+            state.erased = True
+        elif row["action"] in ("forget", "unforget"):
+            state.visible = row["action"] == "unforget"
+        else:
+            state.person_done = row["action"] == "done"
+    return states
+
+
+def note_identity(row: sqlite3.Row | dict) -> tuple:
+    """Say what makes two copies of a note the same record. Erased text is blank in every copy, so
+    it cannot differ.
+    """
+    return (
+        row["event_ref"],
+        row["position"],
+        row["type"],
+        row["target"],
+        row["project"],
+        row["named"],
+        row["text"],
+    )
+
+
+def note_hash(row: sqlite3.Row) -> str:
+    return hashlib.sha1(repr(note_identity(row)).encode()).hexdigest()
+
+
+def event_hash(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()

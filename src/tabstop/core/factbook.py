@@ -1,0 +1,66 @@
+"""One fact, one function: the test verdicts every screen reads.
+
+No other module computes a test verdict. The hooks import this module through `proof`, so it loads
+nothing heavy at the top.
+
+A verdict rests on the runs of one project, or one folder window of it. The newest run with a
+result decides, runs at the same instant decide together and fail if one fails, and a run with no
+result (unclear) says nothing. Only a later pass clears a failure. Runs are ordered by their start
+time, then session, then call byte, and a run belongs to the day window it started in. The rule is
+the same for the tests line and for Blocked, and it is by project and folder, never by command, so
+many narrow test commands still give one verdict.
+"""
+
+import json
+import sqlite3
+
+
+PASSED = ("passed", "output says passed")
+FAILED = ("failed", "output says failed")
+ALLOWED = "cwd IN (SELECT cwd FROM allowed_folders)"
+HIDDEN = f"project = ? AND hidden = 0 AND {ALLOWED}"
+
+# ---------------------------------------------------------------------------------- test verdicts
+
+
+def names_of(rows) -> list[str]:
+    """The failing test names of a set of runs, in order and without repeats."""
+    found: dict[str, None] = {}
+    for row in rows:
+        found.update(dict.fromkeys(json.loads(row["failed_tests"] or "[]")))
+    return list(found)
+
+
+def tied_runs(
+    db: sqlite3.Connection, project: str, results: tuple, window: tuple[int, int] | None = None
+) -> dict | None:
+    """The newest runs of a project with one of these results, all that share the newest instant.
+
+    Ties across sessions stay together: a pass in one session and a failure in another at the same
+    instant are one set, which fails. With results PASSED and FAILED this is the project's verdict.
+    """
+    marks = ",".join("?" * len(results))
+    row = db.execute(
+        f"SELECT julianday(at) AS jd FROM test_runs WHERE {HIDDEN} AND result IN ({marks}) "
+        "AND julianday(at) IS NOT NULL ORDER BY julianday(at) DESC LIMIT 1",
+        (project, *results),
+    ).fetchone()
+    if row is None:
+        return None
+    rows = db.execute(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', at) AS iso, result, seq, changed_seq, failed_tests "
+        f"FROM test_runs WHERE {HIDDEN} AND result IN ({marks}) AND julianday(at) = ? "
+        "ORDER BY at, id",
+        (project, *results, row["jd"]),
+    ).fetchall()
+    low, high = window or (0, 0)
+    return {
+        "jd": row["jd"],
+        "at": rows[0]["iso"],
+        "failed": any(r["result"] in FAILED for r in rows),
+        "names": names_of(rows),
+        "moved": any(low < max(r["seq"], r["changed_seq"]) <= high for r in rows),
+        "results": results,
+    }
+
+

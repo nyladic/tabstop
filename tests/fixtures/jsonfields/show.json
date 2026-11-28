@@ -1,0 +1,14 @@
+[
+ "version count",
+ "id id",
+ "short_id id",
+ "project name",
+ "at time",
+ "session id",
+ "resume name",
+ "messages[].id id",
+ "messages[].short_id id",
+ "messages[].who enum",
+ "messages[].from_init flag",
+ "messages[].text prose:FULL"
+]

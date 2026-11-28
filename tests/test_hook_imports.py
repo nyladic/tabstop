@@ -1,0 +1,216 @@
+"""lazy imports and a hook dispatcher. Each case runs a child interpreter so sys.modules is the
+hook's own."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from readlib import Case, new, preserves
+
+ROOT = Path(__file__).resolve().parent.parent
+HEAVY = (
+    "tabstop.ingest.codex",
+    "tabstop.core.testruns",
+    "argparse",
+)
+CHILD = r"""
+import io, json, os, runpy, sys, threading
+sys.argv = ["tabstop.py", %(command)r]
+sys.stdin = io.StringIO(%(stdin)r)
+timers = []
+real_start = threading.Timer.start
+def start(self):
+    timers.append(any(m in sys.modules for m in %(hook_modules)r))  # recorded when the watchdog STARTS, not when it is built
+    real_start(self)
+threading.Timer.start = start
+%(setup)s
+code = 0
+try:
+    runpy.run_path(%(script)r, run_name="__main__")
+except SystemExit as stop:
+    code = stop.code or 0
+sys.stderr.flush()
+print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers}), file=sys.stderr)
+"""  # noqa: E501
+
+
+class Child(Case):
+    def pinned(self):
+        """The environment of a child process, with every place it reads Claude's files in the
+        test's own folder."""
+        return {
+            **os.environ,
+            "TABSTOP_DB": str(self.dir / "pinned.db"),
+            "TABSTOP_TRANSCRIPTS": str(self.dir / "transcripts"),
+            "CLAUDE_CONFIG_DIR": str(self.dir / ".claude"),
+            "HOME": str(self.dir),
+        }
+
+    def launcher(self):
+        return (
+            str(ROOT / "tests" / "legacy" / "tabstop_legacy" / "__main__.py")
+            if self.E.package == "tabstop_legacy"
+            else str(ROOT / "tabstop.py")
+        )
+
+    def hook_modules(self):
+        """The modules that hold the hook code: split by hook now, one module in the legacy copy."""
+        if self.E.package == "tabstop_legacy":
+            return ("tabstop_legacy.hooks.claude",)
+        return tuple(f"tabstop.hooks.{name}" for name in ("session", "prompt", "catchup"))
+
+    def heavy(self, extra=()):
+        return tuple(m.replace("tabstop.", self.E.package + ".", 1) for m in HEAVY + tuple(extra))
+
+    def run_hook(self, command, setup="", script=None, data=None):
+        db = self.dir / "hook.db"
+        self.E.store_connection.connect(db).close()
+        stdin = json.dumps(
+            data
+            or {
+                "cwd": str(self.dir),
+                "session_id": "none",
+                "transcript_path": str(self.dir / "none.jsonl"),
+            }
+        )
+        code = CHILD % {
+            "command": command,
+            "stdin": stdin,
+            "setup": setup,
+            "script": script or self.launcher(),
+            "hook_modules": self.hook_modules(),
+        }
+        env = {
+            **os.environ,
+            "TABSTOP_DB": str(db),
+            "TABSTOP_TRANSCRIPTS": str(self.root),
+            "TABSTOP_READER": "off",
+            "CLAUDE_CONFIG_DIR": str(self.dir / ".claude"),
+            "HOME": str(self.dir),
+            "PYTHONPATH": os.pathsep.join([str(ROOT / "tests" / "legacy"), str(ROOT / "src")]),
+        }
+        done = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            cwd=str(self.dir),
+        )  # cwd off the repo so tabstop.py cannot shadow the package
+        stderr, _, tail = done.stderr.rpartition("\n@@")
+        info = json.loads(tail) if tail else {"code": done.returncode, "modules": [], "timers": []}
+        return done.stdout, stderr, info
+
+
+class Imports(Child):
+    @new
+    def test_prompt_loads_no_heavy_modules(self):
+        _, _, info = self.run_hook("prompt")
+        self.assertTrue(info["modules"], "the child reported its modules")
+        self.assertEqual([m for m in info["modules"] if m in self.heavy()], [])
+
+    @new
+    def test_stop_loads_even_less(self):
+        _, _, info = self.run_hook("stop")
+        self.assertEqual([m for m in info["modules"] if m in self.heavy(("tabstop.render",))], [])
+        self.assertFalse([m for m in info["modules"] if m.startswith(self.E.package + ".render")])
+
+    @new
+    def test_import_failure_prints_one_fixed_sentence(self):
+        setup = (
+            f"for name in {self.hook_modules()!r}:\n"
+            "    sys.modules[name] = None  # any import of it raises ImportError"
+        )
+        for command in ("prompt", "hook"):
+            out, err, info = self.run_hook(command, setup)
+            self.assertEqual(info["code"], 0, command)
+            sentence = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+            self.assertLess(len(sentence), 120)
+            self.assertNotRegex(sentence + err, r"ImportError|Traceback|None|/")
+        out, err, info = self.run_hook("stop", setup)
+        self.assertEqual((out, info["code"]), ("", 0))
+        self.assertNotIn("Traceback", err)
+
+    @new
+    def test_watchdog_started_before_the_claude_import(self):
+        _, _, info = self.run_hook("prompt")
+        self.assertTrue(info["timers"], "the hook creates a watchdog timer")
+        self.assertFalse(
+            info["timers"][0],
+            "no hook module was imported yet when the first timer was created",
+        )
+
+    @preserves
+    def test_help_for_every_command_and_both_entry_points(self):
+        text = subprocess.run(
+            [sys.executable, self.launcher(), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=self.pinned(),
+        ).stdout
+        commands = sorted(
+            set(re.findall(r"^([a-z][a-z-]+) {2,}\S", text, re.M)) - {"nothing", "stuck"}
+        )
+        self.assertGreater(len(commands), 5)
+        for command in commands:
+            done = subprocess.run(
+                [sys.executable, self.launcher(), command, "--help"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env=self.pinned(),
+            )
+            self.assertEqual(done.returncode, 0, command)
+        done = subprocess.run(
+            [sys.executable, "-m", self.E.package, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={
+                **os.environ,
+                **self.pinned(),
+                "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT / "tests" / "legacy")]),
+            },
+        )
+        self.assertEqual(done.returncode, 0)
+
+    @new
+    def test_both_entry_points_route_through_the_dispatcher(self):
+        for script in (
+            self.launcher(),
+            str(ROOT / "src" / self.E.package / "__main__.py")
+            if self.E.package == "tabstop"
+            else str(ROOT / "tests" / "legacy" / "tabstop_legacy" / "__main__.py"),
+        ):
+            _, _, info = self.run_hook("prompt", script=script)
+            self.assertIn(f"{self.E.package}.hooks.entry", info["modules"], str(script))
+
+    @new
+    @unittest.skipUnless(
+        os.environ.get("READPATH_NIGHTLY"),
+        "is a timing measurement: nightly gate (READPATH_NIGHTLY=1)",
+    )
+    def test_import_time_budget(self):
+
+        code = (
+            "import sys, time; sys.path.insert(0, {!r}); t=time.perf_counter(); import "
+            "tabstop.hooks.entry; print(time.perf_counter()-t)".format(str(ROOT / "src"))
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=30
+        )
+        self.assertEqual(done.returncode, 0, done.stderr[-200:])
+        self.assertLess(float(done.stdout), 0.045)
+
+
+if __name__ == "__main__":
+    unittest.main()

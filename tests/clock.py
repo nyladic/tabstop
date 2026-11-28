@@ -1,0 +1,220 @@
+"""Pin the local time zone for the test run so local time is now between 10:00 and 22:00, with the
+smallest shift from UTC.
+
+Tests date fixtures relative to the real clock ("an hour ago", "three hours ago") and expect that to
+be today; run just after local
+midnight, those fall on yesterday; the oldest such fixture is about nine hours back, so local time
+must be 10:00 or later. Other
+fixtures use fixed UTC times such as 00:00Z or 09:00Z and expect that day locally, which a large
+shift breaks (a zone nine hours
+behind UTC moves 09:00Z to the previous day). So: no shift while UTC is between 10:00 and 22:00, and
+otherwise the smallest shift
+that brings local time into that window. At every minute that shift is smaller than, and in the same
+direction as, the shift to
+local noon this file used before. Child processes inherit TZ."""
+
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+EARLIEST, LATEST = 10 * 60, 22 * 60  # local minutes after midnight the run must sit between
+
+
+def shift_for(minute_of_day: int) -> int:
+    """Minutes east of UTC that put local time inside [EARLIEST, LATEST], as small as possible."""
+    if minute_of_day < EARLIEST:
+        return EARLIEST - minute_of_day
+    if minute_of_day > LATEST:
+        return LATEST - minute_of_day
+    return 0
+
+
+def pin_noon() -> None:
+    now = datetime.now(timezone.utc)
+    offset = shift_for(now.hour * 60 + now.minute)
+    hours, minutes = divmod(abs(offset), 60)
+    os.environ["TZ"] = (
+        f"TST{'-' if offset >= 0 else '+'}{hours}:{minutes:02d}"  # POSIX TZ counts west as positive
+    )
+    time.tzset()
+
+
+pin_noon()
+
+
+def guard_real_store() -> None:
+    """Make any test that would open the real data folders fail loudly instead. The real home comes
+    from the account database, not
+    $HOME, which tests change. Child processes inherit all of this."""
+    import atexit
+    import pwd
+    import shutil
+    import tempfile
+
+    os.environ["TABSTOP_TEST_REAL_HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+    os.environ["TABSTOP_TEST_GUARD"] = "1"
+    if not os.environ.get("TABSTOP_DB"):
+        folder = tempfile.mkdtemp(prefix="tabstop-test-db-")
+        atexit.register(shutil.rmtree, folder, True)
+        os.environ["TABSTOP_DB"] = os.path.join(folder, "tabstop.db")
+
+
+guard_real_store()
+
+
+def guard_real_claude_and_clipboard() -> None:
+    """Keep every test and child process off the person's Claude folder and clipboard.
+
+    The transcript root and Claude's config folder are empty folders unless a test sets its own,
+    so no child process finds the person's conversations or settings, and the product refuses (see
+    store.paths.refuse_real_claude) to resolve either into the real ~/.claude. The clipboard tools
+    are stubs first on PATH that record the call and fail, with no display to reach, and the run
+    ends with an error if any was called.
+    """
+    import atexit
+    import shutil
+    import tempfile
+
+    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        os.environ.pop(name, None)
+    folder = tempfile.mkdtemp(prefix="tabstop-test-clip-")
+    atexit.register(shutil.rmtree, folder, True)
+    os.environ["TABSTOP_TRANSCRIPTS"] = os.path.join(folder, "transcripts")
+    os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "claude")
+    log = os.path.join(folder, "calls.log")
+    for tool in ("wl-copy", "xclip", "xsel", "pbcopy", "clip.exe"):
+        stub = os.path.join(folder, tool)
+        with open(stub, "w") as handle:
+            handle.write(f"#!/bin/sh\necho {tool} >> '{log}'\ncat > /dev/null\nexit 1\n")
+        os.chmod(stub, 0o755)
+    os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    os.environ["TABSTOP_TEST_CLIPBOARD_LOG"] = log
+
+    def check() -> None:
+        if os.path.exists(log):
+            sys.stderr.write(
+                f"GUARD: a test ran a clipboard tool: {_pathlib.Path(log).read_text().split()}\n"
+            )
+            sys.stderr.flush()
+            os._exit(3)
+
+    atexit.register(check)
+
+
+guard_real_claude_and_clipboard()
+
+
+def stamp_fixture_rows() -> None:
+    """Fixtures write rows with raw SQL; the product's writers stamp theirs (seq, folders inventory)
+    themselves, and the store has no
+    insert triggers, so that a fixture's raw INSERT into a stamped table looks like a
+    product write to the readers, connections made in a test run stamp such a row right after it is
+    inserted. Statements that
+    already name seq are the product's own and are left alone."""
+    import re
+    import sqlite3
+
+    target = re.compile(r"INTO\s+(event_rows|work|test_runs|actions)\b", re.I)
+
+    class StampingConnection(sqlite3.Connection):
+        stamping = False  # off until a test asks for it with stamp_raw_fixtures(db)
+
+        def execute(self, sql, *args):
+            found = (
+                target.search(sql)
+                if self.stamping
+                and isinstance(sql, str)
+                and sql.lstrip()[:6].upper() == "INSERT"
+                and "seq" not in sql
+                else None
+            )
+            if not found:
+                return super().execute(sql, *args)
+            table = found.group(1)
+            try:
+                last = super().execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {table}").fetchone()[0]
+            except sqlite3.OperationalError:
+                return super().execute(sql, *args)
+            cursor = super().execute(sql, *args)
+            try:
+                for rowid in [
+                    r[0]
+                    for r in super()
+                    .execute(f"SELECT rowid FROM {table} WHERE rowid > ? AND seq = 0", (last,))
+                    .fetchall()
+                ]:
+                    super().execute("UPDATE meta SET value = value + 1 WHERE key = 'seq'")
+                    number = (
+                        super().execute("SELECT value FROM meta WHERE key = 'seq'").fetchone()[0]
+                    )
+                    more = ", changed_seq = ?" if table == "test_runs" else ""
+                    super().execute(
+                        f"UPDATE {table} SET seq = ?{more} WHERE rowid = ?",
+                        (number, number, rowid) if more else (number, rowid),
+                    )
+                    if table != "actions":
+                        super().execute(
+                            f"INSERT OR IGNORE INTO folders SELECT cwd FROM {table} WHERE rowid "
+                            "= ?",
+                            (rowid,),
+                        )
+            except sqlite3.OperationalError:
+                pass  # a store of an older schema has no sequence columns to stamp
+            return cursor
+
+    real = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        kwargs.setdefault("factory", StampingConnection)
+        return real(*args, **kwargs)
+
+    sqlite3.connect = connect
+    return real, StampingConnection
+
+
+real_connect, StampingConnection = (
+    stamp_fixture_rows()
+)  # the unwrapped sqlite3.connect, for timing tests
+
+
+def stamp_raw_fixtures(*dbs):
+    """Opt in, for a fixture builder or setUp that writes rows with raw SQL: from now on a raw
+    INSERT into event_rows, work, test_runs or
+    actions on these connections is stamped as a product write would be (seq, changed_seq, the
+    folders inventory). Never call it in a test
+    that proves the writers stamp: those insert through the product writers."""
+    for db in dbs:
+        if not isinstance(db, StampingConnection):
+            raise TypeError("not a connection made in this test run")
+        db.stamping = True
+    return dbs[0] if len(dbs) == 1 else dbs
+
+
+import io as _io
+import pathlib as _pathlib
+import sys as _sys
+
+if (
+    _sys.version_info < (3, 11)
+    # Python 3.10's Path.open holds io.open from import time, so the open spies never saw it; look
+    # io.open up on each call
+):
+    # look io.open up per call: the open spies replace it
+    _pathlib._NormalAccessor.open = staticmethod(
+        lambda *args, **kwargs: _io.open(*args, **kwargs)  # noqa: UP020, PLW0108, SIM115
+    )
+
+
+def _strict_phrases() -> None:
+    """Every test run makes an unknown internal kind raise, so a new kind breaks the suite and not
+    a screen. It is set here by import, never through an environment variable."""
+    source = str(_pathlib.Path(__file__).resolve().parent.parent / "src")
+    if source not in _sys.path:
+        _sys.path.insert(0, source)
+    from tabstop.render import phrase
+
+    phrase.STRICT = True
+
+
+_strict_phrases()

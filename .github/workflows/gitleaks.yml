@@ -1,0 +1,29 @@
+name: gitleaks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "5 5 * * 1"
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          v=8.28.0
+          arch=x64
+          name="gitleaks_${v}_linux_${arch}.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${v}"
+          curl -sSfL -o "$name" "$base/$name"
+          curl -sSfL -o checksums.txt "$base/gitleaks_${v}_checksums.txt"
+          grep " ${name}\$" checksums.txt | sha256sum -c -
+          tar xzf "$name" gitleaks
+      - name: Scan the whole history
+        run: ./gitleaks git --config .gitleaks.toml --redact --no-banner --exit-code 1 .

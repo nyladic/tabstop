@@ -1,0 +1,2 @@
+{"contract":2,"kind":"show","id":"6f1c2a4e9b","project":"shop","type":"message","truncated":false,"note":null,
+"turn":[{"who":"you","time":"2026-11-09T14:00:00Z","text":"lets make the delivery fee 40"},{"who":"ai","time":"2026-11-09T14:02:00Z","text":"Done, DELIVERY_FEE is 40 and the tests pass."}]}

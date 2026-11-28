@@ -1,0 +1,3 @@
+{"contract":2,"kind":"search","query":"delivery fee","total":1,"results":[
+{"id":"6f1c2a4e9b","project":"shop","who":"ai","time":"2026-11-09T14:02:00Z","snippet":"tabstop state: shop.py has DELIVERY_FEE 40 and its tests pass"}],
+"notes":[{"id":"de832b48b","date":"2026-11-09T09:00:00Z","text":"the delivery fee is 40, because you changed it from 30"}]}

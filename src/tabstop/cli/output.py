@@ -1,0 +1,260 @@
+"""Printing and failing in the one style every command shares."""
+
+import os
+import shlex
+import shutil
+import sys
+import time
+from typing import NoReturn
+
+from tabstop.cli import emit
+from tabstop.render import grid
+from tabstop.render import text as render_text
+
+COLOURS = {
+    "heading": "1",
+    "name": "1",
+    "main": "1",
+    "match": "1;33",
+    "dim": "2",
+    "problem": "31",
+    "error": "31",
+    "ok": "32",
+    "bad": "31",
+    "code": "36",
+}
+
+
+def ambiguous(command: str, name: str, matches: list[str], code: int = 2) -> NoReturn:
+    """Refuse a name two folders share, with the exact command for the first of them."""
+    fail(
+        f"{len(matches)} folders are named {name} ({', '.join(matches)})",
+        f"Run it again with one of those names, such as tabstop {command} "
+        f"{shlex.quote(matches[0])}.",
+        code=code,
+    )
+
+
+def unknown_project(name: str, suggestion: str = "", code: int = 2) -> NoReturn:
+    """Refuse a project nobody has notes for, naming the closest real one when there is one."""
+    way = "To see your projects, run tabstop."
+    fail(
+        f"Tabstop has no notes or messages for {render_text.home_path(name)} yet",
+        f"{suggestion} {way}" if suggestion else way,
+        code=code,
+    )
+
+
+def is_on(name: str) -> str:
+    """The sentence for a project that is turned on and has had no session yet."""
+    return (
+        f"{render_text.printable(name)} is on, nothing recorded yet. "
+        "Notes appear after your next AI session there."
+    )
+
+
+def show_json(data: dict) -> None:
+    """Print one JSON object and nothing else.
+
+    Text that cannot be written as UTF-8 falls back to \\u escapes.
+    """
+    from tabstop.render import jsonfields
+
+    emit.json_line(jsonfields.clean_document(_JSON_RUN["document"], data))
+
+
+# A holder rather than a module global: main sets it once, every later styler call reads it.
+_JSON_RUN = {"on": False, "contract": False, "document": ""}
+STARTED = time.monotonic()  # when this process began, for a call that must end in 10 seconds
+INTERNAL = "Tabstop hit an unexpected problem and gave no answer"
+CONTRACT_EXITS = {"internal": 1, "bad_request": 2, "unknown_project": 2, "ambiguous_project": 2}
+CONTRACT_EXITS |= {"unknown_id": 2, "ambiguous_id": 2, "not_ready": 3}
+
+
+def set_json_document(name: str) -> None:
+    """Name the plain --json document the run prints, so `show_json` cleans it by field type."""
+    _JSON_RUN["document"] = name
+
+
+def set_json_mode(on: bool) -> None:
+    """Make the rest of the run plain on every stream, as --json promises."""
+    _JSON_RUN["on"] = on
+
+
+def contract_mode() -> bool:
+    return _JSON_RUN["contract"]
+
+
+def set_contract_mode(on: bool) -> None:
+    """From here to the end of the run every failure is an error document, as contract 2 says."""
+    _JSON_RUN["contract"] = on
+
+
+def contract_error(code: str, message: str) -> NoReturn:
+    """Print the contract's error document on stdout and end with its exit code."""
+    from tabstop.core.contracttext import error_text as contract_text
+
+    doc = {
+        "contract": 2,
+        "kind": "error",
+        "error": {"code": code, "message": contract_text(message)},
+    }
+    emit.json_line(doc, ascii_only=True)
+    sys.exit(CONTRACT_EXITS[code])
+
+
+def colour_allowed(stream) -> bool:
+    """Allow escapes only on a real terminal with no NO_COLOR, no dumb TERM and no --json."""
+    return not (
+        _JSON_RUN["on"]
+        or not stream.isatty()
+        or os.environ.get("NO_COLOR")
+        or os.environ.get("TERM") == "dumb"
+    )
+
+
+def styler(stream):
+    """Colour only where colour_allowed, deciding for each stream on its own."""
+    if not colour_allowed(stream):
+        return render_text.plain
+    return lambda kind, text: f"\033[{COLOURS[kind]}m{text}\033[0m"
+
+
+def match_style(stream):
+    """How a searched word is marked: bold yellow on a colour terminal, bold alone when colour is
+    switched off, and not at all when the output is not a terminal.
+    """
+    if _JSON_RUN["on"] or not stream.isatty():
+        return str
+    code = "1" if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb" else "1;33"
+    return lambda text: f"\033[{code}m{text}\033[0m"
+
+
+def raised_text() -> str:
+    """Return the message of the exception being handled.
+
+    Only for exceptions whose text this product wrote itself (an unknown ID, a store of another
+    version, a mistyped date range). OS, database and subprocess errors name paths and stored words,
+    so they get a fixed sentence at the handler.
+    """
+    return str(sys.exc_info()[1])
+
+
+def fail_message(text: str, code: int = 2) -> NoReturn:
+    """End with a message that is already whole, such as one that ends in a path."""
+    if _JSON_RUN["contract"]:
+        contract_error({2: "bad_request", 3: "not_ready"}.get(code, "internal"), text)
+    clean = render_text.printable_lines(text)
+    emit.line(error_text(clean, screen_width(emit.stderr())), file=emit.stderr())
+    sys.exit(code)
+
+
+def fail_as_raised(code: int = 2) -> NoReturn:
+    """End with the handled product exception's message and its next step."""
+    fail(raised_text(), getattr(sys.exc_info()[1], "next_step", ""), code=code)
+
+
+def fail(
+    problem: str,
+    next_step: str = "",
+    arguments: tuple[str, ...] | list[str] = (),
+    code: int = 2,
+) -> NoReturn:
+    """End with one error style: what went wrong, then what to do next.
+
+    Arguments are the user's own, so they are never rewritten.
+    """
+    if _JSON_RUN["contract"]:
+        codes = {2: "bad_request", 3: "not_ready"}
+        contract_error(codes.get(code, "internal"), f"{problem} {next_step}".strip())
+    text = render_text.printable(problem).rstrip(". ") + "."
+    if next_step:
+        gap = "" if next_step.startswith("\n") else " "
+        text += gap + render_text.printable_lines(next_step)
+    if arguments:
+        text += " " + render_text.printable(shlex.join(arguments))
+    emit.line(error_text(text, screen_width(emit.stderr())), file=emit.stderr())
+    sys.exit(code)
+
+
+def verbatim(paragraph: str) -> bool:
+    """A line after the first that is a path or a command: never wrapped, a cut one is no use."""
+    return paragraph.startswith((" ", "/", "~")) or paragraph[1:3] == ":\\"
+
+
+def error_text(text: str, width: int) -> str:
+    """One error in plain sentences, with no prefix, wrapped to the width.
+
+    A new line in the text starts a line of its own. A path or an indented command on one is kept
+    whole.
+    """
+    first, *rest = text.split("\n")
+    lines = render_text.wrap_cells(first, width)
+    for paragraph in rest:
+        lines += [paragraph] if verbatim(paragraph) else render_text.wrap_cells(paragraph, width)
+    return "\n".join(lines)
+
+
+def say(text: str = "") -> None:
+    """Print, wrapping on a terminal any line wider than it. Piped output is not changed."""
+    emit.line(render_text.fitted(text, terminal_width()))
+
+
+def say_laid_out(text: str) -> None:
+    """Print a screen that wrapped its own lines to the terminal, untouched. A line left long on
+    purpose, such as a restore command, then wraps only on screen and still copies whole."""
+    emit.line(text)
+
+
+def screen_width(stream=None) -> int:
+    """The width a screen is laid out at, 96 columns when the stream is not a terminal."""
+    stream = stream or emit.stdout()
+    columns = (shutil.get_terminal_size().columns or 80) if stream.isatty() else None
+    return grid.screen_width(columns)
+
+
+def show(lines: list[str]) -> None:
+    """Print a screen's lines, as they were laid out."""
+    emit.line("\n".join(lines))
+
+
+def terminal_width() -> int | None:
+    """Wrap records only for a real terminal; piped output keeps one record per line."""
+    return (
+        (shutil.get_terminal_size().columns or 80) if emit.stdout().isatty() else None
+    )  # a terminal that reports 0 columns: Python 3.10 gives no fallback
+
+
+class ReadProgress:
+    """One line on a real terminal while a long read goes on, rewritten in place and cleared when
+    it ends. Nothing shows in a pipe, in --json, or for a read too short to wait for. Hooks never
+    read this way."""
+
+    SHOWN_FROM = 64 * 1024 * 1024
+
+    def __init__(self, stream=None):
+        self.stream = stream or emit.stderr()
+        self.width = 0
+
+    def __call__(self, done: int, total: int) -> None:
+        if total < self.SHOWN_FROM or _JSON_RUN["on"] or not self.stream.isatty():
+            return
+        room = (shutil.get_terminal_size().columns or 80) - 1  # the last column would wrap
+        amount = read_amount(done, total)
+        line = f"Reading past sessions ({amount})"
+        line = (line if len(line) <= room else amount)[:room]
+        emit.frame("\r" + line.ljust(min(self.width, room)), self.stream)
+        self.width = max(self.width, len(line))
+
+    def close(self) -> None:
+        if self.width:
+            room = (shutil.get_terminal_size().columns or 80) - 1
+            emit.frame("\r" + " " * min(self.width, room) + "\r", self.stream)
+            self.width = 0
+
+
+def read_amount(done: int, total: int) -> str:
+    """`1.2 of 3.3 GB`, or `310 of 900 MB` below a gigabyte."""
+    if total >= 1024**3:
+        return f"{done / 1024**3:.1f} of {total / 1024**3:.1f} GB"
+    return f"{done // 1024**2} of {total // 1024**2} MB"

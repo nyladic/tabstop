@@ -1,0 +1,9 @@
+[
+ "version count",
+ "everything flag",
+ "folders[].project name",
+ "folders[].folder path",
+ "folders[].settings path",
+ "folders[].settings_more[] path",
+ "folders[].worktrees[] path"
+]
