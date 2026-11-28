@@ -4,5 +4,9 @@
 useDefault = true
 
 [allowlist]
-description = "SQL meta keys in tests (key = 'normalized_3'), which the generic-api-key rule reads as keys"
-regexes = ['''^normalized_\d+$''']
+description = "Fake values in tests that the default rules read as keys, SQL meta keys, the secret corpus placeholders and run times"
+regexes = [
+  '''^normalized_\d+$''',
+  '''@[RV]@$''',  # the secret corpus's placeholders for a value and for its redaction, never real
+  '''^totalDurationMs=\d+$''',  # a subagent's run time in the agents test fixtures
+]
