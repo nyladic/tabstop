@@ -28,6 +28,6 @@ The first public version. Tabstop shows where each project stopped, and nothing 
 ### Not included
 
 - There is no to-do list. Tabstop reports where work stopped and what it can show from its records, such as failing or untested edits. Notes written with the tags `todo`, `ask`, `idea`, `done` and `dropped`, which earlier builds asked for, are still read and stored, and no screen, count or document lists them.
-- `watch` and `report` are not in this version. They return in 0.3.1.
+- `watch` and `report` are not in this version.
 
 [0.3.0]: https://github.com/nyladic/tabstop/releases/tag/v0.3.0
