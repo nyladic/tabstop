@@ -233,18 +233,27 @@ class Contract(Screen):
             check(self, doc)
         return found.returncode, doc, found.stderr
 
+    def answered(self, doc: dict) -> dict:
+        """A document a test reads as a success. An error fails with its own message, so the
+        cause shows on any platform instead of a missing key."""
+        if doc.get("kind") == "error":
+            self.fail(f"the contract answered an error, {doc['error']}")
+        return doc
+
     def status(self, *project):
-        return self.call("status", "--json", *(("--", *project) if project else ()))[1]
+        return self.answered(
+            self.call("status", "--json", *(("--", *project) if project else ()))[1]
+        )
 
     def search(self, query):
-        return self.call("search", "--json", "--", query)[1]
+        return self.answered(self.call("search", "--json", "--", query)[1])
 
     def show(self, ref):
         return self.call("show", "--json", "--", ref)
 
     def new(self, since=None):
         arguments = ["whats-new", "--json", *(["--since", since] if since else [])]
-        return self.call(*arguments)[1]
+        return self.answered(self.call(*arguments)[1])
 
     def talk(self, name, cwd, *lines, at=RECENT, ai=True):
         """One session that says its lines. Names are long so their ids are 6 characters or more."""

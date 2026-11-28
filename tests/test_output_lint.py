@@ -543,7 +543,8 @@ class OutputLint(textcanary.TextCase):
             data += chunk
         process.wait(timeout=30)
         os.close(master)
-        return data.decode("utf-8", "replace").replace("\r\n", "\n")
+        # a terminal ends lines with \r\n, and macOS's can add a second \r, as in \r\r\n
+        return re.sub(r"\r+\n", "\n", data.decode("utf-8", "replace"))
 
     def test_every_route(self):
         found = self.lint(lint_routes.ROUTES)
