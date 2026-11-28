@@ -598,20 +598,15 @@ class Numbers(Facts):
 
     def test_the_commit_limits_are_the_ones_commitlint_enforces(self):
         workflow = (ROOT / ".github" / "workflows" / "commitlint.yml").read_text()
-        subject = re.findall(r'if \[ "\$\{#1\}" -gt (\d+) \]', workflow)
-        body = re.findall(r'if \[ "\$\{#line\}" -gt (\d+) \]', workflow)
-        self.assertEqual((len(subject), len(body)), (1, 1), "commitlint.yml changed shape")
-        for pattern, limit in (
-            (r"^- Subject at most (\d+) characters", subject[0]),
-            (r"^- Body lines at most (\d+)\.", body[0]),
-        ):
-            self.agree(
-                "a commit message limit",
-                self.pinned("CONTRIBUTING.md", pattern),
-                lambda g: g[0],
-                limit,
-                ".github/workflows/commitlint.yml",
-            )
+        title = re.findall(r'"\$\{#TITLE\}" -gt (\d+) \]', workflow)
+        self.assertEqual(len(title), 1, "commitlint.yml changed shape")
+        self.agree(
+            "the PR title limit",
+            self.pinned("CONTRIBUTING.md", r"^- Title at most (\d+) characters"),
+            lambda g: g[0],
+            title[0],
+            ".github/workflows/commitlint.yml",
+        )
         self.verdict()
 
 

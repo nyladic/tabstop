@@ -203,7 +203,7 @@ CI runs these checks.
 - a smoke test on Windows with Python 3.14
 - an install of the built package into a clean environment
 - a check that the source archive carries the tests
-- on a pull request, its title and commit subjects
+- on a pull request, its title
 - CodeQL, pip-audit and gitleaks
 
 ## Where to start reading
@@ -243,4 +243,4 @@ No command calls a model, and a new one should not.
 
 ## Contributing
 
-Commits and pull request titles follow Conventional Commits, as [CONTRIBUTING.md](../CONTRIBUTING.md) describes.
+Pull request titles follow Conventional Commits, and a squash merge fills the commit subject on `main` from the title, as [CONTRIBUTING.md](../CONTRIBUTING.md) describes.

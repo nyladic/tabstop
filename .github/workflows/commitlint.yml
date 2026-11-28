@@ -8,32 +8,13 @@ jobs:
   conventional:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - name: Check PR title and commit subjects
+      - name: Check the PR title, the subject a squash merge puts on main
         env:
           TITLE: ${{ github.event.pull_request.title }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           re='^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: ([^.[:space:]]|[^[:space:]].*[^.[:space:]])$'
-          bad=0
-          check() {
-            if [ "${#1}" -gt 72 ] || ! printf '%s' "$1" | grep -Eq "$re"; then
-              echo "Not a Conventional Commit (type(scope): subject, max 72, no trailing period or space): $1"
-              bad=1
-            fi
-          }
-          subjects=$(git log --no-merges --format="s:%s" "$BASE..$HEAD")  # a prefix keeps an empty subject as a line, so it is checked too
-          bodies=$(git log --no-merges --format=%b "$BASE..$HEAD")
-          check "$TITLE"
-          while IFS= read -r subject; do
-            [ -n "$subject" ] || continue
-            check "${subject#s:}"
-          done <<< "$subjects"
-          while IFS= read -r line; do
-            if [ "${#line}" -gt 100 ]; then echo "Body line over 100 characters: $line"; bad=1; fi
-          done <<< "$bodies"
-          exit $bad
+          if [ "${#TITLE}" -gt 72 ] || [[ "$TITLE" == *$'\n'* ]] || ! printf '%s' "$TITLE" | grep -Eq "$re"; then
+            echo "Not a Conventional Commit (type(scope): subject, max 72, no trailing period or space): $TITLE"
+            exit 1
+          fi

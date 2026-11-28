@@ -1,5 +1,5 @@
-"""The commitlint workflow script fails the job when `git log` fails, and when a subject or the
-title is not a Conventional Commit."""
+"""The commitlint workflow script fails the job when the PR title, the subject a squash merge puts
+on main, is not a Conventional Commit of at most 72 characters."""
 
 try:
     import clock
@@ -7,9 +7,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import os
 import shutil
-import stat
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,54 +22,60 @@ def workflow_script() -> str:
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
 class Commitlint(unittest.TestCase):
-    def run_script(self, git_body: str, title: str = "fix(core): keep the note"):
-        with tempfile.TemporaryDirectory() as tmp:
-            git = Path(tmp) / "git"
-            git.write_text("#!/bin/bash\n" + git_body + "\n")
-            git.chmod(git.stat().st_mode | stat.S_IEXEC)
-            env = {
-                **os.environ,
-                "PATH": tmp + os.pathsep + os.environ["PATH"],
-                "TITLE": title,
-                "BASE": "base",
-                "HEAD": "head",
-            }
-            return subprocess.run(
-                ["bash", "-c", workflow_script()], env=env, capture_output=True, text=True
-            )
+    def run_script(self, title: str):
+        env = {**os.environ, "TITLE": title}
+        return subprocess.run(
+            ["bash", "-c", workflow_script()], env=env, capture_output=True, text=True
+        )
 
-    def test_a_failing_git_log_fails_the_job(self):
-        result = self.run_script('echo "fatal: bad revision" >&2; exit 128')
-        self.assertNotEqual(result.returncode, 0)
+    def passes(self, title: str) -> None:
+        result = self.run_script(title)
+        self.assertEqual(result.returncode, 0, (title, result.stdout, result.stderr))
 
-    def test_good_subjects_pass(self):
-        self.assertEqual(self.run_script('echo "s:feat(cli): add a thing"').returncode, 0)
-
-    def test_a_bad_subject_fails(self):
-        result = self.run_script('echo "s:added a thing."')
-        self.assertNotEqual(result.returncode, 0)
+    def fails(self, title: str) -> None:
+        result = self.run_script(title)
+        self.assertNotEqual(result.returncode, 0, title)
         self.assertIn("Not a Conventional Commit", result.stdout)
 
-    def test_an_empty_subject_fails(self):
-        result = self.run_script('echo "s:"')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Not a Conventional Commit", result.stdout)
+    def test_good_titles_pass(self):
+        for title in (
+            "feat(cli): add a thing",
+            "fix: keep the note",
+            "style: make the lint job pass",
+            "revert: undo the change",
+            "ci(commitlint)!: check the title only",
+        ):
+            self.passes(title)
+
+    def test_a_title_of_72_characters_passes_and_73_fails(self):
+        head = "fix(core): "
+        self.passes(head + "a" * (72 - len(head)))
+        self.fails(head + "a" * (73 - len(head)))
 
     def test_a_bad_title_fails(self):
-        self.assertNotEqual(self.run_script("true", title="Update stuff").returncode, 0)
+        self.fails("Update stuff")
+
+    def test_an_empty_title_fails(self):
+        self.fails("")
+
+    def test_an_unknown_type_fails(self):
+        self.fails("feature: add a thing")
+
+    def test_a_trailing_period_fails(self):
+        self.fails("fix: keep the note.")
 
     def test_a_blank_description_fails(self):
-        self.assertNotEqual(self.run_script('printf "s:fix:  \\n"').returncode, 0)
+        self.fails("fix:  ")
 
     def test_a_trailing_space_fails(self):
-        self.assertNotEqual(self.run_script('printf "s:fix: a \\n"').returncode, 0)
+        self.fails("fix: a ")
+
+    def test_a_title_of_two_lines_fails_even_when_one_is_good(self):
+        self.fails("Update stuff\nfix: keep the note")
+        self.fails("fix: keep the note\nUpdate stuff")
 
     def test_an_uppercase_scope_fails_as_documented(self):
-        self.assertNotEqual(self.run_script('echo "s:fix(UI): correct it"').returncode, 0)
-
-    def test_a_long_body_line_fails(self):
-        script = 'if [ "$3" = "--format=%b" ]; then printf "%0150d\\n" 0; else echo "s:fix: ok"; fi'
-        self.assertNotEqual(self.run_script(script).returncode, 0)
+        self.fails("fix(UI): correct it")
 
 
 if __name__ == "__main__":
