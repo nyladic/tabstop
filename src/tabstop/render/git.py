@@ -74,7 +74,8 @@ def _bounded_log(root: str, room: float) -> str | None:
                 "log.showSignature=false",
                 "log",
                 "-1",
-                "--format=%h%x00%s%x00%cI",
+                # A Unix time, since git 2.45 writes UTC as Z, which Python 3.10 cannot read
+                "--format=%h%x00%s%x00%ct",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -112,11 +113,11 @@ def last_commit(root: str, deadline: float | None = None) -> dict | None:
     if not root or room <= 0 or not Path(root).is_dir() or not _own_git_directory(root):
         return None
     fields = (_bounded_log(root, room) or "").rstrip("\n").split("\x00")
-    try:
-        at = datetime.fromisoformat(fields[2]).astimezone(timezone.utc).isoformat()
-    except (ValueError, IndexError):
+    if len(fields) != 3 or not SHA.fullmatch(fields[0]) or not fields[2].isdigit():
         return None
-    if len(fields) != 3 or not SHA.fullmatch(fields[0]):
+    try:
+        at = datetime.fromtimestamp(int(fields[2]), timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
         return None
     return {"sha": fields[0], "subject": printable(" ".join(fields[1].split())), "at": at}
 
