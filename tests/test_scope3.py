@@ -27,7 +27,6 @@ from tabstop.cli.commands import edit, search, show
 from tabstop.core import testruns as tabstop_testruns
 from tabstop.core import view as tabstop_views
 from tabstop.hooks import prompt
-from tabstop.render import card, status
 from tabstop.store import batch, connection, errors, meta, reader, refs, transactions
 from tabstop.store import scope as store_scope
 from test_cli import RECENT
@@ -297,7 +296,6 @@ class Notes(Spy):
     def now(self):
         return datetime.now(timezone.utc)
 
-
     def test_a_note_loaded_by_init_in_an_older_store_follows_its_named_project(self):
         """Older stores keep init's message with no folder; the user named the project, so that
         project decides."""
@@ -326,7 +324,6 @@ class Notes(Spy):
         texts = " ".join(note.text for note in tabstop_views.view(self.db, self.now()).statuses)
         self.assertIn("loaded for init-shop", texts)
         self.assertNotIn("loaded for init-other", texts)
-
 
     def test_the_footer_repair_makes_no_note_from_a_reply_of_a_turned_off_project(self):
         """the one-time footer repair leaves a turned-off project's replies alone."""
@@ -398,6 +395,7 @@ class Notes(Spy):
         self.db.commit()
         self.assertEqual(tabstop_testruns.recent(self.db, project), [])
         self.assertEqual(tabstop_testruns.count(self.db, project), 0)
+
 
 class Showing(Spy):
     """each row of a turn is authorized on its own."""

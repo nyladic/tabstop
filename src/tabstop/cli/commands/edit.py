@@ -9,9 +9,8 @@ from tabstop.core import view as views
 from tabstop.render import text as render_text
 from tabstop.store import actions as store_actions
 from tabstop.store import checkpoint, errors, refs, states
-from tabstop.store.meta import meta_value
 from tabstop.store.importfiles import scrub_imports
-
+from tabstop.store.meta import meta_value
 
 TYPE_WORDS = {"decided": "decision", "rule": "rule", "state": "stopped note"}
 
@@ -145,7 +144,9 @@ def erase_preview(db, ref: str) -> str:
     count = erased_notes(db, source)
     notes = f"the {render_text.counted(count, 'note')} written in it"
     if copies:
-        described = describe(db, seen, ref) if ref in seen.authorized else "record that is not shown"
+        described = (
+            describe(db, seen, ref) if ref in seen.authorized else "record that is not shown"
+        )
         where = (
             f"message {render_text.printable(refs.short_ref(row['ref']))}" if row else "the message"
         )
@@ -238,4 +239,3 @@ def correct(db, command: str, ref: str, yes: bool = False) -> None:
         }[command]
 
     confirm_after_write(db, build)
-

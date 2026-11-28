@@ -36,7 +36,6 @@ class Semantics(Case):
         self.talk("sa", a, "tabstop decided: in a")
         return a, b
 
-
     @preserves
     def test_colliding_ref_in_other_project_blocks_replace(self):
         a, b = "/work/pa", "/work/pb"
@@ -55,7 +54,6 @@ class Semantics(Case):
         self.E.store_scope.add_scope(self.db, b)
         self.ignore(b)
         self.assertNotIn("colliding-ref", self.kinds(), "Q hidden: same")
-
 
     @preserves
     def test_late_ingested_note_delivered_once(self):
@@ -83,7 +81,6 @@ class Semantics(Case):
             "had no effect", first, "the fresh note is in a conflict with r2, so its writer is told"
         )
         self.assertEqual(self.changes(a, "s1"), "", "delivered once")
-
 
     @preserves
     def test_conflicting_replacers_both_loaded(self):
@@ -115,7 +112,6 @@ class Semantics(Case):
             "with the second replacer excluded there is no conflict",
         )
 
-
     @new
     def test_first_seen_ignores_unauthorized_events(self):
         w, s1, s2 = "/work/w", "/w1/shop", "/w2/shop"
@@ -145,7 +141,6 @@ class Semantics(Case):
             "shop",
             "no byte of an excluded project's path lengthens the name",
         )
-
 
 
 class ReductionApi(Equiv):
@@ -342,7 +337,6 @@ class DeltaAndUnnoted(Equiv):
                 (session, project),
             )
 
-
     def parent_erase_store(self):
         self.talk("s1", "/work/pa", "tabstop decided: parent erased", uuids=["e3-p"])
         self.read()
@@ -352,7 +346,6 @@ class DeltaAndUnnoted(Equiv):
             "'erase')"
         )  # on the EVENT ref: the stored fact, whatever the writer was
         return self.project("/work/pa")
-
 
     @api
     def test_prompt_delta_parent_event_erase_matches_oracle(self):
@@ -650,7 +643,10 @@ class DeltaAndUnnoted(Equiv):
             for label, extra in (("base", 0), ("grown", n)):
                 self.fresh_store(f"p8s-{dim}-{label}")
                 self.talk(
-                    "mine", "/work/pa", "tabstop decided: requested project note", uuids=["p8s-mine"]
+                    "mine",
+                    "/work/pa",
+                    "tabstop decided: requested project note",
+                    uuids=["p8s-mine"],
                 )
                 self.read()
                 project = self.project("/work/pa")
@@ -711,7 +707,6 @@ class DeltaAndUnnoted(Equiv):
             return R.prompt_delta(ctx, project, session, "")
 
         return R.read_surface(self.db, render, session=session)
-
 
 
 PROVISIONAL_STEPS = {

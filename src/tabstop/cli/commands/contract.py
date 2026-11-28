@@ -1,4 +1,6 @@
-"""The four calls of JSON contract 2: status, search, show and whats-new, as a reader program reads them.
+"""The four calls of JSON contract 2, as a reader program reads them.
+
+They are status, search, show and whats-new.
 
 Each call is built inside one read snapshot, so what it prints is one consistent picture.
 docs/json-contract.md says how each choice was made.
@@ -217,7 +219,8 @@ def runs_of(db, project: str):
 
 
 def git_open() -> bool:
-    """Whether git may still be asked, so a slow disk cannot pass the reader program's 10 seconds."""
+    """Whether git may still be asked, so a slow disk cannot pass the reader program's
+    10 seconds."""
     return time.monotonic() - STARTED < GIT_SECONDS
 
 

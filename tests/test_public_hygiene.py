@@ -186,9 +186,7 @@ def tracked(legacy=False):
     if done.returncode == 0:
         # a test's scratch folder (a prefix, a dash, eight random characters) comes and goes while
         # other tests run, so it is neither read nor counted
-        out = [
-            n for n in done.stdout.split("\n") if not re.match(r"\.?[a-z]+-[a-z0-9_]{8}/", n)
-        ]
+        out = [n for n in done.stdout.split("\n") if not re.match(r"\.?[a-z]+-[a-z0-9_]{8}/", n)]
     # an extracted source archive has no git: walk it, so the checks never pass on an empty list
     else:
         out = [
@@ -297,7 +295,6 @@ class FixedText(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     yield path.relative_to(ROOT).as_posix(), node.value
-
 
     def test_store_canaries_never_in_fixed_text(self):
         import os

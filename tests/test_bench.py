@@ -5,7 +5,6 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import contextlib
 import shutil
 import subprocess
 import sys
@@ -14,7 +13,7 @@ import unittest.mock
 from pathlib import Path
 
 import readlib
-from readlib import Case, new, preserves
+from readlib import Case, new
 from tabstop.cli.commands import show, status
 from tabstop.core import readdelta
 from tabstop.hooks import guard
@@ -40,7 +39,6 @@ def refuses(script, *extra):
 
 
 class Bench(Case):
-
     @new
     def test_new_bench_entry_refuses_live_store(self):
         self.assertTrue(
@@ -707,7 +705,6 @@ class ScenarioRegressions(Case):
         self.db.commit()
         return repos
 
-
     @new
     def test_ordering_and_membership_use_the_snapshot_when_either_table_is_loaded(
         self,
@@ -788,8 +785,6 @@ class ScenarioRegressions(Case):
         )  # arrives after the ignore
         self.db.commit()
         return repo, sub
-
-
 
     @new
     def test_first_run_count_is_printed_only_after_acceptance(
@@ -899,7 +894,6 @@ class ScenarioRegressions(Case):
         finally:
             readctx.on_render = None
         return out.getvalue(), fired
-
 
     def shown_refused(self, ref):
         with self.assertRaises(

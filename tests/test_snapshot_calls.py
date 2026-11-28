@@ -56,7 +56,10 @@ class Calls(unittest.TestCase):
             ("cli/commands/install.py", "legacy_hook_folders"),  # looks in the project's folders
             ("cli/commands/install.py", "uninstall_targets"),
             ("cli/commands/install.py", "uninstall"),  # names the never-on project, no store open
-            ("cli/commands/install.py", "ignored_folder"),  # before install, its store already closed
+            (
+                "cli/commands/install.py",
+                "ignored_folder",
+            ),  # before install, its store already closed
             ("store/scope.py", "install_folders"),  # the project's root when no install is recorded
             ("store/scope.py", "scope_entries"),  # remove_scope's match, shared with was_on
             ("core/projects.py", "Facts.git_root"),

@@ -20,12 +20,12 @@ from .schema import (
     AGENT_INDEXES,
     AGENT_TABLES,
     CODEX_TABLES,
-    INSTALL_TABLES,
     EVENT_INDEXES,
     FIELD_TABLES,
     FIELDS,
     INDEXES_10,
     INDEXES_11,
+    INSTALL_TABLES,
     NEW_COLUMNS_10,
     NEW_COLUMNS_11,
     NEW_COLUMNS_12,
@@ -304,7 +304,9 @@ def normalize_stored(db: sqlite3.Connection) -> None:
 
 
 ERASED_FIELDS = "erased_fields_1"
-ERASED_NAMES = "erased_names_1"  # its own mark, since a build never released also set erased_fields_1
+ERASED_NAMES = (
+    "erased_names_1"  # its own mark, since a build never released also set erased_fields_1
+)
 
 
 def clear_old_erased(db: sqlite3.Connection) -> None:

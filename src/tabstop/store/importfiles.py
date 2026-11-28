@@ -31,8 +31,6 @@ def scrub_imports(refs: set[str]) -> None:
             write_private(path, json.dumps(entry) + "\n")
 
 
-
-
 NAMED_ERASED = re.compile(r"^tabstop\[[^\]\s]*\] (\w+): \(erased\)$")
 
 

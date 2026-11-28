@@ -135,5 +135,3 @@ def flush() -> None:
 def silence() -> None:
     """Point stdout at the null device after its reader went away, so the exit writes nothing."""
     os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-
-

@@ -6,7 +6,6 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import re
 import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -48,7 +47,6 @@ class Overview(Screen):
         self.assertIn("\nand 1 more in tabstop --all\n", out)
         self.assertIn("beta", self.run_tabstop("--all").stdout)
 
-
     def test_the_users_last_words_are_never_row_text(self):
         self.session().ai("tabstop open: write docs")
         self.session("s2", cwd="/work/beta").typed("my secret words")
@@ -75,8 +73,6 @@ class Overview(Screen):
         out = self.run_tabstop().stdout
         self.assertTrue(out.startswith("Tabstop · overview · "), out)
         self.assertNotIn("tabstop todo", out)
-
-
 
     def test_housekeeping_kinds_are_one_set(self):
         self.assertEqual(set(notes.HOUSEKEEPING), {"rewritten", "changed-text", "session-mismatch"})
@@ -231,7 +227,6 @@ class Overview(Screen):
         self.assertIn("changed     no uncommitted files on main", self.status_lines())
 
 
-
 class Blocks(Screen):
     """One full block per project that has something to show, newest first."""
 
@@ -252,7 +247,6 @@ class Blocks(Screen):
                 )
             )
 
-
     def test_blocks_are_separated_by_one_blank_line_and_nothing_is_padded(self):
         self.many(3)
         want = blocks(
@@ -271,7 +265,6 @@ class Blocks(Screen):
                 out.splitlines(),
             )
 
-
     def test_all_gives_every_project_a_full_block(self):
         self.many(8)
         out = self.run_tabstop("--all").stdout
@@ -280,8 +273,6 @@ class Blocks(Screen):
                 row(f"proj{number}", "now", f"- state of project {number}", date_="today")[0],
                 out.splitlines(),
             )
-
-
 
     def test_dates_say_today_yesterday_or_the_day(self):
         for name, days in (("week", 7), ("eight", 8), ("yest", 1)):
@@ -316,7 +307,6 @@ class Blocks(Screen):
                 "proof",
             },
         )
-
 
 
 class TestLabels(Screen):

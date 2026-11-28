@@ -107,9 +107,7 @@ class SearchOverflow(World):
         command = re.search(r"and 2 more in (tabstop search .+)$", got, re.M).group(1)
         self.assertIn("<your words>", command)
         self.assertNotIn("~", command)
-        self.assertEqual(
-            full_command("shop", False, False), "tabstop search shop --full"
-        )
+        self.assertEqual(full_command("shop", False, False), "tabstop search shop --full")
 
     def test_a_partial_match_shows_when_the_only_exact_match_is_an_init_message(self):
         s = self.make("chat", cwd="/work/chat", at=self.at(5))

@@ -179,7 +179,8 @@ def extras_before(case, ok=True, out=True):
         )  # same session id, a line that ran in the excluded folder
         mix.typed("CANARY_mix typed in the excluded folder")
         case.session("er-out", d["out"]).ai(
-            "CANARY_er message\ntabstop decided: CANARY_er a\ntabstop decided: CANARY_er b\ntabstop "
+            "CANARY_er message\ntabstop decided: CANARY_er a\n"
+            "tabstop decided: CANARY_er b\ntabstop "
             "open: CANARY_er c",
             uuid="er-1",
         )

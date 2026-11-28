@@ -6,11 +6,10 @@ try:
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
-import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from readlib import NOW, Case, new
+from readlib import NOW, Case
 
 ALPHA, BETA = "/work/alpha", "/work/beta"
 
@@ -78,7 +77,6 @@ class Books(Case):
 
 
 class Verdicts(Books):
-
     def rows_between(self, project, begin, end):
         return self.db.execute(
             "SELECT at, result, command, failed_tests, session, call_byte, julianday(at) AS jd "
@@ -105,9 +103,6 @@ class Verdicts(Books):
         return self.project(ALPHA)
 
 
-
-
-
 class Counts(Books):
     def seed(self):
         """Two projects with asks, tasks, ideas, a repeated task and an idea 40 days old."""
@@ -125,7 +120,6 @@ class Counts(Books):
         old = (NOW - timedelta(days=40)).astimezone(timezone.utc).isoformat()
         self.talk("c", ALPHA, "tabstop idea: old idea", at=datetime.fromisoformat(old))
         self.read()
-
 
 
 if __name__ == "__main__":

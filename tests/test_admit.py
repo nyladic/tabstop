@@ -79,8 +79,6 @@ class Admit(readlib.Case):
         self.assertNotIn("import unicodedata", source)
 
 
-
-
 class Characters(unittest.TestCase):
     def test_empty_once_marks_and_spaces_go(self):
         for text in EMPTY:

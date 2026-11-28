@@ -63,9 +63,6 @@ class Words(unittest.TestCase):
         self.assertTrue(any("copied" in f for f in textclean.flags(copied, "now", card)))
 
 
-
-
-
 class Feedback(HookBase):
     def turn(self, fake, db, reply):
         fake.ai(reply)
@@ -81,8 +78,6 @@ class Feedback(HookBase):
         self.prompt(db, fake)
         fake.typed("next")
         return fake, db
-
-
 
     def test_flags_never_on_user_screens(self):
         fake, db = self.started()

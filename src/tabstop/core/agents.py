@@ -1,6 +1,5 @@
 """Which agents ran, what each did and what its recorded evidence says. Recorded facts only."""
 
-import os
 import sqlite3
 from collections import Counter
 from datetime import datetime, timedelta, timezone

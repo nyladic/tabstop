@@ -114,9 +114,8 @@ def parse_reply(text: str, event_ref: str) -> tuple[list[Note], list[Problem]]:
         note = parse_line(line, event_ref, index)
         if note:
             notes.append(note)
-        else:
-            if not RETIRED_LINE.match(line):  # a retired tag is stored, never asked for again
-                problems.append(Problem("bad-line", cut(line)))
+        elif not RETIRED_LINE.match(line):  # a retired tag is stored, never asked for again
+            problems.append(Problem("bad-line", cut(line)))
 
     fenced = False
     for line in above:

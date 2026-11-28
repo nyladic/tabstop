@@ -297,5 +297,3 @@ def count(db: sqlite3.Connection, project: str) -> int:
 
 def utc(moment: str) -> str:
     return datetime.fromisoformat(moment).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-
-

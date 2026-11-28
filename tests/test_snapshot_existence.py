@@ -7,7 +7,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import unittest
 
-from readlib import Case, new
+from readlib import Case
 
 
 class StaleTables(Case):

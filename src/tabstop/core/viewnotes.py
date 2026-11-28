@@ -340,7 +340,8 @@ RETIRED_TYPES = ("open", "done")
 
 
 def without_retired(statuses: list, findings: list) -> tuple[list, list]:
-    """The notes and findings a surface may use: none of a retired type, and no finding about one."""
+    """The notes and findings a surface may use: none of a retired type, and no finding
+    about one."""
     gone = {note.ref for note in statuses if note.type in RETIRED_TYPES}
     if not gone:
         return statuses, findings

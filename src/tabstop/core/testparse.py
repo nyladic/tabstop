@@ -12,8 +12,8 @@ import shlex
 from typing import Any
 
 from tabstop.core import secrets
-from tabstop.core.textclean import overwrite
 from tabstop.core.clip import STORED_CHARS, stored
+from tabstop.core.textclean import overwrite
 
 TAIL = 20000  # characters of a result kept for reading its summary
 COMMAND_WIDTH = STORED_CHARS

@@ -5,7 +5,6 @@ try:
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import contextlib
 import io
 import os
 import pty
@@ -85,8 +84,14 @@ class WrapAfterClean(unittest.TestCase):
 
     def test_a_home_then_prose_and_a_relative_path_keeps_the_prose(self):
         for text, want in (
-            ("See " + SLASH + "home" + SLASH + "alice and docs/readme for details.", "See ~ and docs/readme for details."),
-            ("Open " + SLASH + "Users" + SLASH + "bob and then notes/x too.", "Open ~ and then notes/x too."),
+            (
+                "See " + SLASH + "home" + SLASH + "alice and docs/readme for details.",
+                "See ~ and docs/readme for details.",
+            ),
+            (
+                "Open " + SLASH + "Users" + SLASH + "bob and then notes/x too.",
+                "Open ~ and then notes/x too.",
+            ),
         ):
             self.assertEqual(" ".join(render_text.wrap_cells(text, 80)), want)
 
@@ -104,8 +109,8 @@ class WrapAfterClean(unittest.TestCase):
         for width in (30, 35, 40):
             for home in HOMES:
                 for call in (
-                    lambda: output.fail(f"Tabstop cannot read {home}", "Use a date."),
-                    lambda: output.fail_message(f"Tabstop cannot read {home} here."),
+                    lambda home=home: output.fail(f"Tabstop cannot read {home}", "Use a date."),
+                    lambda home=home: output.fail_message(f"Tabstop cannot read {home} here."),
                 ):
                     err = io.StringIO()
                     with (

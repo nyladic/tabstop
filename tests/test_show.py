@@ -169,7 +169,6 @@ class ExcerptsOpen(textcanary.TextCase):
         self.E.store_actions.erase(self.db, "cnry-s2-1")
         self.assertIn("erased", self.run_route(["show", "cnry-s2-1"]))
 
-
     def test_every_excerpt_opens_its_message(self):
         self.build_text_store()
         first = f"cnry{CANARIES['typed'][0]:02d}"

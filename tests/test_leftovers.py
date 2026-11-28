@@ -5,19 +5,15 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
-from tabstop.cli import help
 from tabstop.core.notes import note_ref
 from test_cli import RECENT
 from test_output import Screen
-
-
 
 
 class StatusDone(Screen):
@@ -37,9 +33,6 @@ class StatusDone(Screen):
         self.close("todo", "Port to Windows", "dropped")
         self.close("idea", "Move to Windows")
         self.close("ask", "Pick the currency")
-
-
-
 
 
 class SnapshotIgnore(unittest.TestCase):

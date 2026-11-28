@@ -496,7 +496,8 @@ SOURCES = {
     ),
     ("subprocess", "output"): Source(
         "COMMIT",
-        "git subjects, branches and authors, and clipboard tools. install.py only compares git's stderr and exit code to decide tracking and never prints them",
+        "git subjects, branches and authors, and clipboard tools. install.py only compares git's "
+        "stderr and exit code to decide tracking and never prints them",
         frozenset(
             {
                 "ask/ask.py",

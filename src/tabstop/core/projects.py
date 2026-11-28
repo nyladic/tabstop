@@ -189,7 +189,9 @@ def is_ignored(path: str, ignored: list[str]) -> bool:
 
 def base_name(root: str) -> str:
     """Return a project's plain folder name."""
-    from tabstop.core import textclean  # loaded here, since textclean is not needed by hooks at import
+    from tabstop.core import (
+        textclean,  # loaded here, since textclean is not needed by hooks at import
+    )
 
     return textclean.folder_name(root).lower()
 

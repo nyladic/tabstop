@@ -1,7 +1,8 @@
 """The one source of secret patterns in Tabstop.
 
-Every filter reads `SECRET` here, so screens, the reader program, test commands, problem lines and text
-sent to the model agree on what is a secret. The known token shapes (`SHAPE`) are patterns that
+Every filter reads `SECRET` here, so screens, the reader program, test commands, problem lines
+and text sent to the model agree on what is a secret. The known token shapes (`SHAPE`) are
+patterns that
 need nothing around them. Everything else is a key and a value, and one small scanner reads
 those, whatever they are written in. It finds a word such as password, token or api key in a key
 name, reads the separator and the value after it with their quotes, and hides the value. It reads
@@ -54,7 +55,8 @@ class _lazy:
     pays for none of them."""
 
     def __init__(self, pattern: str, flags: int = 0):
-        self._args, self._compiled = (pattern, flags), None
+        self._args = (pattern, flags)
+        self._compiled: re.Pattern[str] | None = None
 
     def __getattr__(self, name: str):
         if self._compiled is None:
@@ -77,12 +79,16 @@ EXTRA_WORDS = (
 )
 KEY_RE = _lazy(rf"(?i)(?:{KEY_WORDS}|{EXTRA_WORDS}|{PASS_WORDS})")
 STRONG_RE = _lazy(
-    rf"(?i)api[_ -]?key|access[_ -]?key|private[_ -]?key|secret|passw(?:or)?d|pwd|token|{EXTRA_WORDS}"
+    rf"(?i)api[_ -]?key|access[_ -]?key|private[_ -]?key|secret|passw(?:or)?d|pwd|token"
+    rf"|{EXTRA_WORDS}"
     r"|(?<=[_.-])(?:pass|pw|passwd|pgpass)(?![A-Za-z])"
 )
 # A candidate key is a word that holds a key word, the Authorization header, or a cookie.
 CANDIDATE = _lazy(
-    rf"(?:(?<![\w.-])(?!(?<=\\)[nrt](?=[\w.-]*(?:{KEY_WORDS}|{EXTRA_WORDS}|{PASS_WORDS}|authorization|cookie2?)))|(?<=\\[nrt]))(?P<flag>--?)?(?P<q>(?:\\*[\"'`])?)(?P<inner>--?)?"  # the flag may follow an opening quote
+    # the flag may follow an opening quote
+    rf"(?:(?<![\w.-])(?!(?<=\\)[nrt](?=[\w.-]*(?:{KEY_WORDS}|{EXTRA_WORDS}|{PASS_WORDS}"
+    r"|authorization|cookie2?)))|(?<=\\[nrt]))"
+    r"(?P<flag>--?)?(?P<q>(?:\\*[\"'`])?)(?P<inner>--?)?"
     rf"(?P<key>[\w.-]*(?:{KEY_WORDS}|{EXTRA_WORDS}|{PASS_WORDS}|authorization|cookie2?)[\w.-]*)",
     re.I,
 )
@@ -93,12 +99,15 @@ NEUTRAL_LAST = _words(
     "hint hints type kind name names url uri path file dir directory field header param ref prefix "
     "suffix expiry expires expiration expire ttl timeout lifetime age status error version format "
     "algorithm alg endpoint style mode strategy provider scheme policy rotation interval stdin "
-    "location label description help text prompt flag flags regex pattern source id ids minutes seconds "
-    "days hours duration method env store cmd command class domain host exp iat sock model backends "
+    "location label description help text prompt flag flags regex pattern source id ids "
+    "minutes seconds days hours duration method env store cmd command class domain host exp "
+    "iat sock model backends "
     "validators"
 )
 NEUTRAL_FIRST = _words("no ask prompt skip disable enable with without")
-NOT_CREDENTIAL = _words("tokenizer tokenizers tokenize tokenized tokenization secretary secretariat")
+NOT_CREDENTIAL = _words(
+    "tokenizer tokenizers tokenize tokenized tokenization secretary secretariat"
+)
 FILE_EXTENSIONS = _words(
     "py go js ts tsx jsx mjs rs rb java kt c cc cpp h hpp cs php yaml yml json toml ini cfg conf "
     "txt md sh env lock xml html css sql swift lua pl"
@@ -119,15 +128,19 @@ AFTER_BEARER = _words(
     "realm only string value type flow access the a an for with and or as in on of to from by is"
 )
 TYPES_SRC = (
-    r"&?(?:'\w+ )?(?:str|string|int|integer|bool|boolean|float|number|bytes|bytearray|any|object|unknown|"
-    r"secretstr|secretbytes|secret|char|varchar|text|optional\[[\w., |\[\]]*\]|final\[[\w.,\[\]]*\]"
+    r"&?(?:'\w+ )?(?:str|string|int|integer|bool|boolean|float|number|bytes|bytearray|any|object|"
+    r"unknown|secretstr|secretbytes|secret|char|varchar|text|"
+    r"optional\[[\w., |\[\]]*\]|final\[[\w.,\[\]]*\]"
     r"|union\[[\w., |\[\]]*\])(?:\[\])?"
 )
 TYPES = _lazy(TYPES_SRC, re.I)
 TYPED_GAP = _lazy(r"[ \t]+" + TYPES_SRC + r"[ \t]*=(?!=)[ \t]*", re.I)
 YAML_PROP = _lazy(r"[&!]\S*[ \t]+(?=\S)")
 TUPLE = _lazy(r"\([ \t]*([\"'])[^\"'\n]*\1[ \t]*,[ \t]*([\"'])([^\"'\n]*)\2[ \t]*\)")
-WRAPPED = _lazy(r"(?i)(?:[\w.]*\.)?(?:secretstr|secretbytes|secret|jsonencode|sensitive|str|bytes)\([ \t]*([\"'])(.*)\1[ \t]*\)\Z")
+WRAPPED = _lazy(
+    r"(?i)(?:[\w.]*\.)?(?:secretstr|secretbytes|secret|jsonencode|sensitive|str|bytes)"
+    r"\([ \t]*([\"'])(.*)\1[ \t]*\)\Z"
+)
 PLAIN_REFERENCE = _lazy(r"\$(?:\w+|\{[^{}]*\}|\([^()]*\))\Z|`[^`]*`\Z")
 PROSE_SCHEMES = _words(
     "required needed missing invalid denied failed error errors header headers unauthorized "
@@ -143,12 +156,11 @@ HERE_STRING = _lazy(r"(?<![\w-])--with-(?:token|password)\b[^\n]*?<<<[ \t]*")
 AFTER_TYPE = _lazy(r"[ \t]*(?:\|[ \t]*\w+[ \t]*)?=(?!=)[ \t]*")
 
 TUPLE_SEP = _lazy(r"[ \t]*(?P<sep>,)[ \t]*(?=[\"'])")
-SEP = _lazy(
-    r"(?:\*\*|__)?[ \t]*\??[ \t]*(?P<sep>=>|:=|=(?![=~])|:(?!:))(?:\*\*|__)?[ \t]*"
-)
+SEP = _lazy(r"(?:\*\*|__)?[ \t]*\??[ \t]*(?P<sep>=>|:=|=(?![=~])|:(?!:))(?:\*\*|__)?[ \t]*")
 SCHEME_ONLY = _lazy(r"[A-Za-z][\w.~+/-]*[ \t]*")
 FALLBACK = _lazy(
-    r"""(?:\bor\b|\|\||\?\?)[ \t]*(["'])([^"'\n]+)\1|(?:getenv|environ\.get|\.get)\([^()\n]*?,[ \t]*(["'])([^"'\n]+)\3"""
+    r"""(?:\bor\b|\|\||\?\?)[ \t]*(["'])([^"'\n]+)\1|"""
+    r"""(?:getenv|environ\.get|\.get)\([^()\n]*?,[ \t]*(["'])([^"'\n]+)\3"""
 )
 # Text with none of these has no key, header, URL or flag for the scanner to read, so it is skipped.
 # Plain substring tests on the lower-cased text cost far less than a pattern with every key word.
@@ -159,11 +171,10 @@ TRIGGERS = [
     "@tcp(",
     "@unix(",
 ]
-KEYISH = (
-    *"key secret pass pw token auth cookie account signature credential x-goog".split(),
-)
+KEYISH = (*"key secret pass pw token auth cookie account signature credential x-goog".split(),)
 CODE_LINE = _lazy(
-    r"[ \t]*(?:async[ \t]+)?(?:class|def|for|except|case|match|with|elif|if|while|try|else|finally)\b"
+    r"[ \t]*(?:async[ \t]+)?"
+    r"(?:class|def|for|except|case|match|with|elif|if|while|try|else|finally)\b"
 )
 CONTROL = _lazy(r"(?i)\b(?:if|elif|while|assert|not|and|or)\b[ \t(]*\Z")
 SPACE = _lazy(r"[ \t]+")
@@ -189,21 +200,25 @@ URL_PASSWORD = _lazy(
     r"|(\b[a-z][a-z0-9+.-]*://)([A-Za-z0-9_.~-]{16,})(?=@)"
 )
 NAME_BEFORE = _lazy(r"(?i)\b(?:name|key|variable|env)[\"']?[ \t]*[:=][ \t]*[\"']?\Z")
-VALUE_NEXT = _lazy(r"(?is)[\"']?[ \t]*[,\n]?[\s,{-]*(?:#[^\n]*\n[\s,{-]*)*[\"']?value[\"']?[ \t]*[:=][ \t]*")
+VALUE_NEXT = _lazy(
+    r"(?is)[\"']?[ \t]*[,\n]?[\s,{-]*(?:#[^\n]*\n[\s,{-]*)*[\"']?value[\"']?[ \t]*[:=][ \t]*"
+)
 BLOCK_HEAD = _lazy(r"[|>][+-]?\d?[ \t]*(?:#.*)?$", re.M)
 SET_WORD = _lazy(r"(?i)(?<![\w-])(?:env|arg|set|setenv)[ \t]+\Z")
 MYSQL_FLAG = _lazy(r"(?<![\w-])-p(?=[^\s-])")
-YAML_KEY = _lazy(
-    r"(?:-[ \t]+)*(?P<k>\"[^\"\n]*\"|'[^'\n]*'|[^\s:#][^:#\n]*?)[ \t]*:(?:[ \t]+|\Z)"
-)
+YAML_KEY = _lazy(r"(?:-[ \t]+)*(?P<k>\"[^\"\n]*\"|'[^'\n]*'|[^\s:#][^:#\n]*?)[ \t]*:(?:[ \t]+|\Z)")
 LIST_ITEM = _lazy(r"(?:-[ \t]+)+")
 LITERAL = _lazy(r"[^\s,:\"'\[\]{}]+")
 NUMBER = _lazy(r"-?\d[\d.eE+-]*\Z")
 PAIR_AHEAD = _lazy(r"[ \t]*[\w. -]{1,40}=")
 KEY_AHEAD = _lazy(r"[ \t]*[\w.-]{1,40}[=:]")
-TAB_AHEAD = _lazy(r"[ \t]*[\w.-]{1,40}[ \t]*[=:]")  # a one-word key, so a spaced key never empties a value after a leading tab
-BREAK_AHEAD = _lazy(  # after an escaped line break, a space may precede the separator, and a key may be `API Key`
-    r"[ \t]*(?:(?:[\w.-]{1,40}[ \t]+){1,2}(?:key|secret|token|password|passphrase|id|name)|[\w.-]{1,40})[ \t]*[=:]",
+TAB_AHEAD = _lazy(
+    r"[ \t]*[\w.-]{1,40}[ \t]*[=:]"
+)  # a one-word key, so a spaced key never empties a value after a leading tab
+# after an escaped line break, a space may precede the separator, and a key may be `API Key`
+BREAK_AHEAD = _lazy(
+    r"[ \t]*(?:(?:[\w.-]{1,40}[ \t]+){1,2}(?:key|secret|token|password|passphrase|id|name)"
+    r"|[\w.-]{1,40})[ \t]*[=:]",
     re.I,
 )
 QUERY_AHEAD = _lazy(r"[\w.%-]+=")
@@ -215,7 +230,9 @@ BRACE_TEMPLATE_END = _lazy(r"\}\}[ \t]*" + SEMI + r"[ \t]*[A-Za-z][\w ]*=")
 RUST_FORMAT = _lazy(  # the Rust macros that fill braces from arguments, not concat! or include_str!
     r"(?<![\w])(?:format|format_args|print|println|eprint|eprintln|write|writeln|panic|assert|assert_eq|assert_ne|debug_assert|unreachable|todo|unimplemented|trace|debug|info|warn|error)!\(\Z"
 )
-QUOTED_REFERENCES = _lazy(r"(\")(?:\$(?:\w+|\{[^{}]*\}))+\1\Z")  # variables in double quotes only, single quotes keep a literal and a command may print one
+QUOTED_REFERENCES = _lazy(
+    r"(\")(?:\$(?:\w+|\{[^{}]*\}))+\1\Z"
+)  # variables in double quotes only, single quotes keep a literal and a command may print one
 PLAIN_END = ".,!?\u2026" + SEMI + COLON
 MARKS = "\ufdd0\ufdd1"  # the marks lint mode puts around cleaned text, never part of a value
 
@@ -239,7 +256,7 @@ class _Value(NamedTuple):
     pure: bool  # a quoted string that is the whole value, with nothing run on after its quote
 
 
-def _kind(key: str) -> str:
+def _kind(key: str) -> str:  # noqa: PLR0911 - each early return names one verdict
     """What the key names. A header (authz or cookie), a credential (cred), an authentication
     setting that holds a credential only when its value looks like one (authkey), or nothing."""
     low = key.lower().strip(".-_").rsplit(".", 1)[-1]
@@ -260,13 +277,18 @@ def _kind(key: str) -> str:
 
 
 _LINES: tuple = ("", [0])  # the text last indexed and the offset each of its lines starts at
-_OPEN: tuple = ("", -1, 0, "")  # the text, the line start, how far it was read, the quote open there
+_OPEN: tuple = (
+    "",
+    -1,
+    0,
+    "",
+)  # the text, the line start, how far it was read, the quote open there
 
 
 def _starts(text: str) -> list[int]:
     """Where each line of the text starts. Kept for the text last asked about, so a long line
     with many keys is not searched from its start for every one."""
-    global _LINES
+    global _LINES  # noqa: PLW0603 - a one-entry cache for the text last asked about
     cached = _LINES
     if cached[0] is not text:
         cached = (text, [0] + [at + 1 for at, char in enumerate(text) if char == "\n"])
@@ -288,7 +310,7 @@ def _line_start(text: str, upto: int) -> int:
 def _enclosing(text: str, upto: int) -> str:
     """The quote still open at `upto` on its line, so a value in `"user=x&password=y"` ends at
     the quote that closes that string."""
-    global _OPEN
+    global _OPEN  # noqa: PLW0603 - a one-entry cache for the text last asked about
     first = _line_start(text, upto)
     cached = _OPEN
     quote, at = "", first
@@ -361,12 +383,14 @@ def _trim(text: str, first: int, last: int) -> int:
         if last <= first:
             break
         char = text[last - 1]
-        if char in PLAIN_END:
-            last -= 1
-        elif char in "\"'`" and text.count(char, first, last) % 2:
-            last -= 1
-        elif char in ")]}>" and text.count(char, first, last) > text.count(
-            "([{<"[")]}>".index(char)], first, last
+        if (
+            char in PLAIN_END
+            or (char in "\"'`" and text.count(char, first, last) % 2)
+            or (
+                char in ")]}>"
+                and text.count(char, first, last)
+                > text.count("([{<"[")]}>".index(char)], first, last)
+            )
         ):
             last -= 1
         else:
@@ -395,7 +419,7 @@ def _break_len(text: str, at: int, eol: int, enclosing: str) -> int:
             again += 1
         if again - end == run and text[again : again + 1] == "n":
             end = again + 1
-    if run == 1 and enclosing == "\"":
+    if run == 1 and enclosing == '"':
         return end - at
     return end - at if BREAK_AHEAD.match(text, end, eol) else 0
 
@@ -434,7 +458,9 @@ def _read_bare(text: str, at: int, eol: int, enclosing: str) -> int:
             if depth == 0:
                 break
         at = last
-    last = at = _past_tabs(text, last, eol, enclosing)  # an escaped tab after the separator is space
+    last = at = _past_tabs(
+        text, last, eol, enclosing
+    )  # an escaped tab after the separator is space
     while last < eol:
         char = text[last]
         if char.isspace() or char in MARKS or (enclosing and char == enclosing):
@@ -442,7 +468,7 @@ def _read_bare(text: str, at: int, eol: int, enclosing: str) -> int:
         if char == "\\" and text[last + 1 : last + 2] == " ":
             last += 2
             continue
-        if char == "\\" and text[last + 1 : last + 2] in ("\"", "'"):
+        if char == "\\" and text[last + 1 : last + 2] in ('"', "'"):
             break
         if char == "\\" and _break_len(text, last, eol, enclosing):
             break  # an escaped line break ends the value, wherever the value is read
@@ -461,7 +487,7 @@ def _read(text: str, at: int, eol: int, enclosing: str, line: bool = False) -> _
     """The value that starts at `at`. A quoted string is whole, spaces and all. An unquoted value
     is the next run of non-space characters, or the rest of the line when `line` is set, as a
     header's is, up to the quote that closes the string around it."""
-    prefix = int(text[at : at + 1] in tuple("fFrRbBuU") and text[at + 1 : at + 2] in ("\"", "'"))
+    prefix = int(text[at : at + 1] in tuple("fFrRbBuU") and text[at + 1 : at + 2] in ('"', "'"))
     opened = OPEN_QUOTE.match(text, at + prefix)
     if opened:
         opener = opened.group(0)
@@ -470,7 +496,11 @@ def _read(text: str, at: int, eol: int, enclosing: str, line: bool = False) -> _
         if end is None:
             return _Value(at, eol, inner, eol, True, False)
         close = end - len(opener)
-        if end >= eol or text[end].isspace() or text[end] in ",}])&" + SEMI + COLON + MARKS + enclosing:
+        if (
+            end >= eol
+            or text[end].isspace()
+            or text[end] in ",}])&" + SEMI + COLON + MARKS + enclosing
+        ):
             return _Value(at, end, inner, close, True, True)
         run = _read_bare(text, end, eol, enclosing)
         return _Value(at, run, at, run, False, False)
@@ -531,7 +561,7 @@ class _Scan:
         else:
             self.add(start, got.outer_first, got.outer_last)
 
-    def payload(self, start: int, first: int, last: int, kind: str, enclosing: str) -> int | None:
+    def payload(self, start: int, first: int, last: int, kind: str, enclosing: str) -> int | None:  # noqa: PLR0911 - each early return names one verdict
         """A scheme then its payload, as in `Bearer x`. Returns where the payload ends, which is
         where scanning goes on so a later credential on the line is still read, or None when the
         value was not one."""
@@ -547,7 +577,8 @@ class _Scan:
         if not known and not (kind == "authz" and self.unknown_payload(at, last, word, scheme)):
             return None
         if not known and _blob(scheme, 20):
-            return None  # `Authorization: <token> more`, the first word is the credential, not a scheme
+            # `Authorization: <token> more`, the first word is the credential, not a scheme
+            return None
         end = first
         if scheme not in SIMPLE_SCHEMES:  # a parameter list, with spaces in it, to the end
             end = last
@@ -558,7 +589,8 @@ class _Scan:
         if word and not _not_secret(word, False, " ", "cred"):
             self.add(start, at, end)
             if end == first and self.text.startswith(COLON, first) and KEY_RE.search(word):
-                return at  # `Bearer X-Api-Key: v`, the word names a key, so the value after it is read too
+                # `Bearer X-Api-Key: v`, the word names a key, so the value after it is read too
+                return at
             return end
         return first  # the word is proven safe, and what follows it is not
 
@@ -566,7 +598,15 @@ class _Scan:
         """Whether what follows a scheme this code does not know, in an Authorization header, is a
         credential. A lone token or a list of name=value parameters is. A run of plain words
         after a lower case word, as in `Authorization: required for this endpoint`, is prose."""
-        if not word or word[:1] == "[" or scheme in PROSE_SCHEMES or scheme in LITERALS or scheme in NEUTRAL_FIRST or scheme in CODE_WORDS or scheme in AFTER_BEARER:
+        if (
+            not word
+            or word[:1] == "["
+            or scheme in PROSE_SCHEMES
+            or scheme in LITERALS
+            or scheme in NEUTRAL_FIRST
+            or scheme in CODE_WORDS
+            or scheme in AFTER_BEARER
+        ):
             return False
         rest = self.text[at:last].strip(" \t.,")
         return len(rest.split()) == 1 or "=" in rest or _blob(word, 12)
@@ -593,11 +633,12 @@ class _Scan:
                 self.add(start, got.outer_first, got.outer_last)
             at += len(part) + 1
 
-    def json_scope(self, start: int, at: int) -> int | None:
+    def json_scope(self, start: int, at: int) -> int | None:  # noqa: C901,PLR0912 - one scanner state machine
         """Every scalar in the JSON or YAML flow object or array that opens at `at`, with its keys
         kept. Returns where it ends, or None when it is not a collection of values and reads as
         an ordinary value."""
-        text, stack, found, k = self.text, [], [], at
+        stack: list[str] = []
+        text, found, k = self.text, [], at
         plain = True  # nothing yet that says this is a collection and not a pattern like [a-z]
         while k < len(text):
             char = text[k]
@@ -698,7 +739,8 @@ class _Scan:
         return True
 
     def doubled(self, start: int, vs: int) -> int | None:
-        """An ODBC value that opens with a literal brace, `{{alpha`, a semicolon, `beta}}}`, where `}}` is one
+        """An ODBC value that opens with a literal brace, `{{alpha`, a semicolon, `beta}}}`,
+        where `}}` is one
         closing brace in the value and a single `}` ends it. Returns where it ends, or None when
         it is a template, which is a pair of braces around a name and then another setting."""
         text, at = self.text, vs + 1
@@ -710,7 +752,11 @@ class _Scan:
             return None
         after = SPACE.match(text, at + 1)
         after = after.end() if after else at + 1
-        if not (SEMI in body or text[after : after + 1] == SEMI or text[_line_start(text, start) : start].rstrip().endswith(SEMI)):
+        if not (
+            SEMI in body
+            or text[after : after + 1] == SEMI
+            or text[_line_start(text, start) : start].rstrip().endswith(SEMI)
+        ):
             return None
         self.add(start, vs, at + 1)
         return at + 1
@@ -749,13 +795,17 @@ class _Scan:
         """A brace-delimited value in a connection string, as ODBC and ADO.NET write it, is a
         literal whole, with semicolons, a doubled closing brace and a line break inside it. It
         counts as one when a semicolon sits next to it, so a lone `password={x}` stays a reference.
-        A body that is a plain variable name, with at most two digits at its end, is an f-string or format placeholder and
+        A body that is a plain variable name, with at most two digits at its end, is an
+        f-string or format placeholder and
         stays visible, and so is any plain name inside an f-string, a `.format` string or a Rust
         macro, where code replaces it. A one-word value such as `{abcSecret}` elsewhere is not
-        hidden unless it has more digits or a semicolon in it. That digit limit is a guess, said plainly.
+        hidden unless it has more digits or a semicolon in it. That digit limit is a guess,
+        said plainly.
         """
         text, at = self.text, vs + 1
-        if text.startswith("{", at):  # a template, `{{ name }}`, is a reference to the end of its braces
+        if text.startswith(
+            "{", at
+        ):  # a template, `{{ name }}`, is a reference to the end of its braces
             literal = self.doubled(start, vs)
             if literal is not None:
                 return literal
@@ -769,13 +819,17 @@ class _Scan:
             return None
         after = SPACE.match(text, at + 1)
         after = after.end() if after else at + 1
-        near = SEMI in body or text[after : after + 1] == SEMI or text[_line_start(text, start) : start].rstrip().endswith(SEMI)
+        near = (
+            SEMI in body
+            or text[after : after + 1] == SEMI
+            or text[_line_start(text, start) : start].rstrip().endswith(SEMI)
+        )
         if not near or BRACE_NAME.match(body) or (BRACE_PLAIN.match(body) and self.formats(vs, at)):
             return None
         self.add(start, vs, at + 1)
         return at + 1
 
-    def pair(self, found: re.Match) -> int:
+    def pair(self, found: re.Match) -> int:  # noqa: C901,PLR0911,PLR0912,PLR0915 - one scanner state machine
         """One candidate key and what follows it. Returns where scanning goes on."""
         text, key = self.text, found.group("key")
         kind, at, start = _kind(key), found.end(), found.start()
@@ -784,17 +838,33 @@ class _Scan:
             closing = CLOSE_QUOTE.match(text, at)
             quoted_key = closing is not None
             at = closing.end() if closing else at
-        if not quoted_key and text[at : at + 1] in ("\"", "'") and _enclosing(text, found.start("key")) == text[at]:
-            quoted_key, at, spaced = True, at + 1, True  # the key is a quoted name that holds spaces
+        if (
+            not quoted_key
+            and text[at : at + 1] in ('"', "'")
+            and _enclosing(text, found.start("key")) == text[at]
+        ):
+            quoted_key, at, spaced = (
+                True,
+                at + 1,
+                True,
+            )  # the key is a quoted name that holds spaces
         if text.startswith("]", at):
             at += 1
         if not kind:
             return found.end()
-        if text[at : at + 1] == ">" and text[max(0, start - 1) : start] == "<" and kind in ("cred", "authkey"):
+        if (
+            text[at : at + 1] == ">"
+            and text[max(0, start - 1) : start] == "<"
+            and kind in ("cred", "authkey")
+        ):
             return self.element(start, at + 1)
         eol = _eol(text, at)
         sep, gap = SEP.match(text, at), SPACE.match(text, at)
-        if not sep and quoted_key and (kind in ("authz", "cookie") or text[:start].rstrip().endswith("(")):
+        if (
+            not sep
+            and quoted_key
+            and (kind in ("authz", "cookie") or text[:start].rstrip().endswith("("))
+        ):
             sep = TUPLE_SEP.match(text, at)  # a header or setting written as a pair of strings
         if sep:
             mark, vs, joiner = sep.end("sep"), sep.end(), sep.group("sep")
@@ -802,9 +872,9 @@ class _Scan:
             if gap.end() >= eol or text.startswith("--", gap.end()):
                 return found.end()
             mark, vs, joiner = at, gap.end(), " "
-        elif kind == "authz" and gap and SCHEME_AT.match(text, gap.end(), eol):
-            mark, vs, joiner = at, gap.end(), " "
-        elif kind == "cred" and gap and gap.end() < eol and self.set_word(start, key):
+        elif (kind == "authz" and gap and SCHEME_AT.match(text, gap.end(), eol)) or (
+            kind == "cred" and gap and gap.end() < eol and self.set_word(start, key)
+        ):
             mark, vs, joiner = at, gap.end(), " "
         elif kind == "cred" and gap and (typed := TYPED_GAP.match(text, at, eol)):
             mark, vs, joiner = at, typed.end(), "="
@@ -816,7 +886,12 @@ class _Scan:
             vs, eol = self.next_value(eol, False) or (vs, eol)
         elif vs >= eol and kind in ("authz", "cred", "authkey"):
             vs, eol = self.next_value(eol, not (kind == "authz" and joiner == COLON)) or (vs, eol)
-        if joiner == COLON and kind != "authz" and (prop := YAML_PROP.match(text, vs, eol)) and not TYPES.fullmatch(prop.group(0).strip()):
+        if (
+            joiner == COLON
+            and kind != "authz"
+            and (prop := YAML_PROP.match(text, vs, eol))
+            and not TYPES.fullmatch(prop.group(0).strip())
+        ):
             vs = prop.end()
         if vs >= eol:
             return self.empty(start, found, kind, mark, joiner, eol)
@@ -838,7 +913,9 @@ class _Scan:
             self.add(start, pair.start(3), pair.end(3))
             return pair.end()
         got = _read(text, vs, eol, enclosing)
-        got = self.list_value(got, start, joiner, eol) or (self.whole_line(got, start, found, joiner, eol, enclosing) if kind == "cred" else got)
+        got = self.list_value(got, start, joiner, eol) or (
+            self.whole_line(got, start, found, joiner, eol, enclosing) if kind == "cred" else got
+        )
         scheme = SCHEME_AT.match(text, got.first, eol)
         if scheme and scheme.group(1).lower() in SCHEMES:
             last = got.last if got.quoted else _read(text, vs, eol, enclosing, line=True).outer_last
@@ -846,11 +923,17 @@ class _Scan:
             if ended is not None:
                 return max(ended, found.end())
         word = _word(text, got)
-        if word.lower().lstrip("$").replace("-", "_") in (low_key := key.lower().rsplit(".", 1)[-1].replace("-", "_"), "_".join(low_key.split("_")[-1:])):
+        if word.lower().lstrip("$").replace("-", "_") in (
+            low_key := key.lower().rsplit(".", 1)[-1].replace("-", "_"),
+            "_".join(low_key.split("_")[-1:]),
+        ):
             return max(got.outer_last, found.end())  # `password=password`, the name for its value
         wrapped = None if got.quoted else WRAPPED.match(word)
         fallback_of = SHELL_FALLBACK.match(word)
-        if fallback_of and not (PLAIN_REFERENCE.match(fallback_of.group(1)) or QUOTED_REFERENCES.match(fallback_of.group(1))):
+        if fallback_of and not (
+            PLAIN_REFERENCE.match(fallback_of.group(1))
+            or QUOTED_REFERENCES.match(fallback_of.group(1))
+        ):
             # `${PASSWORD:-hunter2}` names a variable and also holds a literal, which is the secret
             self.add(start, got.first + fallback_of.start(1), got.first + fallback_of.end(1))
         elif wrapped:
@@ -860,12 +943,16 @@ class _Scan:
         elif joiner == COLON and not got.quoted and TYPES.fullmatch(word):
             return self.after_type(start, got, eol, enclosing, quoted_key, kind)
         elif not got.quoted and (CALL.match(word) or OBJECT_PATH.match(word)):
-            fallback = FALLBACK.search(text, vs, min(eol, vs + 300))  # `getenv("X", "literal")` and `x || "literal"`
+            fallback = FALLBACK.search(
+                text, vs, min(eol, vs + 300)
+            )  # `getenv("X", "literal")` and `x || "literal"`
             if fallback:
                 group = 2 if fallback.group(2) else 4
                 self.add(start, fallback.start(group), fallback.end(group))
         if not got.quoted and text.startswith(("\\t", "\\\\t"), vs):
-            word_at = _past_tabs(text, vs, eol, enclosing)  # after a leading tab, a spaced key such as `API Key=` may start at the value
+            word_at = _past_tabs(
+                text, vs, eol, enclosing
+            )  # after a leading tab, a spaced key such as `API Key=` may start at the value
             if vs < word_at < got.outer_last:
                 return max(word_at, found.end())
         return max(got.outer_last, found.end())
@@ -877,7 +964,9 @@ class _Scan:
         last = _eol(text, at) if close < 0 else close
         word = text[at:last].strip()
         if word and not _not_secret(word, False, "=", "cred"):
-            self.add(start, at + text[at:last].index(word[0]), at + text[at:last].rindex(word[-1]) + 1)
+            self.add(
+                start, at + text[at:last].index(word[0]), at + text[at:last].rindex(word[-1]) + 1
+            )
         return last
 
     def next_value(self, eol: int, need_quote: bool) -> tuple[int, int] | None:
@@ -909,12 +998,20 @@ class _Scan:
             end -= 1
         return _Value(got.first, end, got.first, end, False, False)
 
-    def whole_line(self, got: _Value, start: int, found: re.Match, joiner: str, eol: int, enclosing: str) -> _Value:
+    def whole_line(
+        self, got: _Value, start: int, found: re.Match, joiner: str, eol: int, enclosing: str
+    ) -> _Value:
         """A YAML value that starts its line holds the rest of it, spaces and all, up to a comment,
         as a passphrase does. A type, or a line that goes on to an equals sign, does not."""
         text = self.text
         line = _line_start(text, start)
-        if got.quoted or joiner != COLON or found.group("flag") or found.group("inner") or not _starts_line(text, line, start):
+        if (
+            got.quoted
+            or joiner != COLON
+            or found.group("flag")
+            or found.group("inner")
+            or not _starts_line(text, line, start)
+        ):
             return got
         if text.startswith(REDACTED, got.first):
             return got
@@ -925,7 +1022,7 @@ class _Scan:
             end = comment
         while end > got.first and text[end - 1] in " \t":
             end -= 1
-        word = text[got.first:end]
+        word = text[got.first : end]
         if TYPES.match(word.split()[0] if word.split() else "") or re.search(r"[ \t]=(?!=)", word):
             return got
         return _Value(got.first, end, got.first, end, False, False)
@@ -934,7 +1031,9 @@ class _Scan:
         """`ENV PASSWORD x` or `aws configure set aws_secret_access_key x`, a key then its value
         after a space, when the key is spelled like a variable name."""
         line = _line_start(self.text, start)
-        return ("_" in key or key.isupper()) and SET_WORD.search(self.text, max(line, start - 12), start) is not None
+        return ("_" in key or key.isupper()) and SET_WORD.search(
+            self.text, max(line, start - 12), start
+        ) is not None
 
     def after_type(self, start, got, eol, enclosing, quoted_key, kind) -> int:
         """`password: str = "x"`. The type is nothing, and the value after the equals is."""
@@ -951,7 +1050,9 @@ class _Scan:
         text = self.text
         got = _read(text, vs, eol, enclosing, line=True)
         first, last = got.first, got.last
-        lone_scheme = SCHEME_ONLY.fullmatch(text[first:last]) and text[first:last].strip().lower() in SCHEMES
+        lone_scheme = (
+            SCHEME_ONLY.fullmatch(text[first:last]) and text[first:last].strip().lower() in SCHEMES
+        )
         folded = lone_scheme and self.next_value(eol, False)
         if kind == "authz" and folded:  # the payload on the next line, as a header folds it
             first, last = folded[0], _read(text, folded[0], folded[1], enclosing, line=True).last
@@ -968,9 +1069,13 @@ class _Scan:
         if _blob(word, 12) and not _not_secret(word, lone.quoted, joiner, kind):
             self.add(start, lone.outer_first, lone.outer_last)
             return max(lone.outer_last, found.end())  # past the one word, not the line
-        return max(lone.outer_first, found.end())  # a word left visible may start a key, as in `access key=`
+        return max(
+            lone.outer_first, found.end()
+        )  # a word left visible may start a key, as in `access key=`
 
-    def empty(self, start: int, found: re.Match, kind: str, mark: int, joiner: str, eol: int) -> int:
+    def empty(
+        self, start: int, found: re.Match, kind: str, mark: int, joiner: str, eol: int
+    ) -> int:
         """A key with nothing after it. Under it may sit a YAML block of values. Otherwise it
         gets the marker, so folding the next line onto it never makes that line's first word
         look like its value."""
@@ -1041,9 +1146,12 @@ def _user_flags(scan: _Scan) -> None:
             continue
         got = _read(text, found.end(), eol, _enclosing(text, found.start()))
         user, colon, password = _word(text, got).partition(COLON)
-        if colon and not (user.isdigit() and password.isdigit()):
-            if not _not_secret(password, got.quoted, " ", "cred"):
-                scan.add(found.start(), got.first + len(user) + 1, got.last)
+        if (
+            colon
+            and not (user.isdigit() and password.isdigit())
+            and not _not_secret(password, got.quoted, " ", "cred")
+        ):
+            scan.add(found.start(), got.first + len(user) + 1, got.last)
 
 
 def _query_keys(scan: _Scan) -> None:

@@ -4,8 +4,6 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import json
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -16,27 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from datetime import timedelta
 
 from fake import FakeSession
-from tabstop.core.notes import parse_line, parse_reply
 from tabstop.render.grid import Grid, point
-from test_cli import RECENT, CliTest
+from test_cli import RECENT
 from test_output import Screen
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class Bullets(unittest.TestCase):
@@ -81,23 +61,6 @@ class Grouped(Screen):
         old = FakeSession(self.root, "s0", at=RECENT - timedelta(days=40))
         old.typed("long ago")
         old.ai("Ok.\ntabstop idea: An old idea nobody touched.")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class Room(unittest.TestCase):

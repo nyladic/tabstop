@@ -8,7 +8,6 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from tabstop.core import projects
 from tabstop.ingest import runscan
@@ -62,8 +61,6 @@ class StaleRoots(unittest.TestCase):
             self.assertEqual(projects.git_root(folder), folder)
             os.rmdir(os.path.join(folder, ".git"))
             self.assertEqual(projects.git_root(folder), folder)  # same pass, same answer
-
-
 
 
 if __name__ == "__main__":

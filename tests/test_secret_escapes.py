@@ -132,7 +132,9 @@ class BreakThenKeyWithSpace(unittest.TestCase):
 class DocsSayWhatIsNotCovered(unittest.TestCase):
     # Item 23. A password that holds an escaped break and then key=value is cut there.
     def test_privacy_doc_says_so(self):
-        text = (Path(__file__).resolve().parent.parent / "docs" / "privacy.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parent.parent / "docs" / "privacy.md").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("holds an escaped line break", text)
         self.assertIn("is cut at that break", text)
 

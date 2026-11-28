@@ -297,8 +297,8 @@ class Resume(Trace):
         # Found in the 0.3.0 hand test. On a real terminal the last wrap split the restore
         # command over two lines and squeezed its label, so it no longer copied whole.
         import pty
-        import subprocess
         import re as regex
+        import subprocess
 
         from test_output import ROOT, drain_terminal
 
@@ -310,14 +310,20 @@ class Resume(Trace):
             environment = {**self.env, "COLUMNS": "40", "TERM": "xterm", "NO_COLOR": "1"}
             process = subprocess.Popen(
                 [sys.executable, str(ROOT / "tabstop.py"), *arguments],
-                stdin=follower, stdout=follower, stderr=subprocess.PIPE,
-                env=environment, cwd=self.dir, text=True,
+                stdin=follower,
+                stdout=follower,
+                stderr=subprocess.PIPE,
+                env=environment,
+                cwd=self.dir,
+                text=True,
             )
             raw = drain_terminal(leader, follower, process)
             os.close(leader)
             process.wait(timeout=60)
             process.stderr.close()
-            lines = regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode()).replace("\r\n", "\n").splitlines()
+            lines = (
+                regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode()).replace("\r\n", "\n").splitlines()
+            )
             self.assertIn(f"restore     {command}", lines, arguments)
 
     def test_resume_json(self):

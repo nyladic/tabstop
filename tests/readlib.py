@@ -20,7 +20,6 @@ import contextlib
 import importlib
 import os
 import random
-import re
 import shutil
 import sqlite3
 import sys
@@ -229,8 +228,6 @@ class FakeClock:
 
     def advance(self, seconds):
         self.now += seconds
-
-
 
 
 class Case(unittest.TestCase):

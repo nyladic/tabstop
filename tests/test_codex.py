@@ -2190,7 +2190,9 @@ class Cli(CliTest):
     def test_the_home_that_stays_on_hides_another_account_name(self):
         db = tabstop_db_connect(self.db_path)
         other = "/" + "home" + "/zed-account/.codex"
-        db.execute("INSERT INTO codex_homes (path, home_id, consented) VALUES (?, 'abc', 1)", (other,))
+        db.execute(
+            "INSERT INTO codex_homes (path, home_id, consented) VALUES (?, 'abc', 1)", (other,)
+        )
         db.commit()
         db.close()
         result = self.run_tabstop("uninstall", "--codex")
@@ -2230,7 +2232,9 @@ class CodexHelp(unittest.TestCase):
 
     def test_uninstall_help_says_only_codex_stops(self):
         said = self.help("uninstall")
-        self.assertTrue(said.startswith("--codex stop reading the selected Codex home."), said[:120])
+        self.assertTrue(
+            said.startswith("--codex stop reading the selected Codex home."), said[:120]
+        )
         self.assertIn("Other registered homes stay on", said)
         self.assertNotIn("Codex CLI sessions", said)
         self.assertNotIn("instead of", said[:200])

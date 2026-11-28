@@ -62,7 +62,9 @@ def _event_problems(db: sqlite3.Connection, only) -> list[Finding]:
             f"AND f.cwd NOT IN {allowed}) ORDER BY p.at, p.detail"
         )
     ]
-    return [f for f in found if not RETIRED_LINE.match(f.detail)]  # a retired tag is never asked for
+    return [
+        f for f in found if not RETIRED_LINE.match(f.detail)
+    ]  # a retired tag is never asked for
 
 
 def _source_detail(row: sqlite3.Row) -> str | None:

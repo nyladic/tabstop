@@ -16,7 +16,6 @@ from unittest import mock
 import canary
 import readlib
 from readlib import NOW, START, Case, new, preserves
-from test_readview import vm_steps
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "tabstop"
@@ -30,8 +29,6 @@ class Moving(Case):
         self.raw_event(
             session, ref or f"{name}-{at}", cwd, text, at=at, how="typed", who="you", root=cwd
         )
-
-
 
     def brute_moving(self, only=None):
         """Independent of review.py: events unhidden, with text, not imported, inside [now-14d,
@@ -56,9 +53,6 @@ class Moving(Case):
             )
         }
         return {p for p in found - colliding if only in (None, p)}
-
-
-
 
 
 class TimeKey(Case):
@@ -187,8 +181,6 @@ class TimeKey(Case):
                         f"{path.relative_to(ROOT)}:{text[: match.start()].count(chr(10)) + 1}"
                     )
         self.assertEqual(offenders, [])
-
-
 
 
 class Search(Case):
@@ -433,7 +425,6 @@ DECLARED = {
 
 
 class Declared(Case):
-
     @new
     def test_intended_differences_are_exactly_the_listed_ones(
         self,
@@ -451,4 +442,3 @@ class Declared(Case):
         self.assertEqual(
             {t[0] for t in unnoted}, set(), "and nothing else is unnoted in this store"
         )
-

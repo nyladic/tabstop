@@ -470,7 +470,6 @@ class ModelCommands(Facts):
     pass
 
 
-
 def terminal_only() -> set[str]:
     """The commands cli/main.py `guarded` refuses without a terminal: PERSON_ONLY, and every
     command its own `command == "x"` or `command in (...)` clauses name."""
@@ -635,7 +634,9 @@ class ReleaseDocClaims(unittest.TestCase):
         privacy = (ROOT / "docs" / "privacy.md").read_text()
         self.assertIn("In reader program JSON (`--json` without `--rich`), notes", privacy)
         self.assertIn("Screens and `--json --rich` show a path in a note as you wrote it", privacy)
-        self.assertNotIn("Notes, commits, test commands and problems also hide folder paths", privacy)
+        self.assertNotIn(
+            "Notes, commits, test commands and problems also hide folder paths", privacy
+        )
 
     def test_the_privacy_docs_say_the_masker_is_not_a_full_scanner(self):
         for name in ("docs/privacy.md", "SECURITY.md", "README.md"):

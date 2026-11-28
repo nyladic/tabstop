@@ -104,10 +104,7 @@ class LostReply(ChainTest):
         self.assertIn(note_ref("state", reply, 0), self.statuses())
 
 
-
 class EveryIdResolves(ChainTest):
-
-
     def test_a_note_without_its_message_is_a_finding(self):
         self.session().ai("tabstop decided: keep")
         self.read()
@@ -115,7 +112,6 @@ class EveryIdResolves(ChainTest):
         self.assertNotIn(
             "lost-event", self.kinds()
         )  # a lost event has no provenance, so no problem line prints
-
 
 
 class Rewrites(ChainTest):
@@ -427,7 +423,6 @@ class BadReferences(ChainTest):
     def update(self, session, began="2026-11-01T00:00:00Z"):
         return delta.changes_since_last_turn(self.db, ALPHA, session, began, NOW)
 
-
     def test_a_good_reference_gives_no_line(self):
         fake = self.session()
         fake.typed("first")
@@ -436,7 +431,6 @@ class BadReferences(ChainTest):
         fake.ai(f"tabstop decided: newer, was: {note_ref('decided', opened, 0)}")
         self.read()
         self.assertNotIn("had no effect", self.update("s1"))
-
 
     def test_each_writer_of_a_conflicting_replacement_is_told(self):
         fake = self.session()
@@ -502,7 +496,6 @@ class Names(ChainTest):
         self.assertIn("ambiguous-project", self.kinds())
         self.assertIn("unknown-project", self.kinds())
 
-
     def test_a_later_same_name_project_does_not_change_an_old_note(self):
         first = self.session("a", cwd="/work/one/api")
         first.typed("hello")
@@ -515,7 +508,6 @@ class Names(ChainTest):
             self.statuses()[self.note_text("aimed at the first")].project,
             tabstop_projects.project_id("/work/one/api"),
         )
-
 
 
 class Collisions(ChainTest):
@@ -532,7 +524,6 @@ class Collisions(ChainTest):
         self.read()
         return note_ref("open", self.A, 0)
 
-
     def test_across_sessions_too(self):
         self.collide("s2")
         self.assertIn("colliding-ref", self.kinds())
@@ -547,9 +538,6 @@ class Collisions(ChainTest):
             {row["text"] for row in self.db.execute("SELECT text FROM notes")},
             {"first item", "second item"},
         )
-
-
-
 
     def test_identical_copies_in_a_fork_are_one_record(self):
         one = self.session("a")
@@ -613,7 +601,6 @@ class Collisions(ChainTest):
         writer.ai(f"tabstop[{ALPHA}] decided: aimed")
         self.read()
         self.assertEqual(self.statuses()[self.note_text("aimed")].status, "unresolved")
-
 
 
 class UnnotedWork(ChainTest):
@@ -855,7 +842,6 @@ class Commands(unittest.TestCase):
         self.assertNotIn("private", self.piped().stdout)
         self.assertNotIn("private note", self.piped("search", "private").stdout)
 
-
     def test_erase_of_an_unknown_id_leaves_imports_untouched(self):
         imports = self.dir / "imports" / "x"
         imports.mkdir(parents=True)
@@ -879,7 +865,6 @@ class Commands(unittest.TestCase):
         temp_cwd = self.piped("status")
         self.assertEqual(temp_cwd.returncode, 2)
         self.assertIn("not a Tabstop project", temp_cwd.stderr)
-
 
 
 if __name__ == "__main__":

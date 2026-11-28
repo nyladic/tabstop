@@ -47,7 +47,6 @@ class Rich(test_agents.Agents):
 
 def documents(case) -> dict:
     run = case.build()
-    day = RECENT.astimezone().date().isoformat()
 
     def get(*arguments):
         out = case.run_tabstop(*arguments, "--json")

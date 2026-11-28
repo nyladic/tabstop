@@ -8,9 +8,7 @@ except ModuleNotFoundError:
 import re
 import sys
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
@@ -90,7 +88,6 @@ class WideWord(unittest.TestCase):
                 self.assertEqual("".join(x[:-1] for x in lines[:-1]) + lines[-1], wide)
 
 
-
 class Adjacent(unittest.TestCase):
     def plain(self, text, width):
         return [SGR.sub("", line) for line in render_text.fitted(text, width).split("\n")]
@@ -117,17 +114,14 @@ class Narrow(Busy):
         for line in lines:
             self.assertLessEqual(render_text.cells(line), columns, line)
 
-
     def test_search_footer_and_nothing_found(self):
         self.session().typed("pineapple launch readme words")
         self.assert_fits("search", "pineapple")
         self.assert_fits("search", "zzzqqq")
 
 
-
 class Off(Busy):
     seeded = False
-
 
 
 class Errors(CliTest):

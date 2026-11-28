@@ -64,7 +64,7 @@ class HomePaths(Case):
     def run_cli(self, *args, tty=False, answer="y\n", cwd=None):
         if tty:
             old = canary.env
-            canary.env = lambda case: self.env()
+            canary.env = lambda _case: self.env()
             try:
                 return canary.cli_tty(self, *args, answer=answer, cwd=cwd or self.shop)
             finally:
@@ -150,9 +150,7 @@ class HomePaths(Case):
         for args in acting:
             done = self.run_cli(*args, tty=True)
             found.append((args, done.all.decode(errors="replace"), done.code))
-        hooks = [
-            (event, canary.hook_stdin(self, "ok")) for event in ("prompt", "hook", "stop")
-        ]
+        hooks = [(event, canary.hook_stdin(self, "ok")) for event in ("prompt", "hook", "stop")]
         for event, stdin in hooks:
             done = subprocess.run(
                 [sys.executable, canary.launcher(self), event],
@@ -163,9 +161,7 @@ class HomePaths(Case):
                 timeout=60,
             )
             found.append(([event], (done.stdout + done.stderr).decode(errors="replace"), 0))
-        leaks = {
-            " ".join(args): self.around(out) for args, out, _ in found if self.home in out
-        }
+        leaks = {" ".join(args): self.around(out) for args, out, _ in found if self.home in out}
         self.assertEqual(leaks, {}, json.dumps(leaks, indent=1))
         said = {" ".join(args): " ".join(out.split()) for args, out, _ in found}
         for args, wanted in (

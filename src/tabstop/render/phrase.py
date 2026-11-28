@@ -101,5 +101,3 @@ def sentence(text: str) -> str:
 def command(*argv: str) -> str:
     """A command offered for copying, quoted for POSIX shells."""
     return shlex.join(argv)
-
-

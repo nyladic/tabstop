@@ -36,7 +36,9 @@ def check(db, name: str, as_json: bool) -> None:
         outcome["waiting"] = proof.waiting(ctx.db)  # a waiting run may be any project's
         target = name or here_project(db)
         outcome["target"] = target
-        outcome["here"] = not name  # the current folder, named to a person as this folder, never by its ID
+        outcome[
+            "here"
+        ] = not name  # the current folder, named to a person as this folder, never by its ID
         found = readdelta.resolve_project(ctx.meta, target) if target else ""
         named = {k: r for k, r in ctx.meta.roots.items() if k not in ctx.meta.collisions}
         project, on, same = (
@@ -109,7 +111,11 @@ def report(outcome: dict, as_json: bool) -> None:
             emit.line(is_on(outcome["on"]["project"]))
         return
     if found is None:
-        unknown_project("this folder" if outcome.get("here") else target, outcome.get("suggest", ""), code=USAGE_ERROR)
+        unknown_project(
+            "this folder" if outcome.get("here") else target,
+            outcome.get("suggest", ""),
+            code=USAGE_ERROR,
+        )
     if as_json:
         show_json({"version": 1, "project": outcome["name"], **proof.as_json(found)})
     else:

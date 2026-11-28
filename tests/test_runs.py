@@ -8,7 +8,7 @@ except ModuleNotFoundError:
 import os
 import sys
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -20,9 +20,8 @@ import tabstop.hooks.catchup as tabstop_catchup
 import tabstop.ingest.reader as tabstop_reader
 import tabstop.ingest.repair as tabstop_repair
 import tabstop.ingest.transcript as tabstop_transcript
-from fake import START
 from tabstop.core import projects as tabstop_projects
-from tabstop.core import testparse, view
+from tabstop.core import testparse
 from tabstop.core import testruns as tabstop_testruns
 from tabstop.hooks import catchup
 from tabstop.render import status, testview
@@ -387,7 +386,6 @@ class Runs(StoreTest):
             [("pytest", "passed", "6 Nov"), ("pytest -x", "failed", "30 Oct")],
         )
 
-
     def test_no_tests_means_no_section(self):
         self.session("n").typed("hello")
         self.read()
@@ -633,7 +631,6 @@ class Runs(StoreTest):
             self.assertEqual(sorted(self.rows("SELECT ref FROM test_runs")), [("m1",), ("s1",)])
             self.assertEqual(self.rows("SELECT COUNT(*) FROM pending_tests"), [(0,)])
 
-
     def test_pending_does_not_walk_every_file_before_the_deadline(self):
         import time
 
@@ -671,7 +668,6 @@ class Runs(StoreTest):
         self.assertEqual(
             self.rows("SELECT COUNT(*) FROM event_rows WHERE text LIKE '%queued words%'"), [(0,)]
         )
-
 
 
 if __name__ == "__main__":

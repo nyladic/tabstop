@@ -106,9 +106,7 @@ def check_status(case, doc):
         keys(
             case,
             project,
-            (
-                "name branch last_active stopped_at decided rules commits tests problems"
-            ).split(),
+            ("name branch last_active stopped_at decided rules commits tests problems").split(),
         )
         clean(case, project["name"], 400)
         clean(case, project["branch"], 400, empty=True)
@@ -321,7 +319,8 @@ class Contract(Screen):
 
 
 class Golden(unittest.TestCase):
-    """The documents the reader program's own tests decode, checked by the same rules as our output."""
+    """The documents the reader program's own tests decode, checked by the same rules as our
+    output."""
 
     FIXTURES = Path(__file__).resolve().parent / "fixtures" / "contract"
 
@@ -1302,7 +1301,10 @@ class Ids(Contract):
 
     def test_an_item_whose_id_prints_like_a_message_is_left_out_and_reported(self):
         self.talk(
-            "shopsession", "/work/shop", "tabstop decided: pineapple todo", "tabstop decided: kept todo"
+            "shopsession",
+            "/work/shop",
+            "tabstop decided: pineapple todo",
+            "tabstop decided: kept todo",
         )
         note = self.ref_of("shop", "decided", "pineapple")
         s = FakeSession(self.root, "othersession", cwd="/work/shop", at=RECENT)
@@ -1454,7 +1456,9 @@ class Cursor(Contract):
     def test_more_than_fifty_new_events_give_the_newest_fifty_and_the_count(self):
         self.three()
         first = self.new()
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         doc = self.new(first["cursor"])
         self.assertEqual((len(doc["events"]), doc["dropped"]), (50, 10))
         self.assertEqual(doc["events"][-1]["text"], "decided: bulk 59")
@@ -1462,7 +1466,9 @@ class Cursor(Contract):
         self.assertEqual(self.new(doc["cursor"])["events"], [])
 
     def test_a_first_call_with_many_events_gives_the_newest_fifty_and_no_dropped(self):
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         doc = self.new()
         self.assertEqual((len(doc["events"]), doc["dropped"], doc["reset"]), (50, 0, False))
         self.assertEqual(
@@ -1481,7 +1487,6 @@ class Cursor(Contract):
         original.close()
         self.env["TABSTOP_DB"] = str(copy)
         self.assertEqual(self.new(first["cursor"]), same)
-
 
     def test_filtered_out_rows_do_not_move_the_cursor(self):
         self.three()
@@ -1512,9 +1517,6 @@ class EventKinds(Contract):
         self.add_run("shop", "pytest -q", "passed", RECENT - timedelta(hours=1))
         events = [e for e in self.new()["events"] if e["type"] == "test"]
         self.assertEqual([e["text"] for e in events], ["pytest -q passed"])
-
-
-
 
     def test_an_event_text_is_cut_to_120_bytes_with_dots(self):
         self.talk("shopsession", "/work/shop", "tabstop decided: " + "word " * 60)
@@ -1550,7 +1552,6 @@ class EventIds(Contract):
         self.assertEqual([e["id"] for e in events], [f"t{number:08d}"])
 
 
-
 class NoCommitEvents(Contract):
     def test_commits_are_not_events_in_contract_1(self):
         folder = self.repo("shop", commits=3)
@@ -1567,7 +1568,9 @@ class Redaction(Contract):
     def test_an_item_text_with_a_token_becomes_the_marker_in_every_secret_shape(self):
         for name, secret in SECRETS.items():
             with self.subTest(name):
-                self.talk(f"{name}session", f"/work/{name}", f"tabstop decided: rotate {secret} now")
+                self.talk(
+                    f"{name}session", f"/work/{name}", f"tabstop decided: rotate {secret} now"
+                )
                 project = self.status(name)["projects"][0]
                 self.assertEqual(project["decided"][0]["text"], "[redacted]")
                 self.check_clean(project)
@@ -1692,7 +1695,9 @@ class Structural(Contract):
         self.assertEqual(doc["dropped"], 1)
 
     def test_a_status_item_with_an_unusable_id_is_left_out_and_reported(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute("UPDATE note_rows SET ref = 'o1' WHERE text = 'fine one'")
@@ -1702,7 +1707,9 @@ class Structural(Contract):
         self.assertTrue([p for p in project["problems"] if "left out" in p])
 
     def test_an_unparsable_time_drops_the_entry(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: fine one", "tabstop decided: fine two"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute("UPDATE note_rows SET at = 'sometime' WHERE text = 'fine one'")
@@ -1966,7 +1973,9 @@ class ShowHidden(Contract):
 
 class EmptyAfterCleaning(Contract):
     def test_a_note_with_only_control_characters_is_left_out_and_counted(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: \x07\x07", "tabstop decided: kept one")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: \x07\x07", "tabstop decided: kept one"
+        )
         project = self.status("shop")["projects"][0]
         self.assertEqual([i["text"] for i in project["decided"]], ["kept one"])
         doc = self.new()
@@ -1986,7 +1995,9 @@ class StructuralOutcomes(Contract):
     def test_dropped_counts_both_the_overflow_and_the_unusable_entries(self):
         self.talk("firstsession", "/work/shop", "tabstop decided: before")
         first = self.new()
-        self.talk("bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)])
+        self.talk(
+            "bigsession", "/work/shop", *[f"tabstop decided: bulk {n:02d}" for n in range(60)]
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         db = connection.connect(self.db_path)
         db.execute(
@@ -2045,7 +2056,9 @@ class EdgeCases(Contract):
         self.assertEqual(self.search("needle")["results"][0]["snippet"], "[redacted]")
 
     def test_a_time_with_no_utc_form_drops_the_entry_not_the_call(self):
-        self.talk("shopsession", "/work/shop", "tabstop decided: odd one", "tabstop decided: fine one")
+        self.talk(
+            "shopsession", "/work/shop", "tabstop decided: odd one", "tabstop decided: fine one"
+        )
         self.run_tabstop()  # reads the transcripts, as a hook would
         self.store("UPDATE note_rows SET at = '0001-01-01T00:00:00+01:00' WHERE text = 'odd one'")
         doc = self.new()
@@ -2562,7 +2575,6 @@ class ContractFields(Contract):
         self.assertEqual(seen, set(FIELDS))
 
 
-
 class InitMoments(Contract):
     """An init import is an authorized event too, so its time counts as a moment."""
 
@@ -2574,4 +2586,3 @@ class InitMoments(Contract):
         fake.write_text("#!/bin/sh\ncat > /dev/null\nprintf 'tabstop decided: write docs\\n'\n")
         fake.chmod(0o755)
         self.env.update(PATH=f"{folder}:{self.env['PATH']}")
-

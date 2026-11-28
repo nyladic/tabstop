@@ -7,20 +7,14 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import importlib.util
-import json
-import re
 import sqlite3
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import codexfake as cf
 from histlib import Base
 from tabstop.cli import main
-from tabstop.core import view as tabstop_view
-from tabstop.render import text
 from tabstop.store import actions, connection, schema
 from tabstop.store import migrations as store_migrations
 from test_codex import CodexCase
@@ -39,12 +33,6 @@ class RefusedNoteShowsNothing(Base):
             self.assertEqual((code, out), (2, ""))
             self.assertNotIn("SENTINEL", err)
             self.assertEqual(err.replace(ref, "<id>"), unknown)
-
-
-
-
-
-
 
 
 def load_schema8():
@@ -243,8 +231,6 @@ class CodexHistory(CodexCase):
             except SystemExit as stop:
                 code = stop.code or 0
         return code, out.getvalue(), err.getvalue()
-
-
 
 
 class OldCutProblemLines(Base):

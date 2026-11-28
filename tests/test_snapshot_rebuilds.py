@@ -8,17 +8,12 @@ try:
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import json
 import unittest
 from datetime import date
 from unittest import mock
 
 import readlib
-from readlib import NOW, Case, new
-from tabstop.cli import snapshot
-from tabstop.cli.commands import search
-from tabstop.core import viewfindings, viewnotes
-from tabstop.render import delta
+from readlib import Case, new
 
 R = readlib.readctx()
 DAY = date(2026, 11, 1)
@@ -58,7 +53,6 @@ class Snapshot(Case):
             self.assertIn("/work/alpha", ctx.allowed)
         finally:
             ctx.close()
-
 
     @new
     def test_eligibility_inside_a_snapshot_follows_the_snapshot_set_not_the_filesystem(self):
@@ -147,17 +141,6 @@ class IgnoredSubfolder(Case):
             patch = mock.patch.object(module, "is_throwaway", lambda _path: False)
             patch.start()
             self.addCleanup(patch.stop)
-
-    def collect_text(self):
-
-        from tabstop.core import view as views
-
-        live = core_evidence.collect(self.db, views.view(self.db, NOW), DAY, DAY, {})
-        return json.dumps([(live[key].message, live[key].facts) for key in live], default=str)
-
-
-
-
 
 
 if __name__ == "__main__":

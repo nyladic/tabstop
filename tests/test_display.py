@@ -5,17 +5,14 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import io
 import json
 import sys
 import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tabstop.render import card
-from tabstop.render import text as render_text
 from tabstop.store import connection
 from test_cli import RECENT
 from test_output import Screen, plain
@@ -76,13 +73,6 @@ def entry(
     }
 
 
-
-
-
-
-
-
-
 class ShortIds(Screen):
     def hit(self, uuid=UUID, text="the secret word is pineapple"):
         fake = self.session()
@@ -133,7 +123,6 @@ class ShortIds(Screen):
         self.assertIn("Nothing matches", self.run_tabstop("search", "pineapple").stdout)
 
 
-
 class FromInit(Screen):
     def setUp(self):
         super().setUp()
@@ -159,14 +148,11 @@ class FromInit(Screen):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(entry) + "\n")
 
-
     def test_the_card_does_not_show_it(self):
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         self.run_tabstop("status", "alpha")
         self.assertNotIn("from init", card.card(db, "alpha"))
-
-
 
     def test_the_stored_text_keeps_it(self):
         db = connection.connect(self.db_path)

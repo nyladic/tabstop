@@ -187,9 +187,7 @@ def _cramped(
     if _size(fixed) + 1 + RESERVE > limit and problems:
         # a warning is never dropped or cut: it becomes the one whole line that counts them
         fixed[1] = _problem_block(problems, 0, command_name)[0]
-    return "\n".join(
-        [*fixed, _footer(_counts(units, set(), dropped), command_name, project)]
-    )
+    return "\n".join([*fixed, _footer(_counts(units, set(), dropped), command_name, project)])
 
 
 def _fill(

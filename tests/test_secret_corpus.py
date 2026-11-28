@@ -18,7 +18,9 @@ from tabstop.core import secrets, textclean
 C = chr(58)  # file and line references are built with it, so no breadcrumb pattern reads them
 PARTS = {
     "@T@": "Zx9Qw3Lk" + "7Vb2Nm5Rt8",
-    "@SLACK_URL@": "https://hooks.slack.com/services/T0000000/B0000000/" + "Zx9Qw3Lk" + "7Vb2Nm5Rt8",
+    "@SLACK_URL@": "https://hooks.slack.com/services/T0000000/B0000000/"
+    + "Zx9Qw3Lk"
+    + "7Vb2Nm5Rt8",
     "@DISCORD_URL@": "https://discord.com/api/webhooks/123456789/" + "Zx9Qw3Lk" + "7Vb2Nm5Rt8",
     "@V@": "example" + "value" + "4821",
     "@W@": "second" + "value" + "7733",
@@ -30,12 +32,12 @@ PARTS = {
     "@JWT@": "ey" + "JhbGciOiJIUzI1" + ".ey" + "JzdWIiOiIxMjM0" + ".c2lnbmF0dXJl",
     "@STRIPE@": "sk" + "_live_" + "a1B2c3D4e5F6",
     "@GOOGLE@": "AI" + "za" + "SyA1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q",
-    "@PEM@": "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEabc\nqwerty\n-----END RSA " + "PRIVATE KEY-----",
+    "@PEM@": "-----BEGIN RSA "
+    + "PRIVATE KEY-----\nMIIEabc\nqwerty\n-----END RSA "
+    + "PRIVATE KEY-----",
     "@R@": secrets.REDACTED,
 }
-VALUES = [
-    PARTS[name] for name in ("@V@", "@W@", "@B@", "@GH@", "@AWS@", "@SK@", "@SLACK@", "@T@")
-]
+VALUES = [PARTS[name] for name in ("@V@", "@W@", "@B@", "@GH@", "@AWS@", "@SK@", "@SLACK@", "@T@")]
 
 
 def fill(text: str) -> str:
@@ -64,7 +66,10 @@ CASES = [
         '{\n  "user": "ada",\n  "password": "@V@",\n  "port": 5432\n}',
         '{\n  "user": "ada",\n  "password": "@R@",\n  "port": 5432\n}',
     ),
-    ('{"db": {"host": "h", "password": "@V@"}, "ok": true}', '{"db": {"host": "h", "password": "@R@"}, "ok": true}'),
+    (
+        '{"db": {"host": "h", "password": "@V@"}, "ok": true}',
+        '{"db": {"host": "h", "password": "@R@"}, "ok": true}',
+    ),
     ('[{"api_key": "@V@"}, {"api_key": "@W@"}]', '[{"api_key": "@R@"}, {"api_key": "@R@"}]'),
     (
         '{"secrets": {"db": "@V@", "api": "@W@", "n": 3}}',
@@ -73,7 +78,10 @@ CASES = [
     ('{"api_keys": ["@V@", "@W@"], "n": 1}', '{"api_keys": ["@R@", "@R@"], "n": 1}'),
     ("{'password': '@V@', 'user': 'ada'}", "{'password': '@R@', 'user': 'ada'}"),
     (JSON_ESCAPED, JSON_ESCAPED_OUT),
-    ('{"Authorization":"Basic @B@","Cookie":"sid=@V@"}', '{"Authorization":"Basic @R@","Cookie":"sid=@R@"}'),
+    (
+        '{"Authorization":"Basic @B@","Cookie":"sid=@V@"}',
+        '{"Authorization":"Basic @R@","Cookie":"sid=@R@"}',
+    ),
     (
         '{"Authorization": "Digest username=\\"alice\\", realm=\\"svc\\", response=\\"@V@\\""}',
         '{"Authorization": "Digest @R@"}',
@@ -87,7 +95,10 @@ CASES = [
     ('{"Set-Cookie":"sid=@V@; Path=/; HttpOnly"}', '{"Set-Cookie":"sid=@R@; Path=/; HttpOnly"}'),
     # YAML
     ("password: @V@", "password: @R@"),
-    ('db:\n  host: h\n  password: "@V@"\n  port: 5432', "db:\n  host: h\n  password: @R@\n  port: 5432"),
+    (
+        'db:\n  host: h\n  password: "@V@"\n  port: 5432',
+        "db:\n  host: h\n  password: @R@\n  port: 5432",
+    ),
     ("secrets:\n  db: @V@\n  api: @W@\nname: x", "secrets:\n  db: @R@\n  api: @R@\nname: x"),
     ("api_keys:\n  - @V@\n  - @W@\nnext: 1", "api_keys:\n  - @R@\n  - @R@\nnext: 1"),
     (
@@ -123,7 +134,10 @@ CASES = [
     ("aws configure set aws_secret_access_key @V@", "aws configure set aws_secret_access_key @R@"),
     ("mysql -u root -p@V@ db", "mysql -u root -p@R@ db"),
     # pasted forms from flags, code, YAML and headers
-    ("docker login registry.example.com -u ada -p @V@", "docker login registry.example.com -u ada -p @R@"),
+    (
+        "docker login registry.example.com -u ada -p @V@",
+        "docker login registry.example.com -u ada -p @R@",
+    ),
     ("curl -uada:@V@ https://example.com", "curl -uada:@R@ https://example.com"),
     ("redis-cli -a @V@ PING", "redis-cli -a @R@ PING"),
     ("redis-cli --pass @V@ PING", "redis-cli --pass @R@ PING"),
@@ -146,14 +160,24 @@ CASES = [
     ("password: &anchor @V@", "password: &anchor @R@"),
     ("password: !!str @V@", "password: !!str @R@"),
     ("password: correct horse battery staple", "password: @R@"),
-    ('{"body": "{\\"api_keys\\": [\\"@V@\\", \\"@W@\\"]}"}', '{"body": "{\\"api_keys\\": [\\"@R@\\", \\"@R@\\"]}"}'),
-    ("- name: DB_PASSWORD\n  # the database\n  value: @V@", "- name: DB_PASSWORD\n  # the database\n  value: @R@"),
+    (
+        '{"body": "{\\"api_keys\\": [\\"@V@\\", \\"@W@\\"]}"}',
+        '{"body": "{\\"api_keys\\": [\\"@R@\\", \\"@R@\\"]}"}',
+    ),
+    (
+        "- name: DB_PASSWORD\n  # the database\n  value: @V@",
+        "- name: DB_PASSWORD\n  # the database\n  value: @R@",
+    ),
     ('secret_string = jsonencode("@V@")', 'secret_string = jsonencode("@R@")'),
     ('password = SecretStr("@V@")', 'password = SecretStr("@R@")'),
-    ("Set-Cookie: SID=@V@; Path=/, SID2=@W@; Path=/", "Set-Cookie: SID=@R@; Path=/, SID2=@R@; Path=/"),
+    (
+        "Set-Cookie: SID=@V@; Path=/, SID2=@W@; Path=/",
+        "Set-Cookie: SID=@R@; Path=/, SID2=@R@; Path=/",
+    ),
     ("Authorization: SCRAM-SHA-256 sid=@B@,data=@V@", "Authorization: SCRAM-SHA-256 @R@"),
     (
-        "Authorization: AWS4-ECDSA-P256-SHA256 Credential=@AWS@/20261127/s3/aws4_request, SignedHeaders=host, Signature=@V@",
+        "Authorization: AWS4-ECDSA-P256-SHA256 Credential=@AWS@/20261127/s3/aws4_request, "
+        "SignedHeaders=host, Signature=@V@",
         "Authorization: AWS4-ECDSA-P256-SHA256 @R@",
     ),
     # several credentials in one paste, repeated keys, nested and arrays of objects
@@ -173,31 +197,52 @@ CASES = [
     ("password=@V@ token=@W@ api_key=@V@", "password=@R@ token=@R@ api_key=@R@"),
     ("a=1&password=@V@&token=@W@&secret=@V@&b=2", "a=1&password=@R@&token=@R@&secret=@R@&b=2"),
     (
-        '{"headers":{"Authorization":"Bearer @V@","Cookie":"a=@W@; b=@V@","X-Api-Key":"@W@"},"n":1}',
-        '{"headers":{"Authorization":"Bearer @R@","Cookie":"a=@R@; b=@R@","X-Api-Key":"@R@"},"n":1}',
+        '{"headers":{"Authorization":"Bearer @V@","Cookie":"a=@W@; b=@V@",'
+        '"X-Api-Key":"@W@"},"n":1}',
+        '{"headers":{"Authorization":"Bearer @R@","Cookie":"a=@R@; b=@R@",'
+        '"X-Api-Key":"@R@"},"n":1}',
     ),
     ("password: @V@\npassword: @W@", "password: @R@\npassword: @R@"),
     (
         "PGPASSWORD=@V@ psql 'postgres://u:@W@@h/db' --password=@V@",
         "PGPASSWORD=@R@ psql 'postgres://u:@R@@h/db' --password=@R@",
     ),
-    ("token: \"@V@\" and then log in", "token: @R@ and then log in"),
+    ('token: "@V@" and then log in', "token: @R@ and then log in"),
     # more pasted forms, from shell continuations to markdown
-    ("curl \\\n  -u ada:@V@ \\\n  https://example.com", "curl \\\n  -u ada:@R@ \\\n  https://example.com"),
-    ("docker login -u ada \\\n  -p @V@ registry.example.com", "docker login -u ada \\\n  -p @R@ registry.example.com"),
+    (
+        "curl \\\n  -u ada:@V@ \\\n  https://example.com",
+        "curl \\\n  -u ada:@R@ \\\n  https://example.com",
+    ),
+    (
+        "docker login -u ada \\\n  -p @V@ registry.example.com",
+        "docker login -u ada \\\n  -p @R@ registry.example.com",
+    ),
     ("mysql \\\n  -u root -p@V@ db", "mysql \\\n  -u root -p@R@ db"),
-    ("curl -b 'session=@V@; csrf=@W@' https://example.com", "curl -b 'session=@R@; csrf=@R@' https://example.com"),
+    (
+        "curl -b 'session=@V@; csrf=@W@' https://example.com",
+        "curl -b 'session=@R@; csrf=@R@' https://example.com",
+    ),
     ('password = os.getenv("PASSWORD", "@V@")', 'password = os.getenv("PASSWORD", "@R@")'),
-    ('const password = process.env.PASSWORD || "@V@";', 'const password = process.env.PASSWORD || "@R@";'),
-    ('new Headers([["Authorization", "Basic @B@"]])', 'new Headers([["Authorization", "Basic @R@"]])'),
+    (
+        'const password = process.env.PASSWORD || "@V@";',
+        'const password = process.env.PASSWORD || "@R@";',
+    ),
+    (
+        'new Headers([["Authorization", "Basic @B@"]])',
+        'new Headers([["Authorization", "Basic @R@"]])',
+    ),
     ('headers = [("Authorization", "Basic @B@")]', 'headers = [("Authorization", "Basic @R@")]'),
-    ('{"password":"$uper@V@"}', '{"password":"@R@"}'),
+    ('{"password":"$uper@V@"}', '{"password":"@R@"}'),  # codespell:ignore uper
     ("password: |\n  correct horse battery staple", "password: |\n  @R@"),
     ('{"db password": "@V@"}', '{"db password": "@R@"}'),
     ('const password =\n    "@V@";', "const password =\n    @R@;"),
-    ("Server=sql;User Id=sa;Password=correct horse battery staple;", "Server=sql;User Id=sa;Password=@R@;"),
     (
-        "jdbc:sqlserver://localhost;user=sa;password={correct horse battery staple};databaseName=app",
+        "Server=sql;User Id=sa;Password=correct horse battery staple;",
+        "Server=sql;User Id=sa;Password=@R@;",
+    ),
+    (
+        "jdbc:sqlserver://localhost;user=sa;password={correct horse battery staple};"
+        "databaseName=app",
         "jdbc:sqlserver://localhost;user=sa;password=@R@;databaseName=app",
     ),
     ("user:my/secret/@V@@tcp(127.0.0.1:3306)/dbname", "user:@R@@tcp(127.0.0.1:3306)/dbname"),
@@ -214,7 +259,10 @@ CASES = [
     ("ENCRYPTION_KEY=@V@", "ENCRYPTION_KEY=@R@"),
     ("SIGNING_KEY=@V@\nJWT_KEY=@W@", "SIGNING_KEY=@R@\nJWT_KEY=@R@"),
     ("service_role_key: @V@", "service_role_key: @R@"),
-    ("https://s3.example.com/x?X-Amz-Signature=@V@&X-Amz-Credential=@W@", "https://s3.example.com/x?X-Amz-Signature=@R@&X-Amz-Credential=@R@"),
+    (
+        "https://s3.example.com/x?X-Amz-Signature=@V@&X-Amz-Credential=@W@",
+        "https://s3.example.com/x?X-Amz-Signature=@R@&X-Amz-Credential=@R@",
+    ),
     ("x-functions-key: @V@", "x-functions-key: @R@"),
     # calls, XML, token-only URLs, query keys and webhooks
     ("define('DB_PASSWORD', '@T@');", "define('DB_PASSWORD', '@R@');"),
@@ -222,8 +270,14 @@ CASES = [
     ('props.put("password", "@T@")', 'props.put("password", "@R@")'),
     ('req.Header.Set("X-Api-Key", "@T@")', 'req.Header.Set("X-Api-Key", "@R@")'),
     ("<password>@T@</password>", "<password>@R@</password>"),
-    ("<server><id>x</id><password>@T@</password></server>", "<server><id>x</id><password>@R@</password></server>"),
-    ("git clone https://@T@@github.com/org/repo.git", "git clone https://@R@@github.com/org/repo.git"),
+    (
+        "<server><id>x</id><password>@T@</password></server>",
+        "<server><id>x</id><password>@R@</password></server>",
+    ),
+    (
+        "git clone https://@T@@github.com/org/repo.git",
+        "git clone https://@R@@github.com/org/repo.git",
+    ),
     ("GET /api/v1/users?key=@T@ HTTP/1.1", "GET /api/v1/users?key=@R@ HTTP/1.1"),
     ("https://x.example.com/?a=1&sig=@T@%3D&se=2030", "https://x.example.com/?a=1&sig=@R@&se=2030"),
     ("GET /cb?code=@T@&state=abc HTTP/1.1", "GET /cb?code=@R@&state=abc HTTP/1.1"),
@@ -239,9 +293,15 @@ CASES = [
     ),
     ("host=db user=app password=@V@ dbname=x", "host=db user=app password=@R@ dbname=x"),
     ("host=db password='@V@ x' dbname=x", "host=db password=@R@ dbname=x"),
-    ("AccountKey=@B@;EndpointSuffix=core.windows.net", "AccountKey=@R@;EndpointSuffix=core.windows.net"),
+    (
+        "AccountKey=@B@;EndpointSuffix=core.windows.net",
+        "AccountKey=@R@;EndpointSuffix=core.windows.net",
+    ),
     ('DB_URL="postgres://user:@V@@host:5432/db"', 'DB_URL="postgres://user:@R@@host:5432/db"'),
-    ("https://example.com/cb?access_token=@V@&state=xyz", "https://example.com/cb?access_token=@R@&state=xyz"),
+    (
+        "https://example.com/cb?access_token=@V@&state=xyz",
+        "https://example.com/cb?access_token=@R@&state=xyz",
+    ),
     ("https://example.com/api?page=2&token=@V@", "https://example.com/api?page=2&token=@R@"),
     ("https://example.com/?api_key=@V@", "https://example.com/?api_key=@R@"),
     # URLs with a password
@@ -254,7 +314,10 @@ CASES = [
     ),
     ("amqp://guest:@V@@rabbit:5672/vhost", "amqp://guest:@R@@rabbit:5672/vhost"),
     ("user:@V@@tcp(db:3306)/app", "user:@R@@tcp(db:3306)/app"),
-    ("git clone https://ada:@GH@@github.com/org/repo.git", "git clone https://ada:@R@@github.com/org/repo.git"),
+    (
+        "git clone https://ada:@GH@@github.com/org/repo.git",
+        "git clone https://ada:@R@@github.com/org/repo.git",
+    ),
     # CLI flags
     ("x --password @V@ -q", "x --password @R@ -q"),
     ("x --password=@V@", "x --password=@R@"),
@@ -264,14 +327,23 @@ CASES = [
     ("curl --user admin:@V@ https://example.com/x", "curl --user admin:@R@ https://example.com/x"),
     ("mysql --user=root --password=@V@ db", "mysql --user=root --password=@R@ db"),
     ('curl -H "X-Api-Key: @V@" https://x', 'curl -H "X-Api-Key: @R@" https://x'),
-    ("curl -H 'Authorization: Bearer @V@' https://x", "curl -H 'Authorization: Bearer @R@' https://x"),
+    (
+        "curl -H 'Authorization: Bearer @V@' https://x",
+        "curl -H 'Authorization: Bearer @R@' https://x",
+    ),
     (
         'curl -H "Authorization: Basic @B@" -H "Accept: */*" https://x',
         'curl -H "Authorization: Basic @R@" -H "Accept: */*" https://x',
     ),
-    ('curl -d "user=ada&password=@V@&x=1" https://x', 'curl -d "user=ada&password=@R@&x=1" https://x'),
-    ("curl -d '{\"password\":\"@V@\"}' https://x", "curl -d '{\"password\":\"@R@\"}' https://x"),
-    ("curl --cookie 'sid=@V@; theme=dark' https://x", "curl --cookie 'sid=@R@; theme=@R@' https://x"),
+    (
+        'curl -d "user=ada&password=@V@&x=1" https://x',
+        'curl -d "user=ada&password=@R@&x=1" https://x',
+    ),
+    ('curl -d \'{"password":"@V@"}\' https://x', 'curl -d \'{"password":"@R@"}\' https://x'),
+    (
+        "curl --cookie 'sid=@V@; theme=dark' https://x",
+        "curl --cookie 'sid=@R@; theme=@R@' https://x",
+    ),
     # HTTP headers
     ("Authorization: Basic @B@", "Authorization: Basic @R@"),
     ("Authorization: Bearer @V@", "Authorization: Bearer @R@"),
@@ -322,21 +394,33 @@ CASES = [
     # a whole pasted request
     (
         "curl -X POST https://api.example.com/v1 -H 'Authorization: Bearer @V@' "
-        "-H 'Cookie: sid=@W@' -d '{\"token\":\"@V@\",\"name\":\"x\"}'",
+        '-H \'Cookie: sid=@W@\' -d \'{"token":"@V@","name":"x"}\'',
         "curl -X POST https://api.example.com/v1 -H 'Authorization: Bearer @R@' "
-        "-H 'Cookie: sid=@R@' -d '{\"token\":\"@R@\",\"name\":\"x\"}'",
+        '-H \'Cookie: sid=@R@\' -d \'{"token":"@R@","name":"x"}\'',
     ),
     ("PASSWORD=${PASSWORD:-@V@}", "PASSWORD=${PASSWORD:-@R@}"),
     ("PASSWORD=${PASSWORD:=@V@}", "PASSWORD=${PASSWORD:=@R@}"),
     ("PASSWORD=${PASSWORD-@V@}", "PASSWORD=${PASSWORD-@R@}"),
     ('PASSWORD="${PASSWORD:-@V@}"', 'PASSWORD="${PASSWORD:-@R@}"'),
     ("      - DB_PASSWORD=${DB_PASSWORD:-@V@}", "      - DB_PASSWORD=${DB_PASSWORD:-@R@}"),
-    ("export API_TOKEN=${API_TOKEN:-@V@} DB_PASSWORD=${DB_PASSWORD:=@W@}", "export API_TOKEN=${API_TOKEN:-@R@} DB_PASSWORD=${DB_PASSWORD:=@R@}"),
+    (
+        "export API_TOKEN=${API_TOKEN:-@V@} DB_PASSWORD=${DB_PASSWORD:=@W@}",
+        "export API_TOKEN=${API_TOKEN:-@R@} DB_PASSWORD=${DB_PASSWORD:=@R@}",
+    ),
     ("Authorization: Custom @V@", "Authorization: Custom @R@"),
     ("Proxy-Authorization: Custom @V@", "Proxy-Authorization: Custom @R@"),
-    ("curl -H 'Authorization: Custom @V@' https://example.com", "curl -H 'Authorization: Custom @R@' https://example.com"),
-    ('curl -H "Proxy-Authorization: Other @V@" https://example.com', 'curl -H "Proxy-Authorization: Other @R@" https://example.com'),
-    ('{"Authorization":"Custom @V@","Proxy-Authorization":"Other @W@"}', '{"Authorization":"Custom @R@","Proxy-Authorization":"Other @R@"}'),
+    (
+        "curl -H 'Authorization: Custom @V@' https://example.com",
+        "curl -H 'Authorization: Custom @R@' https://example.com",
+    ),
+    (
+        'curl -H "Proxy-Authorization: Other @V@" https://example.com',
+        'curl -H "Proxy-Authorization: Other @R@" https://example.com',
+    ),
+    (
+        '{"Authorization":"Custom @V@","Proxy-Authorization":"Other @W@"}',
+        '{"Authorization":"Custom @R@","Proxy-Authorization":"Other @R@"}',
+    ),
     ("sshpass -p @V@ ssh host", "sshpass -p @R@ ssh host"),
     ("sshpass -p@V@ ssh host", "sshpass -p@R@ ssh host"),
     ("sshpass -p @V@ ssh -p 22 host", "sshpass -p @R@ ssh -p 22 host"),
@@ -381,7 +465,10 @@ CASES = [
     ("Cookie: sid=@V@; Authorization: Basic @W@", "Cookie: sid=@R@; Authorization: Basic @R@"),
     ("Cookie: sid=@V@ api_key=@W@", "Cookie: sid=@R@ api_key=@R@"),
     ("Authorization: @V@ api_key=@W@", "Authorization: @R@ api_key=@R@"),
-    ("Authorization: @V@ Authorization: Bearer @W@", "Authorization: @R@ Authorization: Bearer @R@"),
+    (
+        "Authorization: @V@ Authorization: Bearer @W@",
+        "Authorization: @R@ Authorization: Bearer @R@",
+    ),
     ("--token @V@, Authorization: Bearer @W@", "--token @R@, Authorization: Bearer @R@"),
     (
         '{"msg":"--token @V@, Authorization: Bearer @W@"}',
@@ -404,7 +491,10 @@ CASES = [
     ),
     # an escaped line break ends a value in plain text, in a JSON string and in nested JSON
     ("Authorization: Bearer @V@\\nX-Api-Key: @W@", "Authorization: Bearer @R@\\nX-Api-Key: @R@"),
-    ("Authorization: Bearer @V@\\r\\nX-Api-Key: @W@", "Authorization: Bearer @R@\\r\\nX-Api-Key: @R@"),
+    (
+        "Authorization: Bearer @V@\\r\\nX-Api-Key: @W@",
+        "Authorization: Bearer @R@\\r\\nX-Api-Key: @R@",
+    ),
     (
         "Authorization: Bearer @V@\\nX-Api-Key: @W@\\nCookie: sid=@B@",
         "Authorization: Bearer @R@\\nX-Api-Key: @R@\\nCookie: sid=@R@",
@@ -422,28 +512,52 @@ CASES = [
         '{"m":"{\\"m\\":\\"Authorization: Bearer @R@\\\\nX-Api-Key: @R@\\"}"}',
     ),
     (
-        '{"m":"{\\"m\\":\\"Authorization: Bearer @V@\\\\r\\\\nX-Api-Key: @W@\\\\nCookie: sid=@B@\\"}"}',
-        '{"m":"{\\"m\\":\\"Authorization: Bearer @R@\\\\r\\\\nX-Api-Key: @R@\\\\nCookie: sid=@R@\\"}"}',
+        '{"m":"{\\"m\\":\\"Authorization: Bearer @V@\\\\r\\\\nX-Api-Key: @W@'
+        '\\\\nCookie: sid=@B@\\"}"}',
+        '{"m":"{\\"m\\":\\"Authorization: Bearer @R@\\\\r\\\\nX-Api-Key: @R@'
+        '\\\\nCookie: sid=@R@\\"}"}',
     ),
     ("Authorization: Bearer @V@\\nX-Api-Key : @W@", "Authorization: Bearer @R@\\nX-Api-Key : @R@"),
-    ('{"m":"Authorization: Bearer @V@\\nX-Api-Key:\\t@W@"}', '{"m":"Authorization: Bearer @R@\\nX-Api-Key:@R@"}'),
+    (
+        '{"m":"Authorization: Bearer @V@\\nX-Api-Key:\\t@W@"}',
+        '{"m":"Authorization: Bearer @R@\\nX-Api-Key:@R@"}',
+    ),
     ('{"m":"Authorization:\\t@V@"}', '{"m":"Authorization:\\t@R@"}'),
     ("password=@V@\\nuser=bob", "password=@R@\\nuser=bob"),
     ("password=@V@\\newsecret", "password=@R@"),
-    # connection strings, a brace-delimited value is a literal whole, semicolons and doubled braces inside
+    # connection strings, a brace-delimited value is a literal whole, semicolons and doubled
+    # braces inside
     ("Server=db;Password={@V@;@W@};Database=app", "Server=db;Password=@R@;Database=app"),
     ("Server=db;Pwd={@V@};Database=app", "Server=db;Pwd=@R@;Database=app"),
     ("Server=db;Pwd={ab}}@V@;x};Database=app", "Server=db;Pwd=@R@;Database=app"),
-    ("Driver={ODBC Driver 18};Server=db;UID=sa;PWD={@V@;@W@}", "Driver={ODBC Driver 18};Server=db;UID=sa;PWD=@R@"),
-    ("Data Source=db;User Id=sa;Password={@V@;@W@};Encrypt=true", "Data Source=db;User Id=sa;Password=@R@;Encrypt=true"),
-    ("jdbc:sqlserver://h:1433;user=sa;password={@V@;@W@};encrypt=true", "jdbc:sqlserver://h:1433;user=sa;password=@R@;encrypt=true"),
+    (
+        "Driver={ODBC Driver 18};Server=db;UID=sa;PWD={@V@;@W@}",
+        "Driver={ODBC Driver 18};Server=db;UID=sa;PWD=@R@",
+    ),
+    (
+        "Data Source=db;User Id=sa;Password={@V@;@W@};Encrypt=true",
+        "Data Source=db;User Id=sa;Password=@R@;Encrypt=true",
+    ),
+    (
+        "jdbc:sqlserver://h:1433;user=sa;password={@V@;@W@};encrypt=true",
+        "jdbc:sqlserver://h:1433;user=sa;password=@R@;encrypt=true",
+    ),
     ("Password={@V@;@W@};Database=app;Pwd={@V@}", "Password=@R@;Database=app;Pwd=@R@"),
     ("Server=db;Password={@V@\n@W@};Database=app", "Server=db;Password=@R@;Database=app"),
     ("Password={@V@;@W@} ;Database=app", "Password=@R@ ;Database=app"),
     ("Server=db;Password={@V@;\n@W@};Database=app", "Server=db;Password=@R@;Database=app"),
-    ("Server=db;Password={@V@;@W@};Token=@GH@;Database=app", "Server=db;Password=@R@;Token=@R@;Database=app"),
-    ('{"conn":"Server=db;Password={@V@;@W@};Database=app","n":1}', '{"conn":"Server=db;Password=@R@;Database=app","n":1}'),
-    ('conn = "Server=db;Password={@V@;@W@};Database=app"', 'conn = "Server=db;Password=@R@;Database=app"'),
+    (
+        "Server=db;Password={@V@;@W@};Token=@GH@;Database=app",
+        "Server=db;Password=@R@;Token=@R@;Database=app",
+    ),
+    (
+        '{"conn":"Server=db;Password={@V@;@W@};Database=app","n":1}',
+        '{"conn":"Server=db;Password=@R@;Database=app","n":1}',
+    ),
+    (
+        'conn = "Server=db;Password={@V@;@W@};Database=app"',
+        'conn = "Server=db;Password=@R@;Database=app"',
+    ),
 ]
 
 # Text that only looks like a secret, and comes back as it went in.
@@ -585,7 +699,7 @@ PLAIN = [
     "let token: &str = get_token();",
     "api_key = os.getenv('KEY')",
     "curl -H 'Accept: */*' https://example.com",
-    "password: \"\"",
+    'password: ""',
     "PASSWORD=${PASSWORD}",
     "PASSWORD=$PASSWORD",
     "PASSWORD=${PASSWORD:-}",
@@ -625,8 +739,8 @@ PLAIN = [
 
 class Corpus(unittest.TestCase):
     def test_every_paste_is_masked_exactly(self):
-        for raw, want in CASES:
-            raw, want = fill(raw), fill(want)
+        for case_raw, case_want in CASES:
+            raw, want = fill(case_raw), fill(case_want)
             with self.subTest(raw=raw):
                 got = secrets.mask(raw)
                 self.assertEqual(got, want)
@@ -656,7 +770,10 @@ class Corpus(unittest.TestCase):
             self.assertEqual(secrets.mask(once), once)
 
     def test_sshpass_options_after_the_command_are_not_read(self):
-        self.assertEqual(secrets.mask("sshpass -p $PW ssh -p @V@x host".replace("@V@x", "2222")), "sshpass -p $PW ssh -p 2222 host")
+        self.assertEqual(
+            secrets.mask("sshpass -p $PW ssh -p @V@x host".replace("@V@x", "2222")),
+            "sshpass -p $PW ssh -p 2222 host",
+        )
 
     def test_masking_twice_changes_nothing(self):
         for raw, _ in CASES:
@@ -666,9 +783,11 @@ class Corpus(unittest.TestCase):
                 self.assertFalse(secrets.has_secret(once))
 
     def test_has_secret_agrees_with_mask(self):
-        for raw, _ in CASES:
-            raw = fill(raw)
-            if raw.endswith("=\nNext steps"):  # a key with nothing after it gets the marker, no secret
+        for case_raw, _ in CASES:
+            raw = fill(case_raw)
+            if raw.endswith(
+                "=\nNext steps"
+            ):  # a key with nothing after it gets the marker, no secret
                 self.assertFalse(secrets.has_secret(raw))
                 continue
             with self.subTest(raw=raw):
@@ -692,7 +811,12 @@ class Corpus(unittest.TestCase):
     def test_long_lines_are_scanned_in_linear_time(self):
         import time
 
-        for text in ("token " * 100000, "token=" * 50000, "token: [ " * 20000, 'password="' * 30000):
+        for text in (
+            "token " * 100000,
+            "token=" * 50000,
+            "token: [ " * 20000,
+            'password="' * 30000,
+        ):
             begun = time.monotonic()
             secrets.mask(text)
             secrets.has_secret(text)
@@ -717,7 +841,8 @@ class Corpus(unittest.TestCase):
 
     def test_every_pair_and_triple_of_credentials_on_one_line_is_masked(self):
         # Lesson 10. A reader may not skip past text it did not mask or prove safe, so a credential
-        # after another one is still hidden, whatever the first one is and however the line is wrapped.
+        # after another one is still hidden, whatever the first one is and however the line is
+        # wrapped.
         import itertools
         import json
 
@@ -736,12 +861,14 @@ class Corpus(unittest.TestCase):
             "flageq": "--password={}",
         }
         wraps = {
-            "space": lambda parts: " ".join(parts),
-            "comma": lambda parts: ", ".join(parts),
-            "semi": lambda parts: "; ".join(parts),
-            "lines": lambda parts: "\n".join(parts),
+            "space": " ".join,
+            "comma": ", ".join,
+            "semi": "; ".join,
+            "lines": "\n".join,
             "log": lambda parts: "2026-11-28 INFO req " + " ".join(parts) + " done",
-            "curl": lambda parts: "curl " + " ".join(f"-H '{p}'" for p in parts) + " https://example.com",
+            "curl": lambda parts: (
+                "curl " + " ".join(f"-H '{p}'" for p in parts) + " https://example.com"
+            ),
             "json": lambda parts: json.dumps({"msg": ", ".join(parts)}, separators=(",", ":")),
             "jsonlines": lambda parts: json.dumps({"msg": "\n".join(parts)}, separators=(",", ":")),
             "jsonlist": lambda parts: json.dumps({"h": parts}, separators=(",", ":")),
@@ -765,8 +892,8 @@ class Corpus(unittest.TestCase):
         self.assertGreaterEqual(len(PLAIN), 30)
 
     def test_the_note_cleaners_hide_every_value(self):
-        for raw, _ in CASES:
-            raw = fill(raw)
+        for case_raw, _ in CASES:
+            raw = fill(case_raw)
             for profile in ("FULL", "NOTE", "LABEL"):
                 with self.subTest(raw=raw, profile=profile):
                     out = textclean.clean(raw, profile)

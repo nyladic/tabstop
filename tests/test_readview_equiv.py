@@ -7,18 +7,12 @@ except ModuleNotFoundError:
 import os
 import re
 import shutil
-import sqlite3
-import subprocess
-import sys
 import tempfile
 import unittest
-from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-import canary
 import readlib
-from fake import START
 from readlib import NOW, SHAPES, Case, api, fields, finding_key, new, preserves, sorted_map
 from v2kit import header
 from v2kit import line as grid_line
@@ -110,7 +104,6 @@ class StatusEquivalence(Equiv):
             with self.subTest(seed=seed):
                 self.assert_all_projects_equal()
 
-
     @api
     def test_versions_with_ancestry_edges(self):  # only c is a subject; a and b are ancestry edges
         a, b, c = (self.ref("decided", f"v-{n}") for n in "abc")
@@ -130,7 +123,6 @@ class StatusEquivalence(Equiv):
         self.assertEqual([s.ref for s in reduced.statuses], [c], "ancestors are never statuses")
         self.assertEqual(reduced.statuses[0].version, want[c].version)
         self.assertEqual(reduced.statuses[0].version, 3)
-
 
 
 ITEM_LABELS = {"now", "stopped at", "decided", "rule", "to do", "needs you", "done", "commits"}
@@ -519,8 +511,6 @@ class Normaliser(unittest.TestCase):
         self.assertNotEqual(screen_facts(self.screen(extra=", 1 untracked")), whole)
 
 
-
-
 class DeclaredShapes(Equiv):
     """second half: one small exact test per shape that differs from legacy. Fixtures are built here
     with EXPLICIT uuids, so every expected ref comes from the fixture
@@ -642,8 +632,8 @@ class DeclaredShapes(Equiv):
             self.ignore(b)
         R1, NEXT = self.ref("decided", r1), self.ref("decided", f"{shape}1-next")
         card = (
-            HEADER.format(name="p1a")
-            + f"\nnothing new since the newest note (commits unknown)\ndecided {NEXT} v2 2026-11-01 "
+            HEADER.format(name="p1a") + "\nnothing new since the newest note (commits unknown)\n"
+            f"decided {NEXT} v2 2026-11-01 "
             "next1\n"
             + MESSAGES
             + f"\n- {prefix}a step 0 ({prefix}a-1)\n- {prefix}c step 0 ({prefix}c-1)"
@@ -733,7 +723,6 @@ class DeclaredShapes(Equiv):
             {a: (card, status)},
         )
 
-
     @preserves
     def test_copy_across_turns(
         self,
@@ -768,9 +757,6 @@ class DeclaredShapes(Equiv):
             },
             {a: (card, status)},
         )
-
-
-
 
 
 if __name__ == "__main__":

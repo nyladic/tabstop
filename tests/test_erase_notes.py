@@ -11,7 +11,6 @@ import io
 import json
 import sqlite3
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from readlib import NOW, Case, new
@@ -82,7 +81,9 @@ class Erased(Case):
         """All text held in every table of the store, read with a plain sqlite3 connection."""
         raw = sqlite3.connect(str(self.db_path))
         out = []
-        for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        for (name,) in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall():
             for row in raw.execute(f'SELECT * FROM "{name}"').fetchall():
                 out.extend(str(cell) for cell in row)
         raw.close()
@@ -96,7 +97,9 @@ class Erased(Case):
         "tabstop[ETA" + "SECRET] decided: staged\n"
         "tabstop now: ZETA" + "SECRET"
     )
-    WORDS = [w + "SECRET" for w in ("ALPHA", "BETA", "GAMMA", "DELTA", "EPSILON", "ETA", "ZETA")]
+    WORDS = tuple(
+        w + "SECRET" for w in ("ALPHA", "BETA", "GAMMA", "DELTA", "EPSILON", "ETA", "ZETA")
+    )
 
     @new
     def test_erase_leaves_the_erased_words_in_no_column_of_any_table(self):
@@ -159,22 +162,34 @@ class Erased(Case):
 
     @new
     def test_a_file_already_erased_with_a_name_is_repaired_once(self):
-        path, _ = self.imported(text="tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)")
+        path, _ = self.imported(
+            text="tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)"
+        )
         from tabstop.store import importfiles
 
-        path2, refs = self.imported(text="tabstop decided: x", uuid="imp-9")
+        _path2, refs = self.imported(text="tabstop decided: x", uuid="imp-9")
         importfiles.unname_erased(set(refs))
-        self.assertEqual(self.file_text(path), "tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)")
-        named = self.imported(text="tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)", uuid="imp-3")
+        self.assertEqual(
+            self.file_text(path),
+            "tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)",
+        )
+        named = self.imported(
+            text="tabstop[SECRET" + "NAME] decided: (erased)\ntabstop rule: (erased)", uuid="imp-3"
+        )
         importfiles.unname_erased(set(named[1]))
-        self.assertEqual(self.file_text(named[0]), "tabstop decided: (erased)\ntabstop rule: (erased)")
+        self.assertEqual(
+            self.file_text(named[0]), "tabstop decided: (erased)\ntabstop rule: (erased)"
+        )
 
     @new
     def test_the_repair_leaves_a_file_that_was_not_erased_and_lines_outside_the_note_block(self):
         from tabstop.store import importfiles
 
         line = "tabstop[SECRET" + "NAME] decided: (erased)"
-        prose = f"quoted {chr(10)}{line}{chr(10)}more prose{chr(10)}tabstop[KEEP" + "NAME] decided: deploy"
+        prose = (
+            f"quoted {chr(10)}{line}{chr(10)}more prose{chr(10)}tabstop[KEEP"
+            + "NAME] decided: deploy"
+        )
         quoted, quoted_refs = self.imported(text=prose, uuid="imp-4")
         plain, refs = self.imported(text="tabstop[KEEP" + "NAME] decided: (erased)", uuid="imp-5")
         importfiles.unname_erased(set())
@@ -189,7 +204,9 @@ class Erased(Case):
 
     @new
     def test_the_name_repair_has_its_own_mark_apart_from_the_field_repair(self):
-        path, refs = self.imported(text="tabstop decided: deploy\ntabstop rule: other", uuid="imp-6")
+        path, refs = self.imported(
+            text="tabstop decided: deploy\ntabstop rule: other", uuid="imp-6"
+        )
         self.E.store_reader.read_all(self.db, path.parent.parent, NOW)
         self.erase(refs[0])
         other, _ = self.imported(text="tabstop[SECRET" + "NAME] decided: (erased)", uuid="imp-7")
@@ -233,7 +250,7 @@ class Erased(Case):
         before = path.read_text()
         from tabstop.cli.commands import edit
 
-        def give_up(*args, **kwargs):
+        def give_up(*_args, **_kwargs):
             self.db.execute("DELETE FROM note_rows")  # the ID is gone by the time the lock is held
             return True
 
@@ -259,7 +276,6 @@ class Erased(Case):
     def test_an_interrupted_erase_is_finished_by_the_next_command(self):
         first, copy = self.imported(), self.imported("copy")  # one message kept in two files
         self.E.store_reader.read_all(self.db, first[0].parent.parent, NOW)
-        from tabstop.cli.commands import edit
 
         from tabstop.store import importfiles
 
@@ -271,9 +287,11 @@ class Erased(Case):
                 raise KeyboardInterrupt
             return real(path, text, *rest)
 
-        with mock.patch.object(importfiles, "write_private", dies_on_the_second):
-            with self.assertRaises(KeyboardInterrupt):
-                self.erase(first[1][0])
+        with (
+            mock.patch.object(importfiles, "write_private", dies_on_the_second),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.erase(first[1][0])
         self.assertEqual(self.notes(), {0: "", 1: "", 2: ""}, "the record is erased for good")
         owed = self.E.store_meta.meta_value(self.db, "files_owed")
         self.assertTrue(owed, "and says what is owed")

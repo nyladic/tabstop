@@ -231,6 +231,7 @@ class StatusStyle(CliTest):
         self.assertIn("tabstop decided:", text)
         self.assertIn("Tabstop's own format", text)
 
+
 class StyleFileRoundTrip(CliTest):
     """Lesson 12. The style file after install --status-style then uninstall, in every shape."""
 

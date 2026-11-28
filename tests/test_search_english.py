@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tabstop.cli import main
-from tabstop.store import actions, connection, scope
+from tabstop.store import connection, scope
 from tabstop.store import search as store_search
 from test_output import Screen
 from v2kit import header
@@ -251,8 +251,6 @@ class English(Screen):
         self.assertRegex(out, r"(?m)^alpha {4}decided {5}- Use postgres for the cache +\S+ +today$")
         self.assertEqual(out.splitlines()[-1], f"To read a whole turn, run tabstop show {note}.")
 
-
-
     def test_messages_authorization_unchanged_in_fallback(self):
         self.session().typed("apple on its own")
         self.search("apple")
@@ -375,7 +373,6 @@ class English(Screen):
                     self.assertIn("ALARM", ANSI.sub("", out))
                 for line in out.splitlines()[1:]:  # the heading line is not wrapped by any command
                     self.assertLessEqual(len(ANSI.sub("", line)), columns, line)
-
 
 
 if __name__ == "__main__":

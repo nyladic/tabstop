@@ -250,7 +250,7 @@ def failing(names: list[str]) -> str:
     )
 
 
-def sentence(found: Proof) -> str:
+def sentence(found: Proof) -> str:  # noqa: PLR0911 - each early return names one verdict
     """What the tests say about a project's edits, in the one wording every screen uses.
 
     Empty when the project has no edits.
