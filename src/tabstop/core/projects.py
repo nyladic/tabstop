@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.store.paths import refuse_real_claude
 
 TYPE_CHECKING = False  # a bare name, so a type checker reads the import and a run never does
@@ -209,17 +210,22 @@ def claude_home() -> Path:
 
 
 def has_our_hook(settings: Path) -> bool:
-    """Say whether a Claude Code settings file holds a Tabstop hook, under this or an old name."""
+    """Say whether a Claude Code settings file holds a Tabstop hook, under this or an old name.
+    An event, group or entry of an odd shape is skipped, so it hides nothing around it."""
     try:
-        hooks = json.loads(settings.read_text()).get("hooks", {})
-        return any(
-            str(one.get("command", "")).endswith(HOOK_MARKS)
-            for groups in hooks.values()
-            for group in groups
-            for one in group.get("hooks", [])
-        )
-    except (OSError, ValueError, AttributeError, TypeError):
+        hooks = jsontext.loads(settings.read_text()).get("hooks", {})
+    except (OSError, ValueError, AttributeError):
         return False
+    if not isinstance(hooks, dict):
+        return False
+    for groups in hooks.values():
+        for group in groups if isinstance(groups, list) else ():
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            for one in entries if isinstance(entries, list) else ():
+                command = one.get("command") if isinstance(one, dict) else None
+                if isinstance(command, str) and command.endswith(HOOK_MARKS):
+                    return True
+    return False
 
 
 def slug(path: str) -> str:

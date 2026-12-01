@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 sys.path.insert(0, str(HERE))
 
+from linkkit import make_link
 from test_cli import CliTest
 
 NAME = "tabstop-status"
@@ -102,7 +103,7 @@ class StatusStyle(CliTest):
         away = self.dir / "away"
         away.mkdir()
         self.style_file.parent.parent.mkdir()
-        self.style_file.parent.symlink_to(away)
+        make_link(self.style_file.parent, away)
         result = self.install("--status-style")
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("is a link that leads outside", " ".join(result.stderr.split()))
@@ -320,7 +321,7 @@ class StyleFileRoundTrip(CliTest):
         real = self.proj / "real-style.md"
         real.write_text(shipped())
         self.style_file.unlink()
-        self.style_file.symlink_to(real)
+        make_link(self.style_file, real)
         subprocess.run(["git", "-C", str(self.proj), "init", "-q", "-b", "main"], check=True)
         subprocess.run(["git", "-C", str(self.proj), "add", str(self.style_file)], check=True)
         self.uninstall()
@@ -366,7 +367,7 @@ class StyleFileRoundTrip(CliTest):
         real = self.proj / "real-style.md"
         real.write_text(shipped())
         self.style_file.unlink()
-        self.style_file.symlink_to(real)
+        make_link(self.style_file, real)
         subprocess.run(["git", "-C", str(self.proj), "init", "-q", "-b", "main"], check=True)
         subprocess.run(["git", "-C", str(self.proj), "add", str(self.style_file)], check=True)
         out = " ".join(self.uninstall().stdout.split())

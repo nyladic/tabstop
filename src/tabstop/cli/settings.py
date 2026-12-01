@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from tabstop.cli.output import fail, say
+from tabstop.core import jsontext
 from tabstop.core.projects import HOOK_MARKS, claude_home, is_inside
 from tabstop.render import text as render_text
 from tabstop.store import paths
@@ -20,16 +21,35 @@ def settings_path(folder: str | None) -> Path:
     return claude_home() / "settings.json"
 
 
-def read_settings(path: Path, retry: str = "tabstop install <folder>") -> dict:
-    """Read settings, and leave a file alone when its shape is not what Claude Code writes."""
+def hooks_have_shape(hooks: object) -> bool:
+    """Whether `hooks` is what Claude Code writes, so every reader may walk it. An event holds a
+    list of groups, a group is an object, and its own `hooks` is a list of objects."""
+    return isinstance(hooks, dict) and all(
+        isinstance(groups, list)
+        and all(
+            isinstance(group, dict)
+            and isinstance(group.get("hooks", []), list)
+            and all(isinstance(one, dict) for one in group.get("hooks", []))
+            for group in groups
+        )
+        for groups in hooks.values()
+    )
+
+
+def read_settings(path: Path, retry: str = "tabstop install <folder>", strict: bool = True) -> dict:
+    """Read settings, and leave a file alone when its shape is not what Claude Code writes. Only
+    install needs the whole shape, because it adds hooks. Uninstall passes `strict=False`, so it
+    walks an odd shape tolerantly and removes only Tabstop's own entries, and it still refuses a
+    file whose `hooks` is not an object, where nothing of ours can be told apart."""
     try:
-        settings = json.loads(path.read_text()) if path.exists() else {}
+        settings = jsontext.loads(path.read_text()) if path.exists() else {}
     except (ValueError, OSError):
         fail(
             f"{render_text.home_path(str(path))} could not be read, so it was left alone",
             f"Fix that file, then run {retry}.",
         )
-    if not isinstance(settings, dict) or not isinstance(settings.get("hooks", {}), dict):
+    hooks = settings.get("hooks", {}) if isinstance(settings, dict) else None
+    if not isinstance(hooks, dict) or (strict and not hooks_have_shape(hooks)):
         fail(
             f"{render_text.home_path(str(path))} has an unexpected shape, so it was left alone",
             f"Fix that file, then run {retry}.",
@@ -94,7 +114,7 @@ def keep_first_copy(target: Path) -> None:
     if backup.exists() or not target.exists():
         return
     text = target.read_text()
-    if any(mark in text for mark in HOOK_MARKS) or not json.loads(text.strip() or "{}"):
+    if any(mark in text for mark in HOOK_MARKS) or not jsontext.loads(text.strip() or "{}"):
         return
     backup.parent.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     backup.parent.mkdir(exist_ok=True, mode=0o700)
@@ -113,7 +133,12 @@ def without_ours(hooks: dict) -> dict:
         left = []
         for group in groups if isinstance(groups, list) else []:
             inner = group.get("hooks", []) if isinstance(group, dict) else []
-            others = [one for one in inner if not str(one.get("command", "")).endswith(HOOK_MARKS)]
+            inner = inner if isinstance(inner, list) else []
+            others = [
+                one
+                for one in inner
+                if not (isinstance(one, dict) and str(one.get("command", "")).endswith(HOOK_MARKS))
+            ]
             if len(others) == len(inner):
                 left.append(group)
             elif others:

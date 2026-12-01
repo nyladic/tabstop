@@ -1366,3 +1366,187 @@ class RunFolder(StoreTest):
         with mock.patch.object(tabstop_repair, "rejudge", return_value=False):
             tabstop_repair.run(self.db)
         self.assertEqual(self.stored()[0][0], tabstop_projects.project_id(self.BETA))
+
+
+class SecretWordsAreWholeNameParts(unittest.TestCase):
+    def cleaned(self, text):
+        from tabstop.core.testparse import strip_secrets
+
+        return strip_secrets(text)
+
+    def test_a_flag_that_only_holds_auth_in_a_word_keeps_its_neighbour(self):
+        self.assertEqual(self.cleaned("pytest --no-auth tests/"), "pytest --no-auth tests/")
+
+    def test_a_token_count_is_a_setting_not_a_secret(self):
+        self.assertEqual(
+            self.cleaned("npm test -- --token-count 3 foo"), "npm test -- --token-count 3 foo"
+        )
+
+    def test_a_redacted_quoted_header_leaves_no_open_quote(self):
+        value = "abc" + "123def"
+        cleaned = self.cleaned(f"curl -H 'X-Api-Key: {value}' https://x")
+        self.assertNotIn(value, cleaned)
+        self.assertEqual(cleaned.count("'") % 2, 0)
+        self.assertEqual(cleaned, "curl -H https://x")
+
+    def test_real_secret_flags_are_still_hidden(self):
+        for text, hidden in (
+            ("tool --token abc1 go", "abc1"),
+            ("tool --password x9z go", "x9z"),
+            ("tool --api-key=k77 go", "k77"),
+            ("tool --api-key k77 go", "k77"),
+            ('tool -H "Authorization: Bearer zz99" go', "zz99"),
+            ("tool -H 'Authorization: Bearer zz99' go", "zz99"),
+            ("tool --auth-token q55 go", "q55"),
+            ("tool --auth q55 go", "q55"),
+        ):
+            with self.subTest(text=text):
+                cleaned = self.cleaned(text)
+                self.assertNotIn(hidden, cleaned)
+                self.assertIn("go", cleaned)
+                self.assertEqual(cleaned.count("'") % 2, 0)
+                self.assertEqual(cleaned.count('"') % 2, 0)
+
+
+class CredentialFlags(unittest.TestCase):
+    HIDDEN = (
+        "--auth-header --auth --authorization --auth-token --token --api-key --apikey --secret "
+        "--password --passwd --client-secret --private-key --bearer --access-token --jwt"
+    ).split()
+    SAFE = "--no-auth --token-count --max-tokens --author --authority".split()
+
+    def test_the_value_of_a_credential_flag_goes_in_every_form(self):
+        from tabstop.core.testparse import strip_secrets
+
+        value = "abc" + "123"
+        for name in self.HIDDEN:
+            for line in (f"pytest {name} {value} tests/", f"pytest {name}={value} tests/"):
+                with self.subTest(line=line):
+                    cleaned = strip_secrets(line)
+                    self.assertNotIn(value, cleaned)
+                    self.assertIn("tests/", cleaned)
+
+    def test_a_flag_that_only_looks_like_one_keeps_its_value(self):
+        from tabstop.core.testparse import strip_secrets
+
+        for name in self.SAFE:
+            for line in (f"pytest {name} 5 tests/", f"pytest {name}=5 tests/"):
+                with self.subTest(line=line):
+                    self.assertEqual(strip_secrets(line), line)
+
+    def test_two_credential_flags_on_one_line_both_go(self):
+        from tabstop.core.testparse import strip_secrets
+
+        cleaned = strip_secrets("pytest --auth-header one11 --bearer two22 --token-count 7 -q")
+        self.assertEqual(cleaned, "pytest --token-count 7 -q")
+
+
+class CredentialFlagSpellings(unittest.TestCase):
+    HIDDEN = (
+        "--authHeader --apiKey --accessToken --clientSecret --AUTH_TOKEN --x.api.key "
+        "--bearerToken --AuthHeader --Authorization --API_KEY --auth_header --auth.header "
+        "--sessionToken --privateKey --X-Api-Key --cookieJar --jwtToken"
+    ).split()
+    SAFE = (
+        "--no-auth --token-count --max-tokens --author --authority --noAuth --tokenCount "
+        "--maxTokens --NO_AUTH --authorName"
+    ).split()
+
+    def test_the_value_of_a_credential_flag_goes_in_every_spelling(self):
+        from tabstop.core.testparse import strip_secrets
+
+        value = "abc" + "123"
+        for name in self.HIDDEN:
+            for line in (f"pytest {name} {value} tests/", f"pytest {name}={value} tests/"):
+                with self.subTest(line=line):
+                    cleaned = strip_secrets(line)
+                    self.assertNotIn(value, cleaned)
+                    self.assertIn("tests/", cleaned)
+
+    def test_a_lookalike_in_any_spelling_keeps_its_value(self):
+        from tabstop.core.testparse import strip_secrets
+
+        for name in self.SAFE:
+            for line in (f"pytest {name} 5 tests/", f"pytest {name}=5 tests/"):
+                with self.subTest(line=line):
+                    self.assertEqual(strip_secrets(line), line)
+
+    def forms(self, name, value):
+        return (f"{name} {value}", f"{name}={value}")
+
+    def test_no_pair_of_credential_flags_leaks_a_value_or_drops_a_word(self):
+        from tabstop.core.testparse import strip_secrets
+
+        first_value, second_value = "plain" + "one1", "plain" + "two2"
+        for first in self.HIDDEN:
+            for second in self.HIDDEN:
+                for one in self.forms(first, first_value):
+                    for two in self.forms(second, second_value):
+                        for middle in ("", "-q ", "--maxfail 3 "):
+                            line = f"pytest {one} {middle}{two} tests/ extra.py"
+                            if "=" not in one and not middle:
+                                # a flag right after a bare credential flag is that flag, so the
+                                # first value is the flag's own word and the second still goes
+                                line = f"pytest {first} {two} tests/ extra.py"
+                            with self.subTest(line=line):
+                                cleaned = strip_secrets(line)
+                                self.assertNotIn(first_value, cleaned)
+                                self.assertNotIn(second_value, cleaned)
+                                for word in ("tests/", "extra.py", *middle.split()):
+                                    self.assertIn(word, cleaned)
+
+    def test_a_credential_flag_right_before_another_still_hides_that_ones_value(self):
+        from tabstop.core.testparse import strip_secrets
+
+        self.assertEqual(
+            strip_secrets("pytest --auth --password plain" + "secret tests/"), "pytest tests/"
+        )
+
+    def test_a_credential_flag_as_the_last_word_and_repeated_flags(self):
+        from tabstop.core.testparse import strip_secrets
+
+        value = "plain" + "one1"
+        for name in self.HIDDEN:
+            with self.subTest(name=name):
+                self.assertEqual(strip_secrets(f"pytest tests/ {name}"), "pytest tests/")
+                self.assertEqual(strip_secrets(f"pytest tests/ {name}={value}"), "pytest tests/")
+                twice = strip_secrets(f"pytest {name} {value} -q {name} {value}x tests/")
+                self.assertEqual(twice, "pytest -q tests/")
+
+
+class CredentialFlagValues(unittest.TestCase):
+    """After a credential flag the next word is its value, always. Only another credential flag
+    ends that, and it then hides its own value."""
+
+    def clean(self, line):
+        from tabstop.core.testparse import strip_secrets
+
+        return strip_secrets(line)
+
+    def test_a_dash_value_after_a_credential_flag_is_hidden_quoted_or_not(self):
+        secret = "-hunter" + "2"
+        self.assertEqual(self.clean(f'pytest --password "{secret}" tests/'), "pytest tests/")
+        self.assertEqual(self.clean(f"pytest --password {secret} tests/"), "pytest tests/")
+        self.assertEqual(self.clean(f"pytest --password '--{secret}' -q"), "pytest -q")
+
+    def test_every_adjacent_pair_of_credential_flags_hides_both_values(self):
+        names = CredentialFlagSpellings.HIDDEN
+        for first in names:
+            for second in names:
+                with self.subTest(first=first, second=second):
+                    line = f"pytest {first} one-1 {second} -two2 tests/"
+                    self.assertEqual(self.clean(line), "pytest tests/")
+                    self.assertEqual(
+                        self.clean(f"pytest {first} {second} -two2 tests/"), "pytest tests/"
+                    )
+
+    def test_a_harmless_word_after_a_credential_flag_is_hidden_too(self):
+        # Documented over-hiding, because leaking a secret is worse than losing a word.
+        self.assertEqual(self.clean("pytest --auth --maxfail 3 tests/"), "pytest 3 tests/")
+        self.assertEqual(self.clean("pytest --auth-header -q tests/"), "pytest tests/")
+
+    def test_a_lookalike_flag_not_after_a_credential_flag_is_untouched(self):
+        for name in CredentialFlagSpellings.SAFE:
+            with self.subTest(name=name):
+                line = f"pytest {name} 3 --maxfail 2 -q tests/"
+                self.assertEqual(self.clean(line), line)

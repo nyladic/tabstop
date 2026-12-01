@@ -20,6 +20,7 @@ HEX = re.compile(r"(?<![\w-])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(
 # other long hex string is a leak.
 HEX_OK = {
     "aaaa1111",
+    "abc123def",
     "bbbb2222",
     "cccc3333",
     "ffff9999",

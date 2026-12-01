@@ -10,10 +10,11 @@ import sqlite3
 import stat as stat_module
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.core.projects import Scope, locate
 from tabstop.ingest.transcript import Counts, scan_claude
 
-from . import runs
+from . import runs, transactions
 from .scope import ignored_paths, readable, scope_folders
 from .sources import BATCH_BYTES, prefix_digest, replay_step, samples_of, source_file
 from .states import erased_event_refs
@@ -32,8 +33,8 @@ def read_runs(db: sqlite3.Connection, path: Path, on_batch=None) -> None:
                 on_batch(held["digest"][2])
             if not more:
                 return
-    except (OSError, sqlite3.OperationalError):
-        return
+    except (OSError, sqlite3.OperationalError, jsontext.BadJSON):
+        return  # a file lost or cut, or a store busy, is expected. Anything else goes to the caller
 
 
 def step(db: sqlite3.Connection, path: Path, held: dict) -> bool:
@@ -134,7 +135,7 @@ def queue_done(db: sqlite3.Connection, path: Path, size: int) -> None:
             replay_step(db, str(path), size, False)
             db.execute("COMMIT")
         except BaseException:
-            db.execute("ROLLBACK")
+            transactions.rollback(db)
             raise
 
 
@@ -174,6 +175,6 @@ def keep(
             replay_step(db, str(path), scan.settled, scan.more)
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise
     return True

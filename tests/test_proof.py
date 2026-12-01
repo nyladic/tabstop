@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import codexfake as cf
 from fake import FakeSession
+from linkkit import make_link
 from tabstop.cli import help
 from tabstop.cli import main as cli_main
 from tabstop.core.testruns import clock as at_time
@@ -467,7 +468,7 @@ class Paths(Proof):
     def test_a_symlink_is_not_resolved(self):
         real = self.repo("real")
         (self.dir / "elsewhere").mkdir()
-        (real / "link").symlink_to(self.dir / "elsewhere")
+        make_link(real / "link", self.dir / "elsewhere")
         s = self.make("r", cwd=str(real))
         s.typed("go")
         s.tool_edit(path=str(real / "link" / "x.py"))
@@ -1753,6 +1754,55 @@ class DocsEdits(Proof):
         self.edit(s, "readme.md.py")
         self.edit(s, "md")
         self.assertEqual(self.proof_rows(), [stale("md, readme.md.py")])
+
+    def test_build_and_fixture_text_files_are_code(self):
+        for name in (
+            "requirements.txt",
+            "requirements-dev.txt",
+            "constraints.txt",
+            "constraints-3.10.txt",
+            "CMakeLists.txt",
+            "sub/CMakeLists.txt",
+            "tests/data/case.txt",
+            "src/fixtures/a.txt",
+            "pkg/testdata/in.txt",
+        ):
+            with self.subTest(name=name):
+                s = self.make()
+                s.typed("go")
+                self.edit(s, name)
+                self.assertEqual(len(self.proof_rows()), 1)
+
+    def test_other_text_files_are_still_docs(self):
+        for name in ("notes.txt", "my-requirements.txt", "LICENSE.txt"):
+            with self.subTest(name=name):
+                s = self.make()
+                s.typed("go")
+                self.edit(s, name)
+                self.assertEqual(self.proof_rows(), [])
+
+    def test_is_doc_and_the_query_agree_on_text_exceptions(self):
+        from tabstop.core import proof
+
+        for path, doc in (
+            ("requirements.txt", False),
+            ("Requirements-Dev.TXT", False),
+            ("CMakeLists.txt", False),
+            ("a/tests/x.txt", False),
+            ("a/Fixtures/x.txt", False),
+            ("testdata/x.txt", False),
+            ("tests/x.md", True),
+            ("notes.txt", True),
+            ("contests/x.txt", True),
+            ("README.md", True),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(proof.is_doc(path), doc)
+                db = sqlite3.connect(":memory:")
+                got = db.execute(
+                    f"SELECT {proof.IS_DOC} FROM (SELECT ? AS path)", (path,)
+                ).fetchone()
+                self.assertEqual(bool(got[0]), doc)
 
     def test_docs_edits_still_count_as_agent_edits(self):
         s = self.make()

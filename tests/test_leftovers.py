@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
+from linkkit import make_link
 from tabstop.core.notes import note_ref
 from test_cli import RECENT
 from test_output import Screen
@@ -47,7 +48,7 @@ class SnapshotIgnore(unittest.TestCase):
         hidden = base / "secret" / "repo"
         hidden.mkdir(parents=True)
         link = base / "open-link"
-        link.symlink_to(hidden)
+        make_link(link, hidden)
         ignored = [str(base / "secret")]
         self.assertFalse(snapshots.visible(str(hidden), ignored))
         self.assertFalse(snapshots.visible(str(link), ignored))

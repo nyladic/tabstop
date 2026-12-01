@@ -4,6 +4,7 @@ Evidence from stored rows only. It does not know that an edit succeeded, that no
 a file, or which tests ran. The hooks import this module, so it loads nothing but sqlite3.
 """
 
+import fnmatch
 import sqlite3
 from dataclasses import dataclass, field
 
@@ -19,17 +20,44 @@ HIDDEN = factbook.HIDDEN
 # An edit outside the project folder never counts: it cannot make tests stale or unrun.
 EDITS = f"{HIDDEN} AND outside = 0"
 # The maintainer's rule (2026-11-25): "docs-only edits shouldn't count as needing tests". A file is
-# documentation by its file ending alone, compared without case; no folder or name counts. This
-# is the one list: the receipt's docs count uses it too. An edit with no stored path is code.
+# documentation by its file ending, compared without case. One narrow exception, chosen after a
+# review found `requirements.txt` edits never made tests stale. A `.txt` file that is a build or
+# dependency list (requirements*.txt, constraints*.txt, CMakeLists.txt) or sits under a folder
+# named tests, fixtures, testdata, requirements or constraints is code. This is the one list, and
+# the receipt's docs count uses it too. An edit with no stored path is code.
 DOC_ENDINGS = (".md", ".markdown", ".mdx", ".rst", ".txt", ".adoc")
-IS_DOC = "(" + " OR ".join(f"lower(COALESCE(path, '')) LIKE '%{e}'" for e in DOC_ENDINGS) + ")"
+TEXT_CODE_NAMES = ("requirements*.txt", "constraints*.txt", "cmakelists.txt")
+TEXT_CODE_FOLDERS = ("tests", "fixtures", "testdata", "requirements", "constraints")
+# SQLite folds only ASCII letters, so the Python side folds the same letters and no others.
+_ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
+_SLASHED = "('/' || lower(replace(COALESCE(path, ''), '\\', '/')))"
+_BASENAME = f"substr({_SLASHED}, length(rtrim({_SLASHED}, replace({_SLASHED}, '/', ''))) + 1)"
+_TEXT_CODE = (
+    "("
+    + " OR ".join(
+        [f"{_BASENAME} LIKE '{name.replace('*', '%')}'" for name in TEXT_CODE_NAMES]
+        + [f"{_SLASHED} LIKE '%/{folder}/%'" for folder in TEXT_CODE_FOLDERS]
+    )
+    + ")"
+)
+_ENDING = "(" + " OR ".join(f"lower(COALESCE(path, '')) LIKE '%{e}'" for e in DOC_ENDINGS) + ")"
+IS_DOC = "(" + _ENDING + " AND NOT (lower(COALESCE(path, '')) LIKE '%.txt' AND " + _TEXT_CODE + "))"
 CODE = f"{EDITS} AND NOT {IS_DOC}"  # the edits a passing run must follow
 DOCS = f"{EDITS} AND {IS_DOC}"  # still edits everywhere else, but they need no run
 
 
 def is_doc(path: str | None) -> bool:
-    """The same rule as IS_DOC for one stored path: its ending alone, any case. No path is code."""
-    return (path or "").lower().endswith(DOC_ENDINGS)
+    """The same rule as IS_DOC for one stored path. No path is code."""
+    low = (path or "").translate(_ASCII_LOWER).replace("\\", "/")
+    if not low.endswith(DOC_ENDINGS):
+        return False
+    if low.endswith(".txt"):
+        *folders, name = low.split("/")
+        if any(folder in TEXT_CODE_FOLDERS for folder in folders):
+            return False
+        if any(fnmatch.fnmatchcase(name, pattern) for pattern in TEXT_CODE_NAMES):
+            return False
+    return True
 
 
 EXIT = {"none": 0, "ok": 0, "failed": 1, "stale": 1, "unrun": 1, "checking": 2}

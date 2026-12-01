@@ -15,7 +15,7 @@ from tabstop.cli.output import (
     unknown_project,
 )
 from tabstop.cli.snapshot import here_project, in_snapshot
-from tabstop.core import projects
+from tabstop.core import projects, safewalk
 from tabstop.core import view as views
 from tabstop.hooks.catchup import transcripts_root
 from tabstop.render import notes as render_notes
@@ -30,7 +30,7 @@ def history_count() -> int:
     try:
         for folder in os.scandir(root):
             try:
-                found += folder.is_dir() and any(
+                found += folder.is_dir(follow_symlinks=False) and any(
                     entry.name.endswith(".jsonl") for entry in os.scandir(folder.path)
                 )
             except OSError:
@@ -224,6 +224,10 @@ def print_status(outcome: dict) -> None:
         show_json(outcome["json"])
         return
     emit.line(outcome["text"])
+    if linked := safewalk.linked_folders(transcripts_root()):
+        emit.line(
+            f"{text.counted(linked, 'linked folder')} skipped. Tabstop does not follow links."
+        )
 
 
 def first_run_line(db) -> None:

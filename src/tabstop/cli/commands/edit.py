@@ -182,7 +182,17 @@ def erased_notes(db, source) -> int:
     ).fetchone()[0]
 
 
-def correct(db, command: str, ref: str, yes: bool = False) -> None:
+def erased_words(shown: str, journal_clean: bool, files_pending: bool) -> str:
+    """What an erase says when it is done, and what is still owed."""
+    return (
+        f"Erased {shown}. This cannot be undone. "
+        "The session's own transcript, kept by Claude Code or Codex, may still hold it."
+        + ("" if journal_clean else f"\n{checkpoint.BUSY_WORDS}")
+        + (f"\n{checkpoint.FILES_WORDS}" if files_pending else "")
+    )
+
+
+def correct(db, command: str, ref: str, yes: bool = False) -> bool:
     """Apply forget, unforget or erase, and say what happened and how to undo it where that is
     possible.
     """
@@ -190,18 +200,24 @@ def correct(db, command: str, ref: str, yes: bool = False) -> None:
     if command in ("forget", "unforget") and not refs.eligible_ref(db, ref):
         raise errors.UnknownRef(f"No note or message has the ID {ref}")
     if command == "erase":
+        erased = (states.action_states(db).get(ref) or states.ActionState()).erased
+        if erased and meta_value(db, store_actions.FILES_OWED):
+            done = store_actions.erase(db, ref, files=scrub_imports)  # retry the owed copies
+            shown = render_text.printable(refs.short_ref(ref))
+            say(erased_words(shown, done.journal_clean, not done.files_done))
+            return done.files_done
         refs.check_ref(db, ref, "erase")
         from tabstop.core import readctx
 
         text = readctx.guarded_preview(db, lambda _ctx: readctx.Rendered(erase_preview(db, ref)))
         if text is None:
             say("Something changed while this ran. Nothing was changed. Run it again.")
-            return
+            return True
         *warning, described = text.split("\n")
         if warning and not yes:
             say(warning[0])
         if not agreed("erase", described, yes, ", for good"):
-            return
+            return True
     else:
         refs.check_ref(
             db, ref, command
@@ -213,14 +229,15 @@ def correct(db, command: str, ref: str, yes: bool = False) -> None:
                 f"{'already forgotten' if command == 'forget' else 'not forgotten'}. Nothing was "
                 "changed."
             )
-            return
+            return True
         if confirmed(db, command, ref, yes) is None:
-            return
+            return True
     journal_clean = True
     files_pending = False
     if command == "erase":  # inside its write transaction it checks the ID again, then blanks files
-        journal_clean = store_actions.erase(db, ref, strict=True, files=scrub_imports)
-        files_pending = bool(meta_value(db, store_actions.FILES_OWED))
+        done = store_actions.erase(db, ref, strict=True, files=scrub_imports)
+        journal_clean = done.journal_clean
+        files_pending = not done.files_done
     else:
         getattr(store_actions, command)(db, ref)
     shown = render_text.printable(refs.short_ref(ref))
@@ -230,12 +247,8 @@ def correct(db, command: str, ref: str, yes: bool = False) -> None:
         return {
             "forget": f"Forgot {what}.\nTo undo it, run tabstop unforget {shown}.",
             "unforget": f"Brought back {what}.",
-            "erase": (
-                f"Erased {shown}. This cannot be undone. "
-                "The session's own transcript, kept by Claude Code or Codex, may still hold it."
-                + ("" if journal_clean else f"\n{checkpoint.BUSY_WORDS}")
-                + (f"\n{checkpoint.FILES_WORDS}" if files_pending else "")
-            ),
+            "erase": erased_words(shown, journal_clean, files_pending),
         }[command]
 
     confirm_after_write(db, build)
+    return not files_pending

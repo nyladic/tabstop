@@ -7,13 +7,13 @@ it without storing anything about it.
 """
 
 import hashlib
-import json
 import os
 import sqlite3
 import stat as stat_module
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.core.projects import Scope, is_ignored, project_id
 from tabstop.ingest.runscan import RunFacts, top_of
 
@@ -206,7 +206,7 @@ def tail_lines(path: Path, start: int, needle: bytes) -> list[bytes]:
     try:
         if stat_module.S_ISLNK(os.lstat(path).st_mode):
             return []
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, "rb") as file:
             file.seek(start)
             return [line for line in file if needle in line]
@@ -216,7 +216,7 @@ def tail_lines(path: Path, start: int, needle: bytes) -> list[bytes]:
 
 def _uuid(line: bytes) -> str:
     try:
-        entry = json.loads(line)
+        entry = jsontext.loads(line)
     except ValueError:
         return ""
     return entry.get("uuid", "") if isinstance(entry, dict) else ""

@@ -157,6 +157,11 @@ SOURCES = {
             }
         ),
     ),
+    ("config", "TABSTOP_DEBUG"): Source(
+        "LABEL",
+        "a configuration value, never printed as prose",
+        frozenset({"hooks/guard.py"}),
+    ),
     ("config", "TABSTOP_NO_HINTS"): Source(
         "LABEL",
         "a configuration value, never printed as prose",
@@ -307,6 +312,7 @@ SOURCES = {
                 "core/watchrows.py",
                 "ingest/repair.py",
                 "render/delta.py",
+                "store/actions.py",
                 "store/codex_store.py",
                 "store/ingest.py",
                 "store/refs.py",
@@ -351,6 +357,7 @@ SOURCES = {
         frozenset(
             {
                 "core/evidence.py",
+                "store/actions.py",
                 "core/reportstore.py",
                 "store/codex_store.py",
                 "store/refs.py",
@@ -504,6 +511,7 @@ SOURCES = {
                 "cli/commands/init.py",
                 "cli/commands/install.py",
                 "core/agentgit.py",
+                "core/gitrun.py",
                 "ingest/reader.py",
                 "render/git.py",
             }

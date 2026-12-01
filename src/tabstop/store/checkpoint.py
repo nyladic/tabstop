@@ -18,9 +18,9 @@ BUSY_WORDS = (
 
 
 FILES_WORDS = (
-    "The record is erased, but files an older version kept still hold the text until the next "
-    "Tabstop command that opens the store for writing finishes the erase. Run tabstop status to "
-    "try that now."
+    "The erase is done in the store, but some imported copies still hold the text. The next "
+    "Tabstop command that opens the store for writing tries again, at most every ten minutes. "
+    "This command exits with code 3 because of it."
 )
 
 

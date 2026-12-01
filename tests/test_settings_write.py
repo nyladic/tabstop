@@ -22,6 +22,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
 
+from linkkit import make_link
 from readlib import new
 from tabstop.cli import main as cli_main
 from tabstop.cli import settings
@@ -51,7 +52,7 @@ class SettingsWriteTests(unittest.TestCase):
     def test_planted_symlink_at_the_old_temp_name_is_not_followed(self):
         sentinel = Path(self.tmp.name) / "bashrc"
         sentinel.write_bytes(b"export KEEP=1\n")
-        os.symlink(sentinel, self.folder / "settings.local.json.tabstop-tmp")
+        make_link(self.folder / "settings.local.json.tabstop-tmp", sentinel)
         settings.write_settings(self.path, {"hooks": {}})
         self.assertEqual(sentinel.read_bytes(), b"export KEEP=1\n")
         self.assertIn('"hooks"', self.path.read_text())
@@ -124,19 +125,19 @@ class LinkedSettings(CliTest):
 
     def test_install_refuses_a_settings_file_that_links_outside(self):
         (self.proj / ".claude").mkdir()
-        (self.proj / ".claude" / "settings.local.json").symlink_to(self.outside)
+        make_link(self.proj / ".claude" / "settings.local.json", self.outside)
         self.refused("install", "/proj/.claude/settings.local.json")
 
     def test_install_refuses_a_claude_folder_that_links_outside(self):
-        (self.proj / ".claude").symlink_to(self.away)
+        make_link(self.proj / ".claude", self.away)
         self.refused("install", "/proj/.claude")
 
     def test_uninstall_refuses_both_links_too(self):
-        (self.proj / ".claude").symlink_to(self.away)
+        make_link(self.proj / ".claude", self.away)
         self.refused("uninstall", "/proj/.claude")
         (self.proj / ".claude").unlink()
         (self.proj / ".claude").mkdir()
-        (self.proj / ".claude" / "settings.local.json").symlink_to(self.outside)
+        make_link(self.proj / ".claude" / "settings.local.json", self.outside)
         self.refused("uninstall", "/proj/.claude/settings.local.json")
 
     def test_a_link_that_stays_inside_the_project_is_written_through(self):
@@ -144,7 +145,7 @@ class LinkedSettings(CliTest):
         real = self.proj / "shared" / "settings.json"
         real.write_text("{}")
         (self.proj / ".claude").mkdir()
-        (self.proj / ".claude" / "settings.local.json").symlink_to(real)
+        make_link(self.proj / ".claude" / "settings.local.json", real)
         result = self.run_tabstop("install", str(self.proj), tty=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("SessionStart", json.loads(real.read_text())["hooks"])
@@ -196,7 +197,7 @@ class RacedSettings(LinkedSettings):
 
         def swap():
             (self.proj / ".claude").rmdir()
-            (self.proj / ".claude").symlink_to(self.away)
+            make_link(self.proj / ".claude", self.away)
 
         self.untouched(*self.install_racing(swap), "/proj/.claude")
 
@@ -207,9 +208,44 @@ class RacedSettings(LinkedSettings):
 
         def swap():
             mine.unlink()
-            mine.symlink_to(self.outside)
+            make_link(mine, self.outside)
 
         self.untouched(*self.install_racing(swap), "/proj/.claude/settings.local.json")
+
+
+class OddHookShapes(unittest.TestCase):
+    """A settings file whose hooks are not groups of dicts is left alone, by every reader."""
+
+    SHAPES = (
+        {"hooks": {"Stop": [{"hooks": ["x"]}]}},
+        {"hooks": {"Stop": ["x"]}},
+        {"hooks": {"Stop": [{"hooks": "x"}]}},
+        {"hooks": {"Stop": "x"}},
+        {"hooks": {"Stop": [{"hooks": [1]}]}},
+    )
+
+    def test_without_ours_never_raises(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape=shape):
+                settings.without_ours(shape["hooks"])
+
+    def test_read_settings_refuses_each_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.local.json"
+            for shape in self.SHAPES:
+                with self.subTest(shape=shape):
+                    path.write_text(json.dumps(shape))
+                    err = io.StringIO()
+                    with redirect_stderr(err), self.assertRaises(SystemExit):
+                        settings.read_settings(path)
+                    self.assertIn("unexpected shape", err.getvalue())
+
+    def test_read_settings_accepts_the_shape_claude_code_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.local.json"
+            good = {"hooks": {"Stop": [{"matcher": "", "hooks": [{"type": "command"}]}, {}]}}
+            path.write_text(json.dumps(good))
+            self.assertEqual(settings.read_settings(path), good)
 
 
 if __name__ == "__main__":

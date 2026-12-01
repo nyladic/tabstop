@@ -51,6 +51,77 @@ class SpawnResult:
     tokens: int | None
 
 
+class Journal(dict):
+    """A dict that notes each key a write changes and what it held before, so a rejected line can
+    be taken back by undoing only its own writes, whatever the dict's size. Every method that
+    changes the dict is noted, setdefault, update, pop, popitem, del, |= and clear included."""
+
+    _MISSING = object()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.undo: list = []
+
+    def _note(self, key) -> None:
+        self.undo.append((key, super().get(key, self._MISSING)))
+
+    def __setitem__(self, key, value):
+        self._note(key)
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        self._note(key)
+        super().__delitem__(key)
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self._note(key)
+        return super().setdefault(key, default)
+
+    def update(self, *args, **kwargs):
+        items = dict(*args, **kwargs)  # read once, since an iterator of pairs runs out
+        for key in items:
+            self._note(key)
+        super().update(items)
+
+    def __ior__(self, other):  # type: ignore[misc]
+        self.update(other)
+        return self
+
+    def pop(self, key, *default):
+        if key in self:
+            self._note(key)
+        return super().pop(key, *default)
+
+    def popitem(self):
+        if not self:
+            raise KeyError("popitem from an empty journal")  # a KeyError, as dict raises
+        key = next(reversed(self))
+        self._note(key)
+        return super().popitem()
+
+    def clear(self):
+        for key in list(self):
+            self._note(key)
+        super().clear()
+
+    def position(self) -> int:
+        return len(self.undo)
+
+    def rewind(self, position: int) -> None:
+        """Undo every write made after `position`, newest first."""
+        while len(self.undo) > position:
+            key, old = self.undo.pop()
+            if old is self._MISSING:
+                super().pop(key, None)
+            else:
+                super().__setitem__(key, old)
+
+    def settle(self) -> None:
+        """Forget the notes, since what was written is kept."""
+        self.undo.clear()
+
+
 @dataclass
 class RunFacts:
     """Everything a scan found for agent runs, in file order."""
@@ -61,11 +132,11 @@ class RunFacts:
     first_cwd: str = ""
     first_root: str = ""
     edits: list = field(default_factory=list)
-    commits: dict = field(default_factory=dict)
+    commits: Journal = field(default_factory=Journal)
     spawns: list = field(default_factory=list)
     returns: list = field(default_factory=list)
-    outcomes: dict = field(default_factory=dict)
-    commit_calls: dict = field(default_factory=dict)
+    outcomes: Journal = field(default_factory=Journal)
+    commit_calls: Journal = field(default_factory=Journal)
     waiting: frozenset = frozenset()
     turns: list = field(default_factory=list)  # [opened by a prompt, first time, last time]
 

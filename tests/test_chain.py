@@ -25,6 +25,7 @@ import fake as helpers
 import tabstop.core.projects as tabstop_projects
 from fake import START, FakeSession
 from fake import seed as fake_seed
+from linkkit import make_link
 from tabstop.core import view as tabstop_view
 from tabstop.core import viewprojects
 from tabstop.core.notes import note_ref
@@ -298,7 +299,7 @@ class Attribution(ChainTest):
         real = self.dir / "real"
         (real / ".git").mkdir(parents=True)
         link = self.dir / "link"
-        link.symlink_to(real)
+        make_link(link, real)
         self.assertEqual(tabstop_projects.attribute(str(link)), str(real))
         self.assertEqual(
             tabstop_projects.project_id(tabstop_projects.attribute(str(link))),

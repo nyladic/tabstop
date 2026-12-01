@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE))
 import fake as helpers
 import test_cli as tc
 import test_reader as tr
+from linkkit import make_link
 from readlib import new
 from tabstop.cli import target as cli_target
 from tabstop.core import projects
@@ -204,8 +205,8 @@ class ListingWalk(Tree):
 
     def test_symlinks_loops_and_files_are_not_owners_and_never_loop(self):
         real = self.mk("real")
-        (self.base / "loop").symlink_to(self.base)
-        (self.base / "linked-dir").symlink_to(real)
+        make_link(self.base / "loop", self.base)
+        make_link(self.base / "linked-dir", real)
         (self.base / "a-file").write_text("x")
         self.assertEqual(self.owners(str(self.base / "linked-dir")), [])
         self.assertEqual(self.owners(str(self.base / "a-file")), [])
@@ -394,11 +395,11 @@ class OneFolder(tc.CliTest):
         self.assertEqual(self.scope(), [])
         self.assertFalse((self.home / ".claude").exists())
         alias = self.dir / "alias"
-        alias.symlink_to("/etc")
+        make_link(alias, "/etc")
         self.assertTrue(refuse(str(alias), True))
         tmp_alias = Path(tempfile.mkdtemp(prefix="tabstop-alias-")) / "to-tmp"
         self.addCleanup(shutil.rmtree, tmp_alias.parent, True)
-        tmp_alias.symlink_to("/tmp")
+        make_link(tmp_alias, "/tmp")
         self.assertTrue(refuse(str(tmp_alias), False))
         (self.proj / "sub").mkdir()
         with mock.patch.dict(os.environ, {"TMPDIR": str(self.proj)}):
@@ -409,7 +410,7 @@ class OneFolder(tc.CliTest):
     def test_dotdot_after_a_symlink_and_a_temp_dir_variable_do_not_bypass(self):
         refuse = cli_target.refuse_target
         alias = self.dir / "alias"
-        alias.symlink_to("/usr")
+        make_link(alias, "/usr")
         self.assertTrue(refuse(f"{alias}/..", True))  # lexically the temp dir, really "/"
         with mock.patch.dict(os.environ, {"TMPDIR": "/var"}):
             self.assertTrue(refuse("/var/lib", True))
@@ -418,7 +419,7 @@ class OneFolder(tc.CliTest):
         child = self.home / "child"
         child.mkdir()
         alias = self.dir / "alias"
-        alias.symlink_to(child)
+        make_link(alias, child)
         settings = self.settings(self.home)
         settings.parent.mkdir(parents=True)
         settings.write_text(

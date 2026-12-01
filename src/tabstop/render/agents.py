@@ -36,6 +36,7 @@ UNKNOWN = {
     "worktree-removed": "worktree removed",
     "not-git": "not a git folder",
     "git-timeout": "git did not answer",
+    "unsafe-config": "the repository's git config names a filter program",
 }
 
 

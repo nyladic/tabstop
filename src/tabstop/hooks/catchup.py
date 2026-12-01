@@ -1,6 +1,5 @@
 """Catching up on transcripts within a hook's time limit, and the Stop hook."""
 
-import json
 import os
 import sqlite3
 import threading
@@ -8,7 +7,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.core.projects import claude_home
+from tabstop.core.safewalk import walk_subagents, walk_transcripts  # noqa: F401 - shared walk
 from tabstop.hooks import guard
 from tabstop.ingest.transcript import OutOfTime
 from tabstop.store import (
@@ -40,56 +41,6 @@ def imports_root() -> Path:
     return paths.default_db_path().parent / "imports"
 
 
-def walk_transcripts(root: Path):
-    """Yield main session files one at a time. Subagents live deeper and are not listed."""
-    try:
-        folders = sorted(os.scandir(root), key=lambda entry: entry.name)
-    except OSError:
-        return
-    for folder in folders:
-        try:
-            names = sorted(
-                entry.name
-                for entry in os.scandir(folder.path)
-                if entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False)
-            )
-        except OSError:
-            continue
-        for name in names:
-            yield Path(folder.path) / name
-
-
-def walk_subagents(root: Path):
-    """Yield the subagent transcripts under a session folder, for the background reader only.
-
-    Hooks never call this.
-    """
-    try:
-        folders = sorted(os.scandir(root), key=lambda entry: entry.name)
-    except OSError:
-        return
-    for folder in folders:
-        try:
-            sessions = sorted(
-                entry.path
-                for entry in os.scandir(folder.path)
-                if entry.is_dir(follow_symlinks=False)
-            )
-        except OSError:
-            continue
-        for session in sessions:
-            try:
-                names = sorted(
-                    entry.name
-                    for entry in os.scandir(Path(session) / "subagents")
-                    if entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False)
-                )
-            except OSError:
-                continue
-            for name in names:
-                yield Path(session) / "subagents" / name
-
-
 TAIL_LIMIT = 64 * 1024  # the most unread bytes the prompt hook looks at to decide it may skip them
 
 
@@ -104,7 +55,12 @@ def tail_state(db, path: Path, session: str, admission=None) -> str:
     """
     try:
         return _tail_state(db, path, session, admission)
+    except OSError:
+        return "read"  # the transcript went away, which is no fault
+    except (jsontext.BadJSON, OutOfTime):
+        return "read"  # an unread line that is cut, or no time left, both expected
     except Exception:
+        guard.record_hook_failure("prompt")
         return "read"
 
 
@@ -131,7 +87,7 @@ def _tail_state(db, path: Path, session: str, admission) -> str:
     tail = _unread_tail(db, path, row, seen)
     if tail is None:
         return "read"
-    entry = json.loads(tail)
+    entry = jsontext.loads(tail)
     plain = _plain_prompt(entry) and _follows_stored(db, entry, row, session)
     return "prompt" if plain else "read"
 
@@ -322,7 +278,7 @@ def stop(stdin: str) -> None:
     dog.start()
     try:
         deadline = began + PROMPT_SECONDS
-        data = json.loads(stdin)
+        data = jsontext.loads(stdin)
         db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
         try:
             guard.limit_queries(db, hard)
@@ -330,5 +286,5 @@ def stop(stdin: str) -> None:
         finally:
             db.close()
     except Exception:
-        pass
+        guard.record_hook_failure("stop")
     dog.cancel()

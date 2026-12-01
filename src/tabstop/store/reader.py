@@ -5,7 +5,9 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tabstop.core import safewalk
 from tabstop.core.projects import one_read
+from tabstop.core.safeopen import LinkedFile
 from tabstop.core.slim import dataclass
 from tabstop.ingest.transcript import OutOfTime
 
@@ -155,6 +157,8 @@ def read_batch(
                 state["at"] = (prepared.inode, prepared.scan.settled)
                 return True, prepared.more
             state.clear()
+    except LinkedFile as error:  # refused on purpose, and said so where read errors show
+        record_failure(db, path, 0, str(error), now)
     except (OSError, OutOfTime):
         pass
     except sqlite3.OperationalError as error:
@@ -201,7 +205,7 @@ def record_failure(
 
 def transcript_paths(root: Path) -> list[Path]:
     """List main session files. Subagents live deeper, so they are never picked up."""
-    return sorted(root.glob("*/*.jsonl"))
+    return sorted(safewalk.walk_transcripts(root))
 
 
 def read_all(

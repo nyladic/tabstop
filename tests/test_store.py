@@ -248,11 +248,15 @@ class Sources(StoreTest):
         self.assertEqual([r[0] for r in self.rows("SELECT text FROM events")], ["before"])
         self.assertIn("unreadable", self.kinds())
 
-    def test_entry_with_no_message_is_an_error_not_a_skip(self):
+    def test_entry_with_no_message_is_skipped_and_the_file_goes_on(self):
         fake = self.session()
         fake._append({"type": "user"})
+        fake.typed("after")
         self.read()
-        self.assertIn("no message content", self.source(fake)["error"])
+        row = self.source(fake)
+        self.assertFalse(row["error"])
+        self.assertEqual(row["read_to"], fake.path.stat().st_size)
+        self.assertEqual([r[0] for r in self.rows("SELECT text FROM events")], ["after"])
 
     def test_fixed_file_clears_the_error(self):
         fake = self.session()

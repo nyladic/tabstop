@@ -1,5 +1,6 @@
 """Write transactions with a bounded lock wait."""
 
+import contextlib
 import functools
 import sqlite3
 import time
@@ -22,6 +23,14 @@ def begin(db: sqlite3.Connection, deadline: float | None = None) -> None:
     db.execute("BEGIN IMMEDIATE")
 
 
+def rollback(db: sqlite3.Connection) -> None:
+    """Roll back a transaction that is still open, for a caller already handling an error. A failed
+    COMMIT may have ended it, and a rollback that fails too must never hide the first error."""
+    if db.in_transaction:
+        with contextlib.suppress(sqlite3.Error):
+            db.execute("ROLLBACK")
+
+
 @contextmanager
 def writing(db: sqlite3.Connection):
     """Run a write inside a write transaction: the caller's own when one is open (a batch, a
@@ -34,11 +43,10 @@ def writing(db: sqlite3.Connection):
     begin(db)
     try:
         yield
-    except BaseException:
-        if db.in_transaction:
-            db.execute("ROLLBACK")
+        db.execute("COMMIT")
+    except BaseException:  # a failed COMMIT can leave the transaction open, so it rolls back too
+        rollback(db)  # a failing ROLLBACK must not replace the error that got us here
         raise
-    db.execute("COMMIT")
 
 
 LOCK_WAIT_MS = 30_000

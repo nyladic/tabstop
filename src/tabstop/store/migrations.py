@@ -4,9 +4,11 @@ import contextlib
 import os
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tabstop.core import safewalk
 from tabstop.core.projects import (
     EVERYTHING,
     claude_home,
@@ -14,7 +16,7 @@ from tabstop.core.projects import (
     project_root,
 )
 
-from . import importfiles
+from . import actions, importfiles, transactions
 from .meta import AWAY, PARKED, PARKED_MARK, REPAIRS, meta_value, refile_key, set_meta
 from .schema import (
     AGENT_INDEXES,
@@ -299,7 +301,7 @@ def normalize_stored(db: sqlite3.Connection) -> None:
             set_meta(db, "normalized_3", 1)
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise
 
 
@@ -325,12 +327,17 @@ def clear_old_erased(db: sqlite3.Connection) -> None:
                 "WHERE ref IN (" + gone + "))"
             )
             set_meta(db, ERASED_FIELDS, 1)
-        if not meta_value(db, ERASED_NAMES):
-            importfiles.unname_erased({row[0] for row in db.execute(gone)})
-            set_meta(db, ERASED_NAMES, 1)
+        # a folder or file that could not be handled leaves the mark unset and stamps the failure,
+        # so an open within ten minutes leaves the files alone and a later one tries again, and the
+        # store opens either way
+        if not meta_value(db, ERASED_NAMES) and not actions.backed_off(db, actions.NAMES_FAILED_AT):
+            if importfiles.unname_erased({row[0] for row in db.execute(gone)}):
+                set_meta(db, ERASED_NAMES, 1)
+            else:
+                set_meta(db, actions.NAMES_FAILED_AT, int(time.time()))
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise
 
 
@@ -500,7 +507,7 @@ def relist_step(db: sqlite3.Connection, limit: int = RELIST_BATCH) -> bool:
                 db.execute("DELETE FROM meta WHERE key = ?", (RELIST,))
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise
     return relist_owed(db)
 
@@ -508,7 +515,7 @@ def relist_step(db: sqlite3.Connection, limit: int = RELIST_BATCH) -> bool:
 def subagent_sizes(main: Path) -> list[tuple[str, int]]:
     """A main transcript's subagent files that exist, with their sizes now."""
     found = []
-    for path in sorted((main.with_suffix("") / "subagents").glob("agent-*.jsonl")):
+    for path in safewalk.subagent_files(main, "agent-"):
         try:
             found.append((str(path), path.lstat().st_size))
         except OSError:
@@ -614,7 +621,7 @@ def away_signature(db: sqlite3.Connection, path: str) -> int:
 
     parts = [str(meta_value(db, "scope_generation")), str(meta_value(db, "ignore_generation"))]
     main = Path(path)
-    for file in [main, *sorted(main.with_suffix("").joinpath("subagents").glob("*.jsonl"))]:
+    for file in [main, *safewalk.subagent_files(main)]:
         try:
             seen = file.stat()
             readable = os.access(file, os.R_OK)  # a permission fixed changes neither size nor time
@@ -695,5 +702,5 @@ def park_unchecked(db: sqlite3.Connection) -> None:
             set_meta(db, PARKED_MARK, 1)
         db.execute("COMMIT")
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise

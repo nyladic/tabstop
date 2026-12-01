@@ -6,6 +6,7 @@ failed` come from a runner's exact summary line when a chain or pipe hides the e
 Everything else is `unclear`: a run never shows as passed without evidence.
 """
 
+import itertools
 import os
 import re
 import shlex
@@ -153,8 +154,51 @@ def display_command(command: str) -> str:
     return shown.strip() or command
 
 
-SENSITIVE = re.compile(f"(?i){secrets.KEY_WORDS}")
 SECRET_WORD = re.compile(f"(?:{secrets.SHAPE.pattern})$")
+# Whole words that name a credential or its carrier, so a flag with one of them hides its value
+# even when the scanner would call the name a setting, such as --auth-header. Doubt hides.
+CREDENTIAL_WORDS = {
+    "auth",
+    "authorization",
+    "authentication",
+    "bearer",
+    "credential",
+    "credentials",
+}
+CREDENTIAL_WORDS |= {"cookie", "cookies", "jwt"}
+
+
+# Two words that name a key, found anywhere in a name such as x.api.key.
+# Words that open an Authorization value, so the word after one is the token itself.
+AUTH_SCHEMES = {"bearer", "basic", "token", "digest", "apikey"}
+# Header names that hold a credential. The value after one may be a scheme word and a token.
+CREDENTIAL_HEADER = re.compile(
+    r"(?i)\b(?:proxy-authorization|authorization|x-api-key|api-key|cookie)\s*:"
+)
+
+KEY_PAIRS = {
+    f"{first} key" for first in "api access private secret signing encryption auth".split()
+} | {"session token"}
+
+
+def names_a_credential(name: str) -> bool:
+    """True when a flag or variable name reads as holding a credential. The scanner decides first,
+    then any whole word above does, unless the name opens with a word that turns a setting off or
+    asks for one, as in --no-auth. `--author` and `--authority` hold other words and stay."""
+    if secrets.key_kind(name) in ("cred", "authkey", "authz", "cookie"):
+        return True
+    # Split before lowercasing, so camelCase, PascalCase, snake_case, kebab-case and dots all read
+    # as words (authHeader is auth and header). Lowercasing first would make it one word.
+    words = [word.lower() for word in secrets.WORD.findall(name)]
+    if not words or words[0] in secrets.NEUTRAL_FIRST:
+        return False
+    if CREDENTIAL_WORDS & set(words):
+        return True
+    return any(" ".join(pair) in KEY_PAIRS for pair in itertools.pairwise(words))
+
+
+# Short flags that always hold a credential after another credential flag.
+SHORT_CREDENTIAL_FLAGS = frozenset({"-p", "-P"})
 
 
 def strip_secrets(text: str) -> str:
@@ -171,17 +215,27 @@ def strip_secrets(text: str) -> str:
         words = words[:quoted]
     kept, skip = [], False
     for word in words:
-        if skip:  # the value after a sensitive flag goes, whatever it looks like
-            skip = False
-            continue
-        if re.search(r"(?i)\b(?:authorization|cookie)\s*:", word):
-            continue
         name, equals, _ = word.partition("=")
+        flagged = name.startswith("-") and names_a_credential(name)
+        if skip:  # the value after a credential flag goes, whatever it looks like, even a dash
+            # Only a long credential flag, or a short one listed here, is read as another flag and
+            # hides its own value. Any other word, a single dash word too, is the hidden value.
+            flagged = (flagged and word.startswith("--")) or name in SHORT_CREDENTIAL_FLAGS
+            skip = word.lower() in AUTH_SCHEMES  # a scheme word hides the token after it too
+            if not flagged:
+                continue
+        header = CREDENTIAL_HEADER.search(word)
+        if header:  # the header name opens a credential, so its scheme word and token go too
+            rest = word[header.end() :].strip().lower()
+            skip = not rest or rest in AUTH_SCHEMES
+            continue
         if SECRET_WORD.match(word) or word.lower() == "bearer":
             skip = word.lower() == "bearer"
             continue
-        if SENSITIVE.search(name.lstrip("-")) and (name.startswith("-") or equals):
-            skip = not equals and name.startswith("-")
+        if flagged or (equals and names_a_credential(name)):
+            skip = flagged and (not equals or word.partition("=")[2].lower() in AUTH_SCHEMES)
+            continue
+        if SECRET.sub("", word) != word:  # a word holding a secret goes whole, quotes and all
             continue
         kept.append(shlex.quote(word) if re.search(r"\s", word) else word)
     return SECRET.sub("", " ".join(kept))

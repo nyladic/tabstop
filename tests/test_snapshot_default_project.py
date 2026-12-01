@@ -11,6 +11,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 import readlib
+from linkkit import make_link
 from readlib import NOW, Case, new
 from tabstop.cli.commands import status
 
@@ -34,7 +35,7 @@ class Default(Case):
         self.read()
         self.scope_only(*self.repos.values())
         self.here = self.dir / "here"
-        self.here.symlink_to(self.repos["alpha"])
+        make_link(self.here, self.repos["alpha"])
         patch = mock.patch("os.getcwd", lambda: str(self.here))
         patch.start()
         self.addCleanup(patch.stop)
@@ -46,7 +47,7 @@ class Default(Case):
             if stage == "rendered" and not done:
                 done.append(1)
                 self.here.unlink()
-                self.here.symlink_to(self.repos["beta"])
+                make_link(self.here, self.repos["beta"])
                 self.E.store_scope.add_scope(
                     self.other(), str(self.dir / "unrelated")
                 )  # a scope change forces the retry

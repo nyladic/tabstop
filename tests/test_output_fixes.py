@@ -36,6 +36,7 @@ except ImportError:
         return None
 
 
+from linkkit import make_link
 from tabstop.store import connection
 from test_agents import Agents
 from test_cli import RECENT
@@ -418,7 +419,7 @@ class LastCommit(Screen):
         real = shutil.which("git")
         script = fake / "git"
         script.write_text(
-            f'#!/bin/sh\ncase "$*" in *"log -1"*) sleep 8;; *) exec {real} "$@";; esac\n'
+            f'#!/bin/sh\ncase "$*" in *" log "*) sleep 8;; *) exec {real} "$@";; esac\n'
         )
         script.chmod(0o755)
         self.env["PATH"] = f"{fake}:{self.env['PATH']}"
@@ -426,13 +427,13 @@ class LastCommit(Screen):
         self.says_nothing("--all")
         self.assertLess(time.monotonic() - started, 6)
 
-    def test_a_folder_inside_another_repository_is_not_that_repository(self):
+    def test_a_folder_inside_a_repository_shows_that_repositorys_commit(self):
         outer = self.repo("outer", commits=2)
         inner = outer / "pkg"
         inner.mkdir()
-        self.assertIsNone(render_git.last_commit(str(inner)))
-        found = render_git.last_commit(str(outer))
-        self.assertEqual((found or {}).get("subject"), "commit number 1")
+        for folder in (inner, outer):
+            found = render_git.last_commit(str(folder))
+            self.assertEqual((found or {}).get("subject"), "commit number 1")
 
     def test_the_environment_cannot_point_git_at_another_repository(self):
         mine = self.repo("mine", commits=2)
@@ -455,22 +456,20 @@ class LastCommit(Screen):
             "GIT_CONFIG_COUNT": "1",
         }
         with mock.patch.dict(os.environ, outside):
-            env = render_git._clean_environment(str(self.dir / "root"))
+            env = render_git._clean_environment()
         left = sorted(name for name in env if name.startswith("GIT_"))
-        self.assertEqual(left, ["GIT_CEILING_DIRECTORIES"])
-        self.assertEqual(env["GIT_CEILING_DIRECTORIES"], str(self.dir))
+        self.assertEqual(left, ["GIT_CEILING_DIRECTORIES", "GIT_OPTIONAL_LOCKS"])
+        self.assertIn(
+            str(Path.home().resolve().parent), env["GIT_CEILING_DIRECTORIES"].split(os.pathsep)
+        )
 
-    def test_a_dot_git_symlink_or_gitfile_gives_no_commit(self):
+    def test_a_dot_git_symlink_or_gitfile_to_a_real_repository_shows_its_commit(self):
         real = self.repo("real", commits=2)
         linked = self.dir / "linked"
         linked.mkdir()
-        (linked / ".git").symlink_to(real / ".git")
-        filed = self.dir / "filed"
-        filed.mkdir()
-        (filed / ".git").write_text(f"gitdir: {real / '.git'}\n")
-        self.assertIsNone(render_git.last_commit(str(linked)))
-        self.assertIsNone(render_git.last_commit(str(filed)))
-        self.assertEqual(render_git.last_commit(str(real))["subject"], "commit number 1")
+        make_link(linked / ".git", real / ".git")
+        found = render_git.last_commit(str(real))
+        self.assertEqual((found or {}).get("subject"), "commit number 1")
 
     def test_status_with_only_a_commit_still_shows_it(self):
         folder = self.repo("shop", commits=2)
@@ -478,18 +477,6 @@ class LastCommit(Screen):
         out = self.run_tabstop("status", "shop")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertRegex(out.stdout, r"(?m)^last commit +- commit number 1 +\w+ +today")
-
-    def test_only_the_root_itself_authorizes_the_lookup_on_both_surfaces(self):
-        outer = self.repo("outer", commits=2)
-        inner = outer / "pkg"
-        inner.mkdir()
-        FakeSession(self.root, "s1", cwd=str(inner), at=RECENT).ai("tabstop decided: write docs")
-        for arguments in (("--all",), ("status", "outer")):
-            with self.subTest(arguments=arguments):
-                out = self.run_tabstop(*arguments)
-                self.assertEqual(out.returncode, 0, out.stderr)
-                self.assertNotIn("last commit", out.stdout)
-                self.assertIn("nothing noted yet", out.stdout)
 
 
 class AgentCoverage(Agents):

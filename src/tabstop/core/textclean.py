@@ -41,6 +41,8 @@ SPACES = "\t\n\v\f\r\x1c\x1d\x1e\x1f\x85\u2028\u2029"
 _TABLE: dict[int, str | None] = dict.fromkeys([*range(32), *range(127, 160)])
 _TABLE.update(dict.fromkeys(code for low, high in FORMAT_RANGES for code in range(low, high + 1)))
 _TABLE.update({ord(char): " " for char in SPACES})
+# a lone surrogate, which a path with a byte that is not UTF-8 leaves in text, shows as U+FFFD
+_TABLE.update(dict.fromkeys(range(0xD800, 0xE000), "\ufffd"))
 _LINES = {**_TABLE, ord("\n"): "\n"}
 _LINT_TABLE = {**_TABLE, ord(LINT_OPEN): LINT_OPEN, ord(LINT_CLOSE): LINT_CLOSE}
 _LINT_LINES = {**_LINES, ord(LINT_OPEN): LINT_OPEN, ord(LINT_CLOSE): LINT_CLOSE}
