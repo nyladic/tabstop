@@ -35,8 +35,7 @@ class InstallScope(World):
         out = self.out("install", "--here", cwd=self.folder("scoped"))
         flat = " ".join(out.replace(str(self.dir), "~").split())
         self.assertIn(
-            "reads ~/proj/scoped, its subfolders and its git worktrees, including ones added "
-            "later. Add another with tabstop install <folder>",
+            "reads ~/proj/scoped, its subfolders and its git worktrees, including ones added later",
             flat,
         )
         self.assertNotIn("reads only", flat)

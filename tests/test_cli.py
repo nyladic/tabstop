@@ -554,14 +554,14 @@ class Install(CliTest):
         self.global_env()
         (self.dir / "sub").mkdir()
         out = self.run_tabstop("install", str(self.dir / "sub"), tty=True).stdout
-        self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall \S*/sub\.$")
+        self.assertNotIn("To turn it off", out)
         self.assertNotIn("--here", out)
 
     def test_install_from_the_folder_itself_keeps_here(self):
         self.global_env()
         (self.dir / "sub").mkdir()
         out = self.run_tabstop("install", ".", cwd=self.dir / "sub", tty=True).stdout
-        self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall --here.$")
+        self.assertNotIn("To turn it off", out)
 
 
 # macOS maps /home to a system folder, so a made-up home there resolves to another path. A

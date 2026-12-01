@@ -75,7 +75,7 @@ def welcome(
     items = [
         ("changed", f"hooks in {settings}"),
         ("", f"your record in {store}"),
-        ("reads", f"{reads_text(folder, project)}. Add another with tabstop install <folder>"),
+        ("reads", reads_text(folder, project)),
         *more_items("worktrees", list(trees)),
         ("stores", "the text of your conversations, on this computer only"),
         ("", "no model runs when you read it"),
@@ -200,19 +200,7 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     hint = ""
     if not shutil.which("tabstop"):
         hint = f"tabstop is not a command in this terminal yet, so run it as {real_command()}"
-    last = [
-        "",
-        *grid.wrapped(
-            f"To turn it off, run tabstop uninstall {off_target(named)}.", screen_width()
-        ),
-    ]
-    emit.line("\n".join([*lines, *([hint] if hint else []), *last]))
-
-
-def off_target(folder: str) -> str:
-    """How to turn this folder off again: --here only from inside it, else its path."""
-    real = os.path.realpath(folder)
-    return "--here" if os.path.realpath(os.getcwd()) == real else command_path(real)
+    emit.line("\n".join([*lines, *([hint] if hint else [])]))
 
 
 def codex_items(codex) -> list[tuple]:

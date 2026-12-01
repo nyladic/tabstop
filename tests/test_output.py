@@ -567,12 +567,10 @@ class Welcome(Screen):
             "changed     hooks in ~/shop/.claude/settings.local.json\n"
             f"            your record in {self.dir}\n"
             "reads       ~/shop, its subfolders and its git worktrees, including ones added "
-            "later. Add\n"
-            "            another with tabstop install <folder>\n"
+            "later\n"
             "stores      the text of your conversations, on this computer only\n"
             "            no model runs when you read it\n"
-            "next        restart Claude Code, because open sessions are not affected\n\n"
-            "To turn it off, run tabstop uninstall ~/shop.\n"
+            "next        restart Claude Code, because open sessions are not affected\n"
         )
 
     def test_install_prints_it_with_this_machines_paths(self):
@@ -594,10 +592,8 @@ class Welcome(Screen):
         self.pin_path(False)
         out = self.run_tabstop("install", str(folder), tty=True).stdout
         lines = out.splitlines()
-        self.assertEqual(lines[-1], "To turn it off, run tabstop uninstall ~/shop.")
-        self.assertEqual(lines[-2], "")
         self.assertEqual(
-            lines[-3],
+            lines[-1],
             "tabstop is not a command in this terminal yet, so run it as "
             + textclean.home(
                 f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}"

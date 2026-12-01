@@ -220,9 +220,7 @@ class Install(ScopeTest):
         here = self.run_tabstop("install", "--here", cwd=self.shop).stdout
         flat = " ".join(here.split())
         self.assertIn(
-            f"reads {self.shop}, its subfolders and its git worktrees, including ones added later. "
-            "Add another with tabstop install "
-            "<folder>",
+            f"reads {self.shop}, its subfolders and its git worktrees, including ones added later",
             flat,
         )
         self.assertNotIn("for all folders", here)

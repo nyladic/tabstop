@@ -711,8 +711,7 @@ class Install(InstallKit):
             *rows(
                 None,
                 "reads",
-                "~/proj/notes, its subfolders and its git worktrees, including ones added later. "
-                "Add another with tabstop install <folder>",
+                "~/proj/notes, its subfolders and its git worktrees, including ones added later",
                 named=False,
             ),
             line(
@@ -729,7 +728,6 @@ class Install(InstallKit):
         want = blocks(
             [header("install", "~/proj/notes", "on")],
             lines,
-            ["To turn it off, run tabstop uninstall ~/proj/notes."],
         )
         self.assertEqual(self.out("install", str(folder), tty=True), want)
 
@@ -740,10 +738,8 @@ class Install(InstallKit):
         full = textclean.home(
             f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'tabstop.py'))}"
         )
-        self.assertEqual(got[-1], "To turn it off, run tabstop uninstall ~/proj/notes.")
-        self.assertEqual(got[-2], "")
         self.assertEqual(
-            got[-3], f"tabstop is not a command in this terminal yet, so run it as {full}"
+            got[-1], f"tabstop is not a command in this terminal yet, so run it as {full}"
         )
         self.assertEqual(sum(full in x for x in got), 1)
 
@@ -754,7 +750,6 @@ class SpacedFolder(InstallKit):
     def test_install_and_uninstall_hints_keep_the_home_rule(self):
         folder = self.folder("My Project")
         shown = self.out("install", str(folder), tty=True)
-        self.assertIn("tabstop uninstall ~/'proj/My Project'", shown)
         self.assertNotIn(str(self.dir), shown)
         self.assertNotIn(str(self.dir), self.out("uninstall", str(folder), tty=True))
 
