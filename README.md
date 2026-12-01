@@ -67,8 +67,6 @@ shop     now         - delivery fee is in cart.py                               
          tests       passed after the last edit at 11:23
 
 blog     stopped at  - database chosen, migration next                                 yesterday
-
-Next, run tabstop status api.
 ```
 
 Long notes and commands wrap in full under their column, and a note, task description, test command or problem line over 2,000 characters is stored cut to 2,000, the last being `…`. Conversation messages are stored whole.

@@ -23,8 +23,6 @@ shop     now         - delivery fee is in cart.py                               
          tests       passed after the last edit at 08:37
 
 blog     stopped at  - database chosen, migration next                                 yesterday
-
-Next, run tabstop status api.
 ```
 
 A `!` line marks what needs you, which is only what Tabstop can show from its records, such as tests not run since a change or tests failing. Projects that need you come first, then the most recent. Every note, decision, rule and commit starts with `- `, and a wrapped line hangs under its text. Projects with nothing to show wait behind `tabstop --all`.

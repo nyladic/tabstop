@@ -379,9 +379,9 @@ class Footers(Screen):
         at = next(n for n, line in enumerate(lines) if line.startswith(start))
         self.assertEqual(lines[at - 1], "", output)
 
-    def test_overview_footer(self):
+    def test_overview_has_no_routine_footer(self):
         self.session().ai("tabstop state: here\ntabstop decided: write the docs")
-        self.assert_blank_before(self.run_tabstop().stdout, "Next, run ")
+        self.assertNotIn("Next, run", self.run_tabstop().stdout)
 
     def test_empty_status_hint(self):
         self.session().typed("only words")

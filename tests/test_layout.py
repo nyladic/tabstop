@@ -161,9 +161,9 @@ class Overview(Busy):
         text = "\n".join(screen(self.run_tty(columns=120)))
         parts = text.split("\n\n")
         self.assertTrue(parts[0].startswith("Tabstop · overview · "), parts[0])
-        names = [part.split()[0] for part in parts[1:-1]]
+        names = [part.split()[0] for part in parts[1:]]
         self.assertEqual(sorted(names), ["alpha", "beta"])
-        self.assertTrue(parts[-1].startswith("Next, run "), parts[-1])
+        self.assertNotIn("Next, run", text)
         self.assertNotIn("\n\n\n", text)
 
     def test_the_overview_has_no_test_command_row(self):

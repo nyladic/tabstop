@@ -119,8 +119,7 @@ class Overview(World):
             width,
         )
         top[0] = top[0].replace("Tabstop · overview", "Tabstop · overview", 1)
-        closing = wrap("Next, run tabstop status web.", width)
-        return blocks(top, *groups, closing)
+        return blocks(top, *groups)
 
     def test_main_screen_matches_the_mockup(self):
         self.build()
@@ -185,7 +184,6 @@ class Overview(World):
             [
                 *row("alpha", "now", "- here", date_=TODAY),
             ],
-            ["Next, run tabstop status alpha."],
         )
         self.assertEqual(self.out(), want)
         self.assertNotIn("!", want.split("\n\n", 1)[1])

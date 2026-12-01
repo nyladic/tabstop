@@ -269,17 +269,17 @@ class ProjectList(Screen):
         self.assertNotIn("tabstop-scratch", self.run_tabstop().stdout)
         self.assertIn("tabstop-scratch", self.run_tabstop("--all").stdout)
 
-    def test_ends_with_the_next_command(self):
+    def test_ends_with_the_last_project_and_no_routine_footer(self):
         self.two_projects()
-        self.assertEqual(
-            self.run_tabstop().stdout.splitlines()[-1], "Next, run tabstop status alpha."
-        )
+        out = self.run_tabstop().stdout
+        self.assertNotIn("Next, run", out)
+        self.assertTrue(out.splitlines()[-1].strip(), out)
 
-    def test_the_next_command_says_tabstop_even_when_it_is_not_installed(self):
+    def test_the_screen_says_tabstop_even_when_it_is_not_installed(self):
         self.two_projects()
         self.pin_path(False)
         out = self.run_tabstop().stdout
-        self.assertEqual(out.splitlines()[-1], "Next, run tabstop status alpha.")
+        self.assertNotIn("Next, run", out)
         self.assertNotIn("tabstop.py", out)
 
     def test_piped_output_has_no_indent_no_colour_and_full_text(self):

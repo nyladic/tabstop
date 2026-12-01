@@ -1349,7 +1349,7 @@ class Polish(CliTest):
         output = self.run_tabstop().stdout
         self.assertIn("run tabstop status to check", output)
         self.assertNotIn(str(ROOT / "tabstop.py"), output)
-        self.assertEqual(output.splitlines()[-1], "Next, run tabstop status alpha.")
+        self.assertNotIn("Next, run", output)
 
     def test_overview_columns_line_up(self):
         self.session("s1", cwd="/work/a").ai("tabstop state: one")

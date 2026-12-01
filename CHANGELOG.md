@@ -9,6 +9,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `tabstop status` opens with a short view. It shows up to 4 recent `now` notes of the session that noted last, a `needs you` line that names the project and day, and one `more` line of counts with the flags that list them. Before, six notes in one session showed as one.
 - The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind and end with `and N more`. Add `--all` to list every row. This changes the text view only.
 
+- Bare `tabstop` no longer ends with the routine "Next, run tabstop status" line. The line stays only when no project is listed.
+
 ### Added
 
 - `tabstop status --progress` and `--problems`.

@@ -1,6 +1,5 @@
 """`tabstop` with no project: every project and where it stands."""
 
-import shlex
 import sqlite3
 import time
 from datetime import datetime
@@ -226,10 +225,7 @@ def overview(
     fold = hidden + capped
     if fold:
         groups.append(wrapped(f"and {len(fold)} more in tabstop --all", width))
-    groups.append(
-        wrapped(f"Next, run tabstop status {shlex.quote(printable(listed[0]['project']))}.", width)
-        if listed
-        else wrapped("Next, run tabstop --all.", width)
-    )
+    if not listed:
+        groups.append(wrapped("Next, run tabstop --all.", width))
     top = title("overview", _facts(entries, listed, day), width, style)
     return "\n".join(blocks(top, *groups))

@@ -65,7 +65,7 @@ class Overview(Screen):
     def test_pending_items_point_at_pending(self):
         self.session().ai("tabstop state: here\ntabstop open: write docs")
         lines = self.run_tabstop().stdout.splitlines()
-        self.assertEqual(lines[-1], "Next, run tabstop status alpha.")
+        self.assertNotIn("Next, run", "\n".join(lines))
         self.assertNotIn("All pending", "\n".join(lines))
 
     def test_no_pending_items_no_pending_pointer(self):
@@ -252,7 +252,6 @@ class Blocks(Screen):
         want = blocks(
             head(["Tabstop", "overview", day_word(date.today()), "3 projects"]),
             *[row(f"proj{n}", "now", f"- state of project {n}", date_="today") for n in range(3)],
-            ["Next, run tabstop status proj0."],
         )
         self.assertEqual(self.run_tabstop().stdout, want)
 
