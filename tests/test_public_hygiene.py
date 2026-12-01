@@ -171,14 +171,9 @@ CLASSES = {
         {"tests/test_public_hygiene.py"},
     ),
     "personal paths": (
-        re.compile(r"/home/(?!me/|user/)\w|/Users/(?!x/)\w|yateesh(?!/tabstop)", re.I),
-        {
-            "NOTICE",
-            "README.md",
-            "pyproject.toml",
-            "tests/test_name.py",
-            "tests/test_public_hygiene.py",
-        },
+        # the README's author line names the maker on purpose, so only that spelling is allowed
+        re.compile(r"/home/(?!me/|user/)\w|/Users/(?!x/)\w|yateesh(?!/tabstop| R\])", re.I),
+        {"NOTICE", "pyproject.toml", "tests/test_name.py", "tests/test_public_hygiene.py"},
     ),
 }
 SKIP_SUFFIX = (".gif", ".cast")
