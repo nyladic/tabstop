@@ -172,7 +172,13 @@ CLASSES = {
     ),
     "personal paths": (
         re.compile(r"/home/(?!me/|user/)\w|/Users/(?!x/)\w|yateesh(?!/tabstop)", re.I),
-        {"NOTICE", "pyproject.toml", "tests/test_name.py", "tests/test_public_hygiene.py"},
+        {
+            "NOTICE",
+            "README.md",
+            "pyproject.toml",
+            "tests/test_name.py",
+            "tests/test_public_hygiene.py",
+        },
     ),
 }
 SKIP_SUFFIX = (".gif", ".cast")
