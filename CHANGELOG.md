@@ -2,6 +2,21 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `tabstop status` opens with a short view. It shows up to 4 recent `now` notes of the session that noted last, a `needs you` line that names the project and day, and one `more` line of counts with the flags that list them. Before, six notes in one session showed as one.
+- The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind and end with `and N more`. Add `--all` to list every row. This changes the text view only.
+
+### Added
+
+- `tabstop status --progress` and `--problems`.
+
+### Unchanged
+
+- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
+
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

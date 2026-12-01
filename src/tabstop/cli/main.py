@@ -172,15 +172,15 @@ def add_reading_arguments(subs: dict[str, Parser]) -> None:
         "--all",
         action="store_true",
         dest="all_notes",
-        help="show every row, not the newest few of each section",
+        help="show every row, or every row of the sections you name",
     )
-    for section in ("decisions", "rules", "commits", "tests"):
+    for section in ("progress", "problems", "decisions", "rules", "commits", "tests"):
         subs["status"].add_argument(
             f"--{section}",
             action="append_const",
             const=section,
             dest="sections",
-            help=f"show only the {'test runs' if section == 'tests' else section}, in full",
+            help=f"show only the {'test runs' if section == 'tests' else section}, newest 5",
         )
     subs["status"].add_argument(
         "--with-unclear",

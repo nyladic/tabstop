@@ -22,6 +22,7 @@ from .notes import (
     real_problems,
     session_ends,
     standing,
+    trail,
 )
 from .since import IN_SCOPE, activity_line, since_then
 from .testview import count_sentence, every_run, proof_data, result_word, testruns
@@ -40,7 +41,7 @@ from .text import (
 MAX_STATUS_MESSAGES = 5
 COMMITS_SHOWN = 5
 NOTES_SHOWN = 5  # the newest decisions and rules shown before "and N more"
-SECTION_FLAGS = ("decisions", "rules", "commits", "tests")  # the order shown
+SECTION_FLAGS = ("progress", "problems", "decisions", "rules", "commits", "tests")  # as shown
 
 
 def database_path() -> Path:
@@ -163,9 +164,17 @@ class _Screen:
     def wanted(self, key: str) -> bool:
         return not self.chosen or key in self.chosen
 
+    def wanted_flag(self, key: str) -> bool:
+        """Whether a flag that --all alone does not list was named."""
+        return key in self.chosen
+
     def full(self) -> bool:
-        """Whether every row shows: --all, or a section flag."""
-        return bool(self.chosen) or self.everything
+        """Whether every row shows, which only --all asks for. A section flag shows the newest 5."""
+        return self.everything
+
+    def short(self) -> bool:
+        """Whether this is the short first view: no section flag and no --all."""
+        return not self.chosen and not self.everything
 
     def capped(self, label: str, key: str) -> list[tuple]:
         """A note section's newest rows, then "and N more" with the flag that lists it in full."""
@@ -186,8 +195,11 @@ class _Screen:
             or self.last_commit()
         )
 
+    def own_findings(self) -> list:
+        return [f for f in self.seen.findings if f.project == self.project]
+
     def problems(self) -> list[str]:
-        mine = [f for f in self.seen.findings if f.project == self.project]
+        mine = self.own_findings()
         shown_ = real_problems(mine) + (
             [f for f in mine if f.kind in HOUSEKEEPING] * self.everything
         )
@@ -253,7 +265,13 @@ class _Screen:
                 return items
             every = testruns.history(self.db, self.project)
             items.append((label, count_sentence(every, self.with_unclear)))
-            return items + every_run(every, self.today, self.with_unclear)
+            rows = every_run(every, self.today, self.with_unclear)
+            if self.full():
+                return items + rows
+            if len(rows) <= NOTES_SHOWN:
+                return items + rows
+            more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests --all')}"
+            return items + rows[:NOTES_SHOWN] + [("", more)]
         if self.history["total"] == 0:
             return items
         every = testruns.history(self.db, self.project)
@@ -295,12 +313,87 @@ class _Screen:
             items.append(("", f"and {total - len(rows)} more in {self.command('--commits')}"))
         return items
 
+    def progress(self) -> list[tuple]:
+        """Every standing now note, newest first, the newest 5 unless --all."""
+        notes = self.all_states()
+        shown_ = notes if self.full() else notes[:NOTES_SHOWN]
+        items = note_items("now", shown_, self.today)
+        if len(notes) > len(shown_):
+            left = len(notes) - len(shown_)
+            items.append(("", f"and {left} more in {self.command('--progress')}"))
+        return items
+
+    def all_states(self) -> list[Status]:
+        found = [n for n in self.notes if n.type == "state" and n.status == "standing"]
+        return sorted(found, key=lambda n: (n.at, n.ref), reverse=True)
+
+    def problem_list(self) -> list[tuple]:
+        """The --problems rows, the newest 5 unless --all."""
+        found = self.problems()
+        shown_ = found if self.full() else found[:NOTES_SHOWN]
+        items = problem_items(shown_, shlex.quote(self.name), None, point=False)
+        if len(found) > len(shown_):
+            left = len(found) - len(shown_)
+            items.append(("", f"and {left} more in {self.command('--problems')}"))
+        return items
+
+    def trail_rows(self) -> tuple[list[tuple], list[Status], list[Status]]:
+        shown_, other = trail(self.notes, self.now)
+        if not shown_:
+            return self.stopped(), [], []
+        rows = [
+            (
+                "" if number else state_label(shown_[0].at, self.today),
+                point(printable(said(note.text, note.session))),
+                "",
+                self._day(note.at),
+            )
+            for number, note in enumerate(shown_)
+        ]
+        return rows, shown_, other
+
+    def needs_row(self) -> list[tuple]:
+        if not needs_you(self.db, self.project, self.now, self.found):
+            return []
+        what = proof.sentence(self.found)
+        when = self._day(self.found.run_at or self.found.edited_at or "")
+        return [("needs you", f"{self.name}, {what}", "", when)] if what else []
+
+    def more_row(self, shown_: list[Status], other: list[Status]) -> list[tuple]:
+        """One line of what the short view leaves out, each count with the flag that lists it."""
+        states = len(self.all_states())
+        commits = latest_commits(self.root, COMMITS_SHOWN)[1] if self.root else 0
+        counts = [
+            ("--progress", max(states - len(shown_), 0)),
+            ("--decisions", len(self.have["decisions"])),
+            ("--rules", len(self.have["rules"])),
+            ("--commits", commits),
+            ("--tests", self.history["total"]),
+            ("--problems", len(real_problems(self.own_findings()))),
+        ]
+        parts = [f"{number} {flag}" for flag, number in counts if number]
+        if other:
+            word = counted(len(other), "note")
+            parts.insert(0, f"{word} from another session today in --progress")
+        if not parts:
+            return []
+        return [("more", ", ".join(parts) + ", and --all for everything")]
+
+    def short_groups(self) -> list[list[tuple]]:
+        rows, shown_, other = self.trail_rows()
+        out = [rows, self.needs_row(), self.more_row(shown_, other)]
+        return [group for group in out if group]
+
     def groups(self) -> list[list[tuple]]:
+        if self.short():
+            return self.short_groups()
         quoted = shlex.quote(self.name)
         sections: list[tuple[str, list]] = [
+            ("progress", self.progress() if self.wanted_flag("progress") else []),
             ("stopped", self.stopped() if not self.chosen else []),
             ("tests", self.tests() if self.wanted("tests") else []),
             ("problem", self.problem_rows(quoted) if not self.chosen else []),
+            ("problems", self.problem_list() if self.wanted_flag("problems") else []),
             ("decisions", self.capped("decided", "decisions") if self.wanted("decisions") else []),
             ("rules", self.capped("rule", "rules") if self.wanted("rules") else []),
             (

@@ -73,7 +73,7 @@ Next, run tabstop status api.
 
 Long notes and commands wrap in full under their column, and a note, task description, test command or problem line over 2,000 characters is stored cut to 2,000, the last being `…`. Conversation messages are stored whole.
 
-- `tabstop status <project>` shows one project in full.
+- `tabstop status <project>` shows a short view, and `--progress`, `--decisions`, `--rules`, `--commits`, `--tests` and `--all` show more.
 - `tabstop check` says whether a passing test run came after the last edit Claude Code made (exit 0 or 1, evidence rather than proof, and Codex edits are not seen).
 - `tabstop agents` shows what each agent did today, and `tabstop resume <id>` shows where one stopped and how to carry it on.
 - `tabstop search <words>` finds anything said.

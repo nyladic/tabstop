@@ -162,7 +162,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 `install`, `uninstall`, `ignore`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `!` and "need you" appear only for a project active in the last 7 days, while `status` and `check` still show an older project's tests line. Tabstop's own note-format problems are shown by `status --all`, not here
-- `tabstop status [project]`: one project's current work, with the newest decisions, rules and commits, newest first, one line on the test runs of the newest day (`--tests` lists every command), and `--all` shows every row, `--decisions`, `--rules`, `--commits` and `--tests` show one kind in full, `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
+- `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
 - `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts
@@ -202,34 +202,30 @@ Every command uses one table, as `grep` and `ripgrep` do. A [JSON contract 2](#j
 
 ```console
 $ tabstop status shop
-Tabstop · status · shop
+Tabstop · status · shop · needs you
 
 now         - delivery fee is in cart.py                                                   today
-            1 commit since this note
+            - cart total checked against the owner's example                               today
+            - delivery fee settled at 40                                                   today
 
-tests       passed after the last edit at 08:37
-            1 run today, 0 failed, the last at 08:37
+needs you   shop, tests not run since 1 file changed (cart.py)                             today
 
-decided     - the delivery fee is 40, because the owner asked for it        de832b48b      today
-            - no GST on the delivery fee, because the owner said so         dfa07abf9      today
-
-rule        - use the standard library unless the owner agrees to a         rf1ea7204      today
-              package
-
-changed     no uncommitted files on main
-
-commits     - add delivery fee                                              24be29e        today
+more        2 --decisions, 1 --rules, 6 --commits, 3 --tests, and --all for everything
 ```
 
-Each view has a one-line header with the counts that matter, then rows of a left column of labels and their content, with the note ID and the date at the right. A `!` row marks what needs you. A terminal narrower than 60 columns wraps content under its own column.
+The short view shows the `now` notes of the session that noted last, newest first, up to 4 written in that session's last 24 hours. When that session is older, it still shows its latest 4 with their days. A line says when another session wrote notes in the last 24 hours. The `needs you` line appears only when tests need a run, names the project and gives the day. The `more` line counts what is left out, each with the flag that lists it. Earlier notes of the same session stay reachable with `--progress`.
 
-`status` shows the 5 newest decisions and rules, one line on the test runs of the newest day, and the 5 newest commits, each list newest first. A list with more ends with `and N more in <command>`, such as `and 116 more in tabstop status shop --decisions`. These flags show more.
+Each flag shows the newest 5 of one kind, newest first, the 5 newest decisions and rules and the 5 newest commits among them. A list with more ends with `and N more in <command>`, such as `and 116 more in tabstop status shop --decisions`. Add `--all` to a flag to list every row of it.
 
-- `--all` shows every row of every section.
-- `--decisions` and `--rules` show one kind of note in full.
-- `--tests` lists the full test history by day.
-- `--commits` lists all commits.
+- `--all` alone shows every row of every section, as the full view.
+- `--progress` shows the standing `now` notes of every session.
+- `--problems` shows what needs you in the notes and the project.
+- `--decisions` and `--rules` show one kind of note.
+- `--tests` lists the test history by day.
+- `--commits` lists commits.
 - `--with-unclear` adds runs whose output gave no result.
+
+The session card and `--json` are not changed by any of this.
 
 With no name, `tabstop status` uses the current folder's project. A name two folders share needs its longer form.
 
