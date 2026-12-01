@@ -202,13 +202,16 @@ Tabstop · status · shop · needs you
 now         - delivery fee is in cart.py                                                   today
             - cart total checked against the owner's example                               today
             - delivery fee settled at 40                                                   today
+            1 message from you since this note
 
 needs you   shop, tests not run since 1 file changed (cart.py)                             today
+
+changed     1 uncommitted file on main
 
 more        2 --decisions, 1 --rules, 6 --commits, 3 --tests, and --all for everything
 ```
 
-The short view shows the `now` notes of the session that noted last, newest first, up to 4 written in that session's last 24 hours. When that session is older, it still shows its latest 4 with their days. A line says when another session wrote notes in the last 24 hours. The `needs you` line appears only when tests need a run, names the project and gives the day. The `more` line counts what is left out, each with the flag that lists it. Earlier notes of the same session stay reachable with `--progress`.
+The short view shows the `now` notes of the session that noted last, newest first, up to 4 written in that session's last 24 hours. When that session is older, it still shows its latest 4 with their days. A line under the notes counts the messages you typed after the newest note, when there are any. A line says when another session wrote notes in the last 24 hours. A `changed` row gives the uncommitted files and their branch, when there are any. The `needs you` line appears only when tests need a run, names the project and gives the day. The `more` line counts what is left out, each with the flag that lists it, and it wraps only between counts. Earlier notes of the same session stay reachable with `--progress`.
 
 Each flag shows the newest 5 of one kind, newest first, the 5 newest decisions and rules and the 5 newest commits among them. A list with more ends with `and N more in <command>`, such as `and 116 more in tabstop status shop --decisions`. Add `--all` to a flag to list every row of it.
 

@@ -23,9 +23,10 @@ from .notes import (
     standing,
     trail,
 )
-from .since import IN_SCOPE, activity_line, since_then
+from .since import IN_SCOPE, activity_line, cutoff, from_codex, since_note, since_then, typed_since
 from .testview import count_sentence, every_run, proof_data, testruns
 from .text import (
+    cells,
     counted,
     day_word,
     from_init,
@@ -356,11 +357,40 @@ class _Screen:
             parts.insert(0, f"{word} from another session today in --progress")
         if not parts:
             return []
-        return [("more", ", ".join(parts) + ", and --all for everything")]
+        # one unit per count and one for the way to everything, so a line break never splits one
+        units = [f"{part}," for part in parts] + ["and --all for everything"]
+        room = max(self.grid.width - self.grid.start, 1)
+        lines: list[str] = []
+        for unit in units:
+            if lines and cells(lines[-1]) + 1 + cells(unit) <= room:
+                lines[-1] += " " + unit
+            else:
+                lines.append(unit)
+        return [("more" if number == 0 else "", line) for number, line in enumerate(lines)]
+
+    def since_row(self) -> list[tuple]:
+        """The messages typed after the newest note, as 0.3.1 said it, only when there are some."""
+        found = cutoff(self.notes, self.have["state"])
+        if found is None:
+            return []
+        since, anchor = found
+        typed = typed_since(self.db, self.project, since)
+        if not typed:
+            return []
+        return [
+            ("", since_note(typed, codex=from_codex(self.db, self.project, since), anchor=anchor))
+        ]
+
+    def changed_row(self) -> list[tuple]:
+        """Uncommitted files and their branch, only when there are some."""
+        text = self.root_changes()
+        return [("changed", text)] if text and not text.startswith("no uncommitted") else []
 
     def short_groups(self) -> list[list[tuple]]:
         rows, shown_, other = self.trail_rows()
-        out = [rows, self.needs_row(), self.more_row(shown_, other)]
+        if shown_:
+            rows = rows + self.since_row()
+        out = [rows, self.needs_row(), self.changed_row(), self.more_row(shown_, other)]
         return [group for group in out if group]
 
     def groups(self) -> list[list[tuple]]:

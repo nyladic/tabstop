@@ -103,6 +103,44 @@ class ShortStatus(StatusScreen):
         for part in ("8 --decisions", "7 --rules", "--commits", "--all"):
             self.assertIn(part, more)
 
+    def test_more_row_never_splits_a_count_or_the_way_to_everything(self):
+        from test_output import plain
+
+        self.busy(decisions=8, rules=7, commits=8)
+        for columns in (50, 60, 70, 110):
+            out = plain(self.run_tty("status", "shop", columns=columns))
+            self.assertNotRegex(out, r"\d,?\n +--", columns)
+            self.assertNotRegex(out, r"\band\n +--all", columns)
+            self.assertNotRegex(out, r"--all\n +for everything", columns)
+            self.assertIn("8 --decisions,", " ".join(out.split()))
+            self.assertIn("and --all for everything", " ".join(out.split()))
+
+    def test_messages_since_the_newest_note_are_said_under_it(self):
+        folder = self.notes(2)
+        file = FakeSession(self.root, "later", cwd=str(folder), at=RECENT + timedelta(minutes=30))
+        file.typed("one more thing")
+        file.typed("and another")
+        text = "\n".join(self.lines())
+        self.assertIn("2 messages from you since this note", text)
+        self.assertNotIn("1 messages", text)
+
+    def test_no_messages_line_when_nothing_was_typed_after_the_note(self):
+        self.notes(2)
+        self.assertNotIn("from you since", "\n".join(self.lines()))
+
+    def test_uncommitted_files_get_a_changed_row_between_needs_you_and_more(self):
+        folder = self.notes(1)
+        (folder / "a.txt").write_text("x")
+        (folder / "b.txt").write_text("y")
+        lines = self.lines()
+        rows = [line[:12].strip() for line in lines if line[:1].isalpha() and line[:12].strip()]
+        self.assertEqual(rows[-2:], ["changed", "more"], lines)
+        self.assertIn("changed     2 uncommitted files on main", lines)
+
+    def test_a_clean_checkout_has_no_changed_row(self):
+        self.notes(1)
+        self.assertNotIn("changed", "\n".join(self.lines()))
+
     def test_a_second_session_today_is_pointed_at(self):
         self.notes(2, session="a", at=RECENT - timedelta(hours=3), prefix="other")
         self.notes(1, session="b", prefix="mine")
