@@ -56,7 +56,7 @@ class Overview(Screen):
 
     def test_status_of_a_project_with_no_notes_does_not_echo_the_last_message(self):
         self.session().typed("only words")
-        out = self.run_tabstop("status", "alpha").stdout
+        out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("only words", out)
         self.assertEqual(
             out, "Nothing recorded for alpha yet. To see your projects, run tabstop.\n"
@@ -84,7 +84,7 @@ class Overview(Screen):
         out = self.run_tabstop().stdout
         self.assertTrue(out.splitlines()[0].endswith("1 project"))
         self.assertNotIn("problem", out.split("\n", 1)[1])
-        status = self.run_tabstop("status", "alpha").stdout
+        status = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("PROBLEM", status)
         self.assertEqual(self.run_tabstop("--json").stdout.count('"problem_count": 0'), 1)
         everything = self.run_tabstop("status", "alpha", "--all").stdout
@@ -113,7 +113,7 @@ class Overview(Screen):
         self.assertNotIn("bad-line", card.card(db, "alpha"))  # the next prompt tells the writer
 
     def status_lines(self, *arguments):
-        return self.run_tabstop("status", "shop", *arguments).stdout.splitlines()
+        return self.run_tabstop("status", "shop", "--all", *arguments).stdout.splitlines()
 
     def test_a_state_note_says_how_many_commits_came_after(self):
         folder = self.repo(commits=0)
@@ -142,7 +142,7 @@ class Overview(Screen):
         s.ai("tabstop state: the reader is done")
         s.typed("now add the writer")
         s.ai("tabstop decided: the writer uses one file, because it is simple")
-        out = self.run_tabstop("status", "alpha").stdout
+        out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertIn("1 message from you since this note", out)
         self.assertNotIn("nothing new since this note", out)
 
@@ -155,7 +155,7 @@ class Overview(Screen):
         s.ai("Added.")
         s.typed("decide")
         s.ai("tabstop decided: flags stay off by default, because it is safer")
-        out = self.run_tabstop("status", "alpha").stdout
+        out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("since this note", out)
         self.assertIn("1 turn used file tools with no note", out)
         self.assertNotIn("file tools with no note since", out)
@@ -163,7 +163,7 @@ class Overview(Screen):
     def test_with_only_a_decision_and_nothing_after_it_says_so_by_name(self):
         # Found in the 0.3.0 hand test. It said nothing new since this note under nothing noted yet.
         self.session().ai("tabstop decided: use one store, because it is simple")
-        out = " ".join(self.run_tabstop("status", "alpha").stdout.split())
+        out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
         self.assertIn("nothing noted yet", out)
         self.assertIn("nothing new since the newest note", out)
         self.assertNotIn("since this note", out)
@@ -179,7 +179,7 @@ class Overview(Screen):
         rich = json.loads(self.run_tabstop("status", "alpha", "--json", "--rich").stdout)
         newer = next(n["id"] for n in rich["state"] if n["text"] == "second part done")
         self.assertEqual(self.run_tabstop("forget", newer, "--yes", tty=True).returncode, 0)
-        out = " ".join(self.run_tabstop("status", "alpha").stdout.split())
+        out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
         self.assertIn("first part done", out)
         self.assertIn("1 message from you since this note", out)
 
@@ -187,7 +187,7 @@ class Overview(Screen):
         # The review of item 44 found that this note was unclear under several stopped notes.
         self.session("s1").ai("tabstop state: reader done")
         self.session("s2").ai("tabstop state: writer done")
-        out = " ".join(self.run_tabstop("status", "alpha").stdout.split())
+        out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
         self.assertIn("reader done", out)
         self.assertIn("writer done", out)
         self.assertIn("since the newest of these notes", out)
@@ -216,7 +216,7 @@ class Overview(Screen):
     def test_every_status_line_fits_the_terminal_and_the_commit_note_is_not_cut(self):
         folder = self.repo(commits=3)
         self.session(cwd=str(folder)).ai("tabstop state: " + "word " * 40)
-        out = plain(self.run_tty("status", "shop", columns=60))
+        out = plain(self.run_tty("status", "shop", "--all", columns=60))
         self.assertIn(" " * 12 + "3 commits since this note", out)
         self.assertTrue(all(len(line) <= 60 for line in out.splitlines()))
         self.assertNotIn("…", out)
@@ -360,8 +360,8 @@ class TestLabels(Screen):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop state: here")
         self.add_runs("shop", ["output says passed", "unclear"])
-        out = self.run_tabstop("status", "shop").stdout
-        self.assertRegex(out, r"(?m)^tests {7}1 run today, 0 failed, the last at \d\d:\d\d$")
+        out = self.run_tabstop("status", "shop", "--all").stdout
+        self.assertRegex(out, r"(?m)^tests {7}1 runs with a result of 2$")
         self.assertNotIn("unclear", out)
         self.assertNotIn("output says", out)
         self.assertNotRegex(out, r"(?m)^(!|tests) +(passed after|tests not run|tests failed)")
@@ -396,7 +396,7 @@ class TestLabels(Screen):
             "UPDATE test_runs SET command = 'python3 -m unittest > /tmp/claude-1000/x.txt 2>&1'"
         )
         db.commit()
-        out = self.run_tabstop("status", "shop").stdout
+        out = self.run_tabstop("status", "shop", "--all").stdout
         self.assertNotIn("/tmp/claude-1000", out)
         self.assertEqual(
             db.execute("SELECT command FROM test_runs").fetchone()[0],

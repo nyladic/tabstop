@@ -242,14 +242,15 @@ class Status(World):
         ]
         proof = [
             *r("!", self.sentence_failed()),
-            *r("", "1 run today, 1 failed, the last at HH:MM"),
+            *r("", "1 run, 1 with a result"),
+            *r("", "pytest -q", "failed", TODAY),
         ]
         top = head(["Tabstop", "status", "api", "needs you"], width)
         return blocks(top, stopped, proof)
 
     def test_failing_project_matches_the_mockup(self):
         self.build()
-        self.assertEqual(clocked(self.out("status", "api")), clocked(self.status_api()))
+        self.assertEqual(clocked(self.out("status", "api", "--all")), clocked(self.status_api()))
 
     def test_untested_project_matches_the_mockup(self):
         self.build()
@@ -261,7 +262,8 @@ class Status(World):
             [line(None, "!", UNTESTED_10, named=False)],
         ]
         self.assertEqual(
-            self.out("status", "web"), blocks([header("status", "web", "needs you")], *groups)
+            self.out("status", "web", "--all"),
+            blocks([header("status", "web", "needs you")], *groups),
         )
 
     def test_history_rows_show_without_edits_but_the_sentence_does_not(self):
@@ -278,10 +280,14 @@ class Status(World):
                 line(None, "now", "- history only", date_=TODAY, named=False),
                 line(None, "", "nothing new since this note", named=False),
             ],
-            [line(None, "tests", "1 run today, 0 failed, the last at HH:MM", named=False)],
+            [
+                line(None, "tests", "1 run, 1 with a result", named=False),
+                line(None, "", "pytest -q", "passed", TODAY, named=False),
+            ],
         ]
         self.assertEqual(
-            clocked(self.out("status", "hist")), blocks([header("status", "hist")], *groups)
+            clocked(self.out("status", "hist", "--all")),
+            blocks([header("status", "hist")], *groups),
         )
 
     def test_empty_project_is_one_sentence(self):
@@ -289,7 +295,7 @@ class Status(World):
         self.make("empty", cwd="/work/empty", at=self.at(5)).typed("hi")
         self.run_tabstop("read")
         self.assertEqual(
-            self.out("status", "empty"),
+            self.out("status", "empty", "--all"),
             "Nothing recorded for empty yet. To see your projects, run tabstop.\n",
         )
 
@@ -316,7 +322,7 @@ class Status(World):
 
     def test_folder_and_store_lines_are_gone_from_text(self):
         self.build()
-        got = self.out("status", "api")
+        got = self.out("status", "api", "--all")
         self.assertNotIn(str(self.db_path), got)
         self.assertNotIn("/work/api", got)
         self.assertNotRegex(got, r"(?m)^(Folder|Store)\b")
@@ -324,7 +330,7 @@ class Status(World):
     def test_narrow_terminal_keeps_ids_and_drops_dates(self):
         self.build()
         for width in (40, 60, 80, 100):
-            got = plain(self.run_tty("status", "api", columns=width))
+            got = plain(self.run_tty("status", "api", "--all", columns=width))
             self.assertEqual(clocked(got), clocked(self.status_api(width)), width)
             self.assertLessEqual(max(len(x) for x in got.splitlines()), width, width)
             self.assertEqual(
@@ -338,7 +344,7 @@ class Status(World):
         s.typed("go")
         s.ai(self.note("state", "git project"))
         self.run_tabstop("read")
-        got = self.out("status", "shop2").splitlines()
+        got = self.out("status", "shop2", "--all").splitlines()
         commits = [x for x in got if re.match(r"(commits|\s{12})\s*- commit number", x)]
         self.assertEqual(len(commits), 3, got)
         for found in commits:
@@ -355,10 +361,10 @@ class Status(World):
         s.typed("go")
         s.ai(self.note("state", "git project"))
         self.run_tabstop("read")
-        got = self.out("status", "shop3")
+        got = self.out("status", "shop3", "--commits")
         self.assertEqual(len(re.findall(r"commit number", got)), 5)
         self.assertIn("and 7 more in tabstop status shop3 --commits", got)
-        every = self.out("status", "shop3", "--commits")
+        every = self.out("status", "shop3", "--commits", "--all")
         self.assertEqual(len(re.findall(r"commit number", every)), 12)
         self.assertNotIn("more:", every)
 
@@ -372,8 +378,8 @@ class Status(World):
             call(s, "pytest -q", name)
             result(s, name, PYTEST_OK)
         self.run_tabstop("read")
-        got = self.out("status", "twice")
-        self.assertRegex(got, r"(?m)^tests {7}4 runs today, 0 failed, the last at \d\d:\d\d$")
+        got = self.out("status", "twice", "--all")
+        self.assertRegex(got, r"(?m)^tests {7}4 runs, 4 with a result$")
         every = self.out("status", "twice", "--tests")
         self.assertEqual(every.count("pytest -q"), 4)
         self.assertNotIn("more:", every)
@@ -384,7 +390,9 @@ class Status(World):
         s.ai("tabstop state: s\ntabstop decided: t\ntabstop decided: d\ntabstop rule: r")
         self.run_tabstop("read")
         labels = [
-            x[:12].strip() for x in self.out("status", "ordr").splitlines()[2:] if x[:12].strip()
+            x[:12].strip()
+            for x in self.out("status", "ordr", "--all").splitlines()[2:]
+            if x[:12].strip()
         ]
         self.assertEqual(labels, ["now", "decided", "rule"])
 
@@ -1116,9 +1124,9 @@ class Tags(World):
 class Cross(World):
     SCREENS = (
         (),
-        ("status", "api"),
-        ("status", "blog"),
-        ("status", "web"),
+        ("status", "api", "--all"),
+        ("status", "blog", "--all"),
+        ("status", "web", "--all"),
         ("todo",),
         ("todo", "--sources"),
         ("check", "web"),
@@ -1625,7 +1633,7 @@ class CrossSetup(InstallKit):
     def test_errors_start_with_the_prefix_and_fit_the_width(self):
         self.build()
         for args in (
-            ("status", "nosuch"),
+            ("status", "nosuch", "--all"),
             ("show", "nosuch-9"),
             ("done", "onosuch"),
             ("ignore", "/no/such/folder"),
@@ -1664,7 +1672,7 @@ class CrossSetup(InstallKit):
         want = f"Forget decision {ref}, no comments in v1, to keep moderation out? [y/N] "
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, want + "Nothing was changed.\n")
-        self.assertIn("no comments in v1", self.out("status", "blog"))
+        self.assertIn("no comments in v1", self.out("status", "blog", "--all"))
 
     def test_a_note_ending_in_a_full_stop_asks_without_a_doubled_mark(self):
         # Found in the 0.3.0 hand test. A rule ending in a full stop was asked as "only.?".
@@ -1672,7 +1680,7 @@ class CrossSetup(InstallKit):
         talk = self.make("dots", cwd="/work/blog", at=self.at(50), step=timedelta(seconds=5))
         talk.typed("set the rule")
         talk.ai(self.note("rule", "status answers are short lines only."))
-        self.out("status", "blog")  # a command reads the new session
+        self.out("status", "blog", "--all")  # a command reads the new session
         ref = self.ref("status answers are short lines only.")
         asked = self.prompt("forget", ref).stdout
         self.assertIn(
@@ -1694,7 +1702,7 @@ class CrossSetup(InstallKit):
             "Nothing was changed.",
         )
         self.assertEqual(len(lines), 2)
-        self.assertIn("no comments in v1", self.out("status", "blog"))
+        self.assertIn("no comments in v1", self.out("status", "blog", "--all"))
 
     def test_accepting_the_prompt_forgets_the_note(self):
         self.build()
@@ -1702,7 +1710,9 @@ class CrossSetup(InstallKit):
         result = self.prompt("forget", ref, answer="y\n")
         self.assertTrue(result.stdout.startswith(f"Forget decision {ref}, "), result.stdout)
         self.assertIn(f"To undo it, run tabstop unforget {ref}.", result.stdout)
-        self.assertNotIn("no comments in v1", self.out("status", "blog").split("Undo", 1)[0])
+        self.assertNotIn(
+            "no comments in v1", self.out("status", "blog", "--all").split("Undo", 1)[0]
+        )
 
     def test_a_confirmation_error_path_is_the_prefixed_line(self):
         self.build()

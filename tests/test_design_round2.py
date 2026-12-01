@@ -54,23 +54,23 @@ class StatusLists(World):
 
     def test_two_pytest_runs_show_two_rows(self):
         self.project("twice", 2)
-        got = self.out("status", "twice")
-        self.assertRegex(got, r"(?m)^tests {7}2 runs today, 0 failed, the last at \d\d:\d\d$")
+        got = self.out("status", "twice", "--all")
+        self.assertRegex(got, r"(?m)^tests {7}2 runs, 2 with a result$")
         self.assertEqual(self.out("status", "twice", "--tests").count("pytest -q"), 2)
         self.assertNotIn("more:", got)
 
     def test_the_three_latest_runs_show_and_the_flag_lists_all(self):
         self.project("five", 5)
-        got = self.out("status", "five")
-        self.assertRegex(got, r"(?m)^tests {7}5 runs today, 0 failed, the last at \d\d:\d\d$")
+        got = self.out("status", "five", "--all")
+        self.assertRegex(got, r"(?m)^tests {7}5 runs, 5 with a result$")
         every = self.out("status", "five", "--tests")
         self.assertEqual(every.count("pytest -q"), 5)
         self.assertNotIn("more:", every)
 
     def test_a_project_name_with_a_leading_dash_gives_commands_that_parse(self):
         self.project("-dash", 5)
-        got = self.out("status", "--", "-dash")
-        self.assertIn("5 runs today", got)
+        got = self.out("status", "--all", "--", "-dash")
+        self.assertIn("5 runs, 5 with a result", got)
         command = _Screen.command(SimpleNamespace(name="-dash"), "--tests")
         parser, subs = main.build_parser()
         options = main.parse_options(parser, subs, shlex.split(command)[1:])

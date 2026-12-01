@@ -608,7 +608,7 @@ class DeclaredShapes(Equiv):
                     self.E.render_card.card(self.db, project, NOW), card, f"card bytes of {path}"
                 )
                 self.assertEqual(
-                    self.E.render_status.status_view(self.db, project, NOW),
+                    self.E.render_status.status_view(self.db, project, NOW, everything=True),
                     status.format(store=store),
                     f"status bytes of {path}",
                 )

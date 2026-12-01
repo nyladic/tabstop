@@ -52,7 +52,7 @@ class Busy(Screen):
         self.add_runs("alpha", ["passed"])
 
     def status(self, columns=190, *arguments):
-        return screen(self.run_tty("status", "shop", *arguments, columns=columns))
+        return screen(self.run_tty("status", "shop", "--all", *arguments, columns=columns))
 
 
 class MetaOnTheRight(Busy):
@@ -93,7 +93,7 @@ class MetaOnTheRight(Busy):
         commit = first(lines, lambda line: line.startswith("commits"))
         self.assertRegex(commit, r"^commits {5}- commit number 5 +[0-9a-f]{7} {2,}" + DATE + "$")
         test = first(lines, lambda line: line.startswith("tests"))
-        self.assertRegex(test, r"^tests {7}\d+ runs? today, \d+ failed, the last at \d\d:\d\d$")
+        self.assertRegex(test, r"^tests {7}\d+ runs?, \d+ with a result$")
 
     def test_wide_characters_are_measured_by_cells(self):
         self.busy("界" * 30 + " " + "界" * 30)
@@ -111,7 +111,7 @@ class MetaOnTheRight(Busy):
 
     def test_a_pipe_has_the_same_cap_and_wraps_the_text(self):
         self.busy()
-        out = self.run_tabstop("status", "shop").stdout.splitlines()
+        out = self.run_tabstop("status", "shop", "--all").stdout.splitlines()
         row = first(out, lambda line: line.startswith("decided"))
         self.assertEqual(render_text.cells(row), 96)
         self.assertNotIn("…", "\n".join(out))
@@ -148,7 +148,7 @@ class Rhythm(Busy):
 
     def test_status_shows_every_row_and_never_shrinks_to_the_height(self):
         self.busy()
-        out = self.run_tabstop("status", "shop").stdout
+        out = self.run_tabstop("status", "shop", "--all").stdout
         self.assertEqual(out.count("Write the landing page"), 3 + 2)
 
 

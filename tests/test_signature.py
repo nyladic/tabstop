@@ -36,7 +36,7 @@ def label_columns(text):
 class Signature(Screen):
     def runs(self, rows):
         """rows are (command, result, minutes ago)."""
-        self.run_tabstop("status", "shop")
+        self.run_tabstop("status", "shop", "--all")
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         owner = db.execute("SELECT project FROM events LIMIT 1").fetchone()["project"]
@@ -85,8 +85,8 @@ class Signature(Screen):
                 ("pytest", "passed", 50),
             ]
         )
-        out = self.run_tabstop("status", "shop").stdout
-        self.assertRegex(out, r"(?m)^tests {7}5 runs today, 2 failed, the last at \d\d:\d\d$")
+        out = self.run_tabstop("status", "shop", "--tests").stdout
+        self.assertRegex(out, r"(?m)^tests {7}5 runs with a result of 6$")
         self.assertNotIn("make build", out)  # an unclear run says nothing
         every = self.run_tabstop("status", "shop", "--tests").stdout
         rows = [line for line in every.splitlines() if re.search(r"(passed|failed) +today$", line)]

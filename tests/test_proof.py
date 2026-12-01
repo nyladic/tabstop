@@ -112,7 +112,7 @@ class Proof(CliTest):
         return found
 
     def proof_rows(self, *arguments):
-        out = self.run_tabstop("status", "alpha", *arguments).stdout
+        out = self.run_tabstop("status", "alpha", *(arguments or ("--all",))).stdout
         found = [re.match(r"^(?:!|tests) {2,}(\S.*)$", line) for line in out.splitlines()]
         # the history rows (command, result) stay under `tests` even with no edits; they are not
         # the proof sentence
@@ -534,7 +534,7 @@ class Paths(Proof):
         s.typed("go")
         self.run_tests(s)
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -549,7 +549,7 @@ class Paths(Proof):
         self.run_tests(s)
         for _ in range(3):
             self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -567,7 +567,7 @@ class Paths(Proof):
         self.run_tests(s)
         self.edit(s)
         self.run_tests(s, ok=False)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -582,7 +582,7 @@ class Paths(Proof):
         self.run_tests(s)
         self.edit(s, "a.py")
         self.edit(s, "b.py")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '' WHERE path LIKE '%b.py'")
         db.commit()
@@ -599,7 +599,7 @@ class Paths(Proof):
         s.typed("go")
         self.edit(s)
         when, ran = self.run_tests(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET at = 'not a time'")
         db.commit()
@@ -649,7 +649,7 @@ class Paths(Proof):
         valid = self.edit(s, "m.py")
         self.edit(s, "b.py")
         self.edit(s, "a.py")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET at = 'garbled' WHERE path IN ('a.py', 'b.py')")
         db.commit()
@@ -667,7 +667,7 @@ class Paths(Proof):
         a.at = b.at
         when, ran = self.run_tests(a)
         self.run_tests(b)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         stamp = db.execute("SELECT at FROM test_runs WHERE session = 'b'").fetchone()[0]
         moved = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(
@@ -690,7 +690,7 @@ class Paths(Proof):
         s.typed("go")
         self.edit(s, "a.py")
         self.edit(s, "n.ipynb", tool="NotebookEdit")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.assertEqual([tuple(r) for r in self.stored()], [("a.py", 0), ("n.ipynb", 0)])
         events = self.db().execute("SELECT event_ref FROM work").fetchall()
         self.assertTrue(all(r[0] for r in events))
@@ -710,7 +710,7 @@ class Privacy(Proof):
         self.verdict(0, NO_EDITS)
         out = self.check("secret")
         self.assertEqual((out.returncode, out.stdout), (2, ""))
-        self.assertNotIn("key.py", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("key.py", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_ignoring_later_hides_stored_edits(self):
         secret = self.repo("later")
@@ -795,7 +795,7 @@ class Privacy(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")  # so the patched snapshot is the check's own
+        self.run_tabstop("status", "alpha", "--all")  # so the patched snapshot is the check's own
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env),
@@ -830,7 +830,7 @@ class Privacy(Proof):
         self.assertEqual(self.check("alpha").returncode, 1)
         saved = self.env
         self.env = {**self.env, "TABSTOP_DB": str(twin)}
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.env = saved
 
         self.assertEqual(self.snapshot(self.db_path), self.snapshot(twin))
@@ -877,7 +877,9 @@ class Privacy(Proof):
         s.typed("go")
         self.edit(s)
         self.run_tests(s, ok=False)
-        self.run_tabstop("status", "alpha")  # the store is read and settled before the baseline
+        self.run_tabstop(
+            "status", "alpha", "--all"
+        )  # the store is read and settled before the baseline
         db = self.db()
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
         snapshot = {
@@ -1016,7 +1018,7 @@ class OperationalErrors(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         err = io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(os.environ, self.env))
@@ -1048,7 +1050,7 @@ class OperationalErrors(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         raw = sqlite3.connect(self.db_path)
         raw.execute("PRAGMA user_version = 99")
         raw.close()
@@ -1061,7 +1063,7 @@ class AProjectNamedCheck(Proof):
     def test_another_command_about_it_exits_two_on_an_error(self):
         s = self.make("c", cwd="/work/check")
         s.typed("go")
-        self.run_tabstop("status", "check")
+        self.run_tabstop("status", "check", "--all")
         err = io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env),
@@ -1095,7 +1097,7 @@ class Schema(Proof):
         s.typed("go")
         self.edit(s)
         self.run_tests(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         current = self.db()
         for suffix in ("", "-wal", "-shm"):
             Path(f"{self.db_path}{suffix}").unlink(missing_ok=True)
@@ -1190,7 +1192,7 @@ class Cost(Proof):
         s.typed("go")
         self.run_tests(s)
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         testruns.allow_folders(db)
@@ -1216,7 +1218,7 @@ class Cost(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         instant = "2026-11-01T10:00:00Z"
@@ -1255,7 +1257,7 @@ class Cost(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("done")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         sql = (
@@ -1539,7 +1541,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.crowd()
         whole = self.in_process(hooks_session.hook, self.start("base"))
         self.assertIn("! tests ", whole)
@@ -1560,7 +1562,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.crowd()
         self.assertIn("! tests ", self.prompt(data))
         with self.real_deadline():
@@ -1575,7 +1577,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         whole = self.in_process(hooks_session.hook, self.start("base"))
         self.assertIn("! tests ", whole)
         self.assertIn("keep going", whole)
@@ -1604,7 +1606,7 @@ class Hooks(Proof):
                 self.run_tests(s)
                 self.edit(s)
                 s.ai("edited")
-                self.run_tabstop("status", "alpha")
+                self.run_tabstop("status", "alpha", "--all")
                 with broken:
                     text = self.in_process(hooks_prompt.prompt, data)
                 self.assertIn(f"use json {number}", text)
@@ -1616,7 +1618,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")  # the hook itself reads only its own session
+        self.run_tabstop("status", "alpha", "--all")  # the hook itself reads only its own session
         code = (
             CHILD.replace("SCRIPT", repr(str(ROOT / "tabstop.py")))
             .replace("HEAVY", repr(list(HEAVY)))
@@ -1651,7 +1653,7 @@ class DocsEdits(Proof):
 
     def no_warning(self):
         """Neither status nor the overview raises a "!" for the project."""
-        for out in (self.run_tabstop("status", "alpha").stdout, self.run_tabstop().stdout):
+        for out in (self.run_tabstop("status", "alpha", "--all").stdout, self.run_tabstop().stdout):
             self.assertNotIn("needs you", out)
             self.assertFalse([x for x in out.splitlines() if re.match(r"^ *! ", x)], out)
 

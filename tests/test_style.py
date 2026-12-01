@@ -33,7 +33,7 @@ class Emphasis(Screen):
         self.session().ai("tabstop decided: write the launch notes\ntabstop stopped: shipping")
 
     def test_status_prints_no_folder_path(self):
-        out = self.run_tty("status", "alpha")
+        out = self.run_tty("status", "alpha", "--all")
         self.assertNotIn("/work/alpha", out)
 
     def test_a_project_name_is_not_dim(self):
@@ -46,30 +46,30 @@ class Emphasis(Screen):
         self.assertIn("we picked \x1b[1;33msqlite" + END + " for the store", out)
 
     def test_the_words_are_the_same_with_or_without_escapes(self):
-        shown = SGR.sub("", self.run_tty("status", "alpha"))
-        self.assertEqual(shown, SGR.sub("", self.run_tty("status", "alpha", NO_COLOR="1")))
+        shown = SGR.sub("", self.run_tty("status", "alpha", "--all"))
+        self.assertEqual(shown, SGR.sub("", self.run_tty("status", "alpha", "--all", NO_COLOR="1")))
 
     def test_widths_are_unchanged(self):
         for columns in (50, 80, 120):
-            on = self.run_tty("status", "alpha", columns=columns)
-            off = self.run_tty("status", "alpha", columns=columns, NO_COLOR="1")
+            on = self.run_tty("status", "alpha", "--all", columns=columns)
+            off = self.run_tty("status", "alpha", "--all", columns=columns, NO_COLOR="1")
             self.assertEqual(SGR.sub("", on), off)
             self.assertLessEqual(max(len(line) for line in off.splitlines()), columns)
 
     def test_the_label_and_the_id_are_dim_and_the_text_is_plain(self):
-        out = self.run_tty("status", "alpha")
+        out = self.run_tty("status", "alpha", "--all")
         line = next(line for line in out.splitlines() if "write the launch notes" in line)
         self.assertTrue(line.startswith(f"{DIM}decided{END} "), line)
         self.assertNotIn(BOLD, line)
         self.assertRegex(line, re.escape(DIM) + r"d[0-9a-f]{8}" + re.escape(END))
 
     def test_labels_are_dim_with_the_padding_outside_the_escape(self):
-        out = self.run_tty("status", "alpha")
+        out = self.run_tty("status", "alpha", "--all")
         for label in ("decided", "now"):
             self.assertRegex(out, r"(?m)^" + re.escape(f"{DIM}{label}{END}") + r" +\S")
 
     def test_ids_and_days_are_dim(self):
-        out = self.run_tty("status", "alpha")
+        out = self.run_tty("status", "alpha", "--all")
         line = next(line for line in out.splitlines() if "write the launch notes" in line)
         pieces = re.findall(re.escape(DIM) + r"([^\x1b]+)" + re.escape(END), line)
         self.assertEqual(len(pieces), 3, line)  # label, id, day

@@ -43,7 +43,9 @@ ROUTES = (
     Route("overview", (), ("now",)),
     Route("overview all", ("--all",), ("now",)),
     Route("overview json", ("--json",), ("now",), json=True),
-    Route("status", ("status",), NOTE_KINDS, allows=COMMIT_STARS),
+    Route("status", ("status",), ("now",)),
+    Route("status progress", ("status", "--progress"), ("now",)),
+    Route("status problems", ("status", "--problems"), why=COUNTS),
     Route(
         "status named",
         ("status", "cnryproj", "--all"),

@@ -1578,7 +1578,7 @@ class Together(StoreTest):
 
 class StatusView(StoreTest):
     def view(self, now=NOW):
-        return status.status_view(self.db, "alpha", now)
+        return status.status_view(self.db, "alpha", now, everything=True)
 
     def test_each_note_is_one_record_with_day_and_id_under_its_heading(self):
         self.session().ai("tabstop rule: no daemon")

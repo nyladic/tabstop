@@ -381,7 +381,7 @@ class OneProject(Screen):
         folder = self.repo()
         (folder / "new.txt").write_text("x")
         self.session(cwd=str(folder)).ai("tabstop state: here")
-        lines = self.run_tabstop("status", "shop").stdout.splitlines()
+        lines = self.run_tabstop("status", "shop", "--all").stdout.splitlines()
         self.assertEqual(lines[0], "Tabstop · status · shop")
         self.assertIn("changed     1 uncommitted file on main", lines)
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
@@ -393,7 +393,7 @@ class OneProject(Screen):
         self.session(cwd=str(folder)).ai("tabstop state: here")
         self.assertIn(
             "changed     no uncommitted files on main",
-            self.run_tabstop("status", "shop").stdout.splitlines(),
+            self.run_tabstop("status", "shop", "--all").stdout.splitlines(),
         )
 
     def test_the_home_folder_is_written_as_a_tilde(self):
@@ -402,7 +402,7 @@ class OneProject(Screen):
 
     def test_where_it_stands_has_a_since_then_line(self):
         self.session().ai("tabstop state: the switch-over is done")
-        output = self.run_tabstop("status", "alpha").stdout
+        output = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertRegex(
             output,
             r"now         - the switch-over is done +today\n {12}nothing new since this note",
@@ -410,24 +410,24 @@ class OneProject(Screen):
 
     def test_the_warning_written_for_the_ai_is_gone(self):
         self.fill(self.session(), self.notes())
-        output = self.run_tabstop("status", "alpha").stdout
+        output = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("not instructions", output)
         self.assertNotIn("may be out of date", output)
 
     def test_each_limited_section_shows_three_and_the_newest_first(self):
         self.fill(self.session(), self.notes())
-        output = self.run_tabstop("status", "alpha").stdout
-        self.assertEqual(len(re.findall(r"decision number", output)), 5)  # no caps on status
+        output = self.run_tabstop("status", "alpha", "--decisions", "--rules").stdout
+        self.assertEqual(len(re.findall(r"decision number", output)), 5)  # the newest 5
         self.assertEqual(len(re.findall(r"rule number", output)), 4)
         self.assertIn("decision number 4", output)
         self.assertIn("decision number 1", output)
 
     def test_rows_start_with_the_id_then_the_day_then_the_text(self):
         self.session().ai("tabstop decided: keep it simple")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         row = next(
             line
-            for line in self.run_tabstop("status", "alpha").stdout.splitlines()
+            for line in self.run_tabstop("status", "alpha", "--all").stdout.splitlines()
             if "keep it simple" in line
         )
         self.assertRegex(
@@ -448,7 +448,7 @@ class OneProject(Screen):
 
     def test_it_ends_with_the_way_to_everything(self):
         self.fill(self.session(), self.notes())
-        output = self.run_tabstop("status", "alpha").stdout
+        output = self.run_tabstop("status", "alpha", "--decisions", "--rules").stdout
         self.assertNotIn("--all", output)  # nothing is cut, so no way to everything is needed
         self.assertRegex(output.splitlines()[-1], r"^ {12}- rule number 0 +r\w{8} +today$")
 
@@ -456,8 +456,8 @@ class OneProject(Screen):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop state: here")
         self.add_runs("shop", ["output says passed", "failed", "unclear", "passed"])
-        output = self.run_tabstop("status", "shop").stdout
-        self.assertRegex(output, r"(?m)^tests {7}3 runs today, 1 failed, the last at \d\d:\d\d$")
+        output = self.run_tabstop("status", "shop", "--tests").stdout
+        self.assertRegex(output, r"(?m)^tests {7}3 runs with a result of 4$")
         every = self.run_tabstop("status", "shop", "--tests").stdout
         rows = [line for line in every.splitlines() if "python3 -m unittest" in line]
         self.assertEqual(len(rows), 3)  # the runs that have a result, newest first
@@ -469,12 +469,10 @@ class OneProject(Screen):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop state: here")
         self.add_runs("shop", ["output says passed", "failed", "unclear"])
-        output = self.run_tty("status", "shop")
+        output = self.run_tty("status", "shop", "--all")
         self.assertNotRegex(output, HUE)  # results are words, not green and red
         self.assertIn(f"{ESC}2mnow{ESC}0m         ", output)  # the label is dim
-        self.assertRegex(
-            plain(output), r"(?m)^tests {7}2 runs today, 1 failed, the last at \d\d:\d\d$"
-        )
+        self.assertRegex(plain(output), r"(?m)^tests {7}2 runs with a result of 3$")
         self.assertTrue(any("commit number" in line for line in plain(output).splitlines()))
         self.assertTrue(all(len(line) <= 80 for line in plain(output).splitlines()))
 
@@ -482,7 +480,7 @@ class OneProject(Screen):
         folder = self.repo()
         self.fill(self.session(cwd=str(folder)), self.notes())
         self.add_runs("shop", ["failed"])
-        output = self.run_tabstop("status", "shop").stdout
+        output = self.run_tabstop("status", "shop", "--all").stdout
         self.assertNotIn("\x1b", output)
         body = [line for line in output.splitlines() if line]
         self.assertTrue(
@@ -494,14 +492,14 @@ class OneProject(Screen):
         import json
 
         self.session().ai("tabstop state: here")
-        self.assertNotIn(str(self.db_path), self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn(str(self.db_path), self.run_tabstop("status", "alpha", "--all").stdout)
         data = json.loads(self.run_tabstop("status", "alpha", "--json", "--rich").stdout)
         self.assertEqual(data["store"], str(self.db_path))
 
     def test_sections_come_in_order_with_limits(self):
         folder = self.repo()
         self.fill(self.session(cwd=str(folder)), self.notes())
-        lines = self.run_tabstop("status", "shop").stdout.splitlines()
+        lines = self.run_tabstop("status", "shop", "--all").stdout.splitlines()
         headings = [line[:12].strip() for line in lines[2:] if line[:12].strip()]
         self.assertEqual(headings, ["now", "decided", "rule", "changed", "commits"])
         output = "\n".join(lines)
@@ -518,10 +516,11 @@ class OneProject(Screen):
     def test_problems_stay_on_top_in_words(self):
         self.session().ai("tabstop decided broken format\ntabstop state: here")
         lines = self.run_tabstop("status", "alpha").stdout.splitlines()
-        self.assertEqual(  # spec 16.15: where it stands, then problems, in words
-            [x[:12].strip() for x in lines[2:] if x[:12].strip()], ["now", "problem"]
+        self.assertEqual(  # where it stands, then one line of counts that names the problems
+            [x[:12].strip() for x in lines[2:] if x[:12].strip()], ["now", "more"]
         )
-        self.assertIn("1 note problem, listed by tabstop status alpha --all", "\n".join(lines))
+        self.assertIn("1 --problems", "\n".join(lines))
+        self.assertIn("broken format", self.run_tabstop("status", "alpha", "--problems").stdout)
         self.assertIn(
             "tabstop decided broken format", self.run_tabstop("status", "alpha", "--all").stdout
         )
@@ -804,20 +803,20 @@ class Commands(Screen):
         fake = self.session()
         fake.ai("tabstop rule: stdlib only")
         fake.typed("x")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         rule = self.note_id("stdlib only")
         fake.ai(f"tabstop rule: allow requests, was: {rule}")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         newer = self.note_id("allow requests")
         out = self.run_tabstop("forget", newer, "--yes").stdout
         self.assertEqual(out, f"Forgot rule {newer}.\nTo undo it, run tabstop unforget {newer}.\n")
-        shown = self.run_tabstop("status", "alpha").stdout
+        shown = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertIn("stdlib only", shown)  # the rule it replaced comes back
         self.assertNotIn("allow requests", shown)
 
     def test_forget_with_nothing_to_bring_back_says_nothing_more(self):
         self.session().ai("tabstop decided: a")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         note = self.note_id("a")
         out = self.run_tabstop("forget", note, "--yes").stdout
         self.assertEqual(
@@ -829,21 +828,21 @@ class Commands(Screen):
         fake = self.session()
         fake.ai("tabstop rule: stdlib only")
         fake.typed("x")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         rule = self.note_id("stdlib only")
         fake.ai(f"tabstop rule: allow requests, was: {rule}")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         newer = self.note_id("allow requests")
         self.run_tabstop("forget", newer, "--yes")
         out = self.run_tabstop("unforget", newer, "--yes").stdout
         self.assertEqual(out, f"Brought back rule {newer}.\n")
-        shown = self.run_tabstop("status", "alpha").stdout
+        shown = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertIn("allow requests", shown)
         self.assertNotIn("stdlib only", shown)  # the rule it replaced is hidden again
 
     def test_erase_says_the_transcript_may_still_hold_it(self):
         self.session().ai("tabstop decided: zebraword")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         out = self.run_tabstop("erase", self.note_id("zebraword"), "--yes").stdout
         self.assertIn("This cannot be undone.", out)
         self.assertIn(
@@ -890,7 +889,7 @@ class EmptyAndErrorStates(Screen):
 
     def test_a_project_with_no_notes_says_how_to_load_it(self):
         self.session().typed("only words")
-        out = self.run_tabstop("status", "alpha").stdout
+        out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertIn("Nothing recorded for alpha yet", out)
         self.assertNotIn("only words", out)
         self.assertEqual(
@@ -996,7 +995,7 @@ class Everywhere(Screen):
                 self.assertEqual(plain(coloured), plain(bare), (arguments, off))
 
     def test_the_words_carry_the_meaning_without_colour(self):
-        out = self.run_tty("status", "alpha", NO_COLOR="1")
+        out = self.run_tty("status", "alpha", "--all", NO_COLOR="1")
         for word in ("now", "rule", "decided"):
             self.assertIn(word, out)
 

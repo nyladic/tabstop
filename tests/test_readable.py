@@ -78,7 +78,7 @@ class Commits(Screen):
         session = self.session(cwd=str(folder))
         session.typed("go")
         session.ai("Ok.\ntabstop stopped: The shop is half built.")
-        out = self.run_tabstop("status", "shop").stdout
+        out = self.run_tabstop("status", "shop", "--commits").stdout
         self.assertEqual(sum("commit number" in line for line in out.splitlines()), 5, out)
         self.assertIn("and 3 more in tabstop status shop --commits", out)
         self.assertRegex(out, "(?m)^commits     - commit number 7")

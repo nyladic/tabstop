@@ -21,7 +21,6 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from fake import seed as fake_seed
-from tabstop.core.clock import clock as time_of_day
 from tabstop.core.view import view
 from tabstop.render import delta as render_delta
 from tabstop.render import git as render_git
@@ -136,12 +135,16 @@ class Whole(Screen):
         self.session().ai("tabstop state: here")
         self.add_runs("alpha", ["passed"] * 23 + ["failed"] * 7)
         out = self.run_tabstop("status", "alpha").stdout
-        last = time_of_day(RECENT.isoformat())
-        self.assertIn(f"30 runs today, 7 failed, the last at {last}", out)
+        self.assertIn("30 --tests", out)
         self.assertNotIn("python3 -m unittest", out)
         self.assertNotIn("more:", out)
-        full = self.run_tabstop("status", "alpha", "--tests").stdout
+        capped = self.run_tabstop("status", "alpha", "--tests").stdout
+        self.assertIn("30 runs, 30 with a result", capped)
+        self.assertEqual(capped.count("python3 -m unittest"), 5)
+        self.assertIn("and 25 more in tabstop status alpha --tests --all", capped)
+        full = self.run_tabstop("status", "alpha", "--tests", "--all").stdout
         self.assertEqual(full.count("python3 -m unittest"), 30)
+        self.assertEqual(len(re.findall(r"failed +today", full)), 7)
 
     def test_whole_only_folds_and_stored_text_is_capped_at_2000(self):
         whole = getattr(render_text, "whole", lambda text: text)
@@ -166,7 +169,7 @@ class Whole(Screen):
             check=True,
         ).stdout.strip()
         FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).ai("tabstop decided: write docs")
-        for arguments in (("--all",), ("status", "shop")):
+        for arguments in (("--all",), ("status", "shop", "--all")):
             with self.subTest(arguments=arguments):
                 out = self.run_tabstop(*arguments).stdout
                 self.assertRegex(
@@ -188,7 +191,11 @@ class Whole(Screen):
             "tabstop decided: x docs"
         )
         self.session("s2").ai("tabstop decided: write docs")
-        for arguments in (("--all",), ("status", "plainfolder"), ("status", "alpha")):
+        for arguments in (
+            ("--all",),
+            ("status", "plainfolder", "--all"),
+            ("status", "alpha", "--all"),
+        ):
             with self.subTest(arguments=arguments):
                 out = self.run_tabstop(*arguments)
                 self.assertEqual(out.returncode, 0, out.stderr)
@@ -321,7 +328,7 @@ class Tests(Proof):
         self.assertIn("where it stopped", out)
         self.assertNotRegex(out, r"(?m)^ *! ")
         self.assertNotIn("need", out.splitlines()[0])
-        self.assertIn("tests not run since", self.run_tabstop("status", "alpha").stdout)
+        self.assertIn("tests not run since", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_the_seven_day_gate_is_exact(self):
         for back, active in (
@@ -401,7 +408,7 @@ class LastCommit(Screen):
         folder = self.repo("empty", commits=0)
         self.stopless(folder)
         self.says_nothing("--all")
-        self.says_nothing("status", "empty")
+        self.says_nothing("status", "empty", "--all")
 
     def test_git_missing_from_the_path_has_no_last_commit(self):
         folder = self.repo("shop", commits=2)
@@ -474,7 +481,7 @@ class LastCommit(Screen):
     def test_status_with_only_a_commit_still_shows_it(self):
         folder = self.repo("shop", commits=2)
         FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).typed("hello there")
-        out = self.run_tabstop("status", "shop")
+        out = self.run_tabstop("status", "shop", "--all")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertRegex(out.stdout, r"(?m)^last commit +- commit number 1 +\w+ +today")
 

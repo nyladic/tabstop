@@ -847,7 +847,7 @@ class Disclosure(Agents):
     def shown(self):
         return {
             "check": self.run_tabstop("check", "alpha").stdout,
-            "status": self.run_tabstop("status", "alpha").stdout,
+            "status": self.run_tabstop("status", "alpha", "--all").stdout,
             "overview": self.run_tabstop().stdout,
         }
 
@@ -958,7 +958,7 @@ class Privacy(Agents):
         spawn(main, "toolu_pre", "pre task", "worker", "ev-pre")
         agent = "apre0000000000000"
         spawn_result(main, "toolu_pre", agent)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         actions.erase(self.db(), "ev-pre")
         late = FakeSubagent(self.root, main.session, agent, folder=self.folder_of(main), at=main.at)
         late.typed("the brief")

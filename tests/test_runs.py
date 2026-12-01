@@ -400,10 +400,11 @@ class Runs(StoreTest):
             result(s, f"m{number}", "")
         self.read()
         project = self.rows("SELECT project FROM event_rows")[0][0]
-        text = status.status_view(self.db, project, NOW)
-        self.assertRegex(text, r"(?m)^tests {7}7 runs today, 0 failed, the last at \d\d:\d\d$")
-        self.assertNotIn("t6.py", text)  # the section is a summary; --tests lists the commands
-        every = status.status_view(self.db, project, NOW, sections=("tests",))
+        text = status.status_view(self.db, project, NOW, sections=("tests",))
+        self.assertRegex(text, r"(?m)^tests {7}\d+ runs")
+        self.assertEqual(text.count("pytest tests/"), 5)  # the newest 5 only
+        self.assertIn("more in tabstop status", text)
+        every = status.status_view(self.db, project, NOW, sections=("tests",), everything=True)
         for number in range(7):
             self.assertIn(f"t{number}.py", every)
         self.assertEqual(

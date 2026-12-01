@@ -2109,7 +2109,7 @@ class Cli(CliTest):
         )
         result = self.run_tabstop("install", str(self.repo))
         self.assertEqual(result.returncode, 0, result.stderr)
-        status = self.run_tabstop("status", "shop")
+        status = self.run_tabstop("status", "shop", "--all")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn("use zebras", status.stdout)
         self.assertIn("from Codex", status.stdout)
@@ -2202,7 +2202,7 @@ class Cli(CliTest):
 
     def test_nothing_read_without_codex_install(self):
         self.run_tabstop("install", str(self.repo))
-        result = self.run_tabstop("status", "shop")
+        result = self.run_tabstop("status", "shop", "--all")
         self.assertNotIn("zebra", result.stdout)
 
 
