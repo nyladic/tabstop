@@ -6,7 +6,6 @@ from datetime import datetime
 from pathlib import Path
 
 from tabstop.core import proof, textclean
-from tabstop.core.clock import clock
 from tabstop.core.viewtypes import Status, View
 from tabstop.store.refs import allowed_loaded
 
@@ -25,16 +24,14 @@ from .notes import (
     trail,
 )
 from .since import IN_SCOPE, activity_line, since_then
-from .testview import count_sentence, every_run, proof_data, result_word, testruns
+from .testview import count_sentence, every_run, proof_data, testruns
 from .text import (
     counted,
     day_word,
     from_init,
-    local_day,
     plain,
     printable,
     said,
-    short_day,
     state_label,
 )
 
@@ -260,35 +257,17 @@ class _Screen:
         first = proof_item(self.db, self.project)
         items = [first] if first else []
         label = "" if first else "tests"
-        if self.chosen or self.with_unclear or self.everything:
-            if self.history["total"] == 0:
-                return items
-            every = testruns.history(self.db, self.project)
-            items.append((label, count_sentence(every, self.with_unclear)))
-            rows = every_run(every, self.today, self.with_unclear)
-            if self.full():
-                return items + rows
-            if len(rows) <= NOTES_SHOWN:
-                return items + rows
-            more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests --all')}"
-            return items + rows[:NOTES_SHOWN] + [("", more)]
         if self.history["total"] == 0:
             return items
         every = testruns.history(self.db, self.project)
-        runs = [run for run in every if testruns.has_result(run)]
-        return items + ([(label, self.summary(runs))] if runs else [])
-
-    def summary(self, runs: list[dict]) -> str:
-        """The newest day's runs in one sentence; `--tests` lists the commands."""
-        newest = runs[0]
-        day = local_day(newest["at"])
-        found = [run for run in runs if local_day(run["at"]) == day]
-        today = day == self.today.isoformat()
-        if not today:
-            return f"{counted(len(found), 'run')} on {short_day(newest['at'], self.today)}"
-        failed = sum(result_word(run["result"]) == "failed" for run in found)
-        last = clock(newest["at"])
-        return f"{counted(len(found), 'run')} today, {failed} failed, the last at {last}"
+        items.append((label, count_sentence(every, self.with_unclear)))
+        rows = every_run(every, self.today, self.with_unclear)
+        if self.full():
+            return items + rows
+        if len(rows) <= NOTES_SHOWN:
+            return items + rows
+        more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests --all')}"
+        return items + rows[:NOTES_SHOWN] + [("", more)]
 
     def command(self, flag: str) -> str:
         """The command that lists one section in full; a name with a leading dash follows `--`."""
