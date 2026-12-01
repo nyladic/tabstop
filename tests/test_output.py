@@ -705,7 +705,7 @@ class Guide(Screen):
         self.assertIn("Usage: tabstop forget", self.run_tabstop("forget", "--help").stdout)
 
     def test_version_is_unchanged(self):
-        self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.3.0\n")
+        self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.3.1\n")
 
 
 class SearchScreen(Screen):
