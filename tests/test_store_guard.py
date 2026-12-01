@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 
+from linkkit import make_link
 from tabstop.store import connection, errors
 
 
@@ -75,9 +76,8 @@ class Guard(Fake):
         super().setUp()
         self.protected = self.stand_in / ".local" / "share" / "tabstop"
         self.alias = self.dir / "alias"
-        self.alias.symlink_to(
-            self.stand_in / ".local" / "share"
-        )  # a symlinked route to the protected folders
+        # a symlinked route to the protected folders
+        make_link(self.alias, self.stand_in / ".local" / "share")
 
     def spied(self, call):
         names = (

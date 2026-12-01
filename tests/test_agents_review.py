@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codexfake as cf
 import test_agents as base
 from fake import spawn_result
+from linkkit import make_link
 from test_agents import AGENT_TABLES, utc
 from test_runs import call, result
 
@@ -115,7 +116,7 @@ class Erase(base.Agents):
         main.typed("later", uuid="link-ref")
         elsewhere = self.dir / "elsewhere.jsonl"
         main.path.rename(elsewhere)
-        main.path.symlink_to(elsewhere)
+        make_link(main.path, elsewhere)
         found, paths = self.holds("link-ref")
         self.assertFalse(found)
         self.assertNotIn(str(main.path), paths)

@@ -32,6 +32,7 @@ from tabstop.cli.output import (
 )
 from tabstop.core import projects
 from tabstop.hooks.catchup import imports_root, stop, transcripts_root
+from tabstop.hooks.guard import record_hook_failure
 from tabstop.hooks.prompt import prompt
 from tabstop.hooks.session import hook
 from tabstop.ingest import reader
@@ -333,10 +334,13 @@ def run_hook_command(arguments: list[str]) -> bool:
         return False
     if arguments != ["read"] and os.environ.get("TABSTOP_OFF") == "1":
         return True
-    if arguments == ["read"]:
-        reader.run()
-    else:
-        {"hook": hook, "prompt": prompt, "stop": stop}[arguments[0]](sys.stdin.read())
+    try:  # a hook never fails loudly: a newer store or any other fault ends it quietly
+        if arguments == ["read"]:
+            reader.run()
+        else:
+            {"hook": hook, "prompt": prompt, "stop": stop}[arguments[0]](sys.stdin.read())
+    except Exception:
+        record_hook_failure(arguments[0])
     return True
 
 
@@ -529,7 +533,11 @@ def history_to_read(db) -> bool:
     after the project path, every character that is not a letter or digit written as a dash."""
     folders = scope.scope_folders(db)
     try:
-        names = [entry.name for entry in os.scandir(transcripts_root()) if entry.is_dir()]
+        names = [
+            entry.name
+            for entry in os.scandir(transcripts_root())
+            if entry.is_dir(follow_symlinks=False)
+        ]
     except OSError:
         return False
     if not names:
@@ -614,7 +622,9 @@ def run_other(db, command: str, options, as_json: bool) -> None:
     else:
         from tabstop.cli.commands import edit
 
-        edit.correct(db, command, options.id, getattr(options, "yes", False))
+        if not edit.correct(db, command, options.id, getattr(options, "yes", False)):
+            emit.flush()
+            sys.exit(3)  # the erase is done in the store, but some imported copies are pending
 
 
 def main() -> None:

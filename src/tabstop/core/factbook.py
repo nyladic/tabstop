@@ -11,8 +11,9 @@ the same for the tests line and for Blocked, and it is by project and folder, ne
 many narrow test commands still give one verdict.
 """
 
-import json
 import sqlite3
+
+from tabstop.core import jsontext
 
 PASSED = ("passed", "output says passed")
 FAILED = ("failed", "output says failed")
@@ -26,7 +27,7 @@ def names_of(rows) -> list[str]:
     """The failing test names of a set of runs, in order and without repeats."""
     found: dict[str, None] = {}
     for row in rows:
-        found.update(dict.fromkeys(json.loads(row["failed_tests"] or "[]")))
+        found.update(dict.fromkeys(jsontext.loads(row["failed_tests"] or "[]")))
     return list(found)
 
 

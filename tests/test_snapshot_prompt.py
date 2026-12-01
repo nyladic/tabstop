@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import readlib
+from linkkit import make_link
 from readlib import Case, hook_home, new
 from tabstop.core import readdelta
 
@@ -24,7 +25,7 @@ class Prompt(Case):
         for repo in (repo_a, repo_b):
             (repo / ".git").mkdir(parents=True)
         alias = self.dir / "alias"
-        alias.symlink_to(repo_a)
+        make_link(alias, repo_a)
         a, _b = str(repo_a.resolve()), str(repo_b.resolve())
         self.talk("a1", a, "tabstop open: ALPHA TEXT", uuids=["r7-al"])
         self.read()
@@ -45,7 +46,7 @@ class Prompt(Case):
             *_args, **_kwargs
         ):  # the alias moves after the pre-check, before the snapshot is built
             alias.unlink()
-            alias.symlink_to(repo_b)
+            make_link(alias, repo_b)
             return ""
 
         asked = []

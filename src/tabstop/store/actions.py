@@ -1,6 +1,8 @@
 """Record what the user does to a note or message: forget, unforget and erase."""
 
 import sqlite3
+import time
+from collections import namedtuple
 from collections.abc import Callable
 from datetime import datetime, timezone
 
@@ -87,7 +89,7 @@ def erase(
     now: datetime | None = None,
     strict: bool = False,
     files: Callable[[set[str]], None] | None = None,
-) -> bool:
+) -> "EraseResult":
     """Remove a note's text and its source message from this store's files for good, keeping only
     the ID. Dependent saved reports always go. A colliding ID raises and nothing changes; an erased
     ID is a success that changes nothing. Otherwise the text is scrubbed and the erase is recorded,
@@ -97,8 +99,10 @@ def erase(
     erase.
 
     The old bytes of the text stay in the store's journal until a checkpoint truncates it. The
-    erase transaction marks one as owed, and this returns False when a reader still holds the
-    journal, so the caller can say so. Whoever opens the store next retries until the mark clears.
+    erase transaction marks one as owed, and the result's `journal_clean` is False when a reader
+    still holds the journal, so the caller can say so. Its `files_done` is False when the imported
+    files could not all be blanked, or the lock was held elsewhere, so the record is erased but
+    some copies are pending and the next open retries.
 
     `files` blanks the same text in files kept outside the store. It is given the IDs of every
     erased note and of every message such a note was written in. The erase transaction first
@@ -114,7 +118,9 @@ def erase(
 
         if not admit_erase(db, ref, strict):
             db.execute("COMMIT")
-            return True
+            # an erased ID owes nothing new, but files may still be owed from the first erase
+            files_done = files is None or settle_files(db, files, force=True)
+            return EraseResult(True, files_done)
         if not codex_store.erase(
             db, ref
         ):  # a Codex message is remembered by a fingerprint, not its ID
@@ -127,9 +133,21 @@ def erase(
     except BaseException:  # a cut-off process rolls back too
         db.execute("ROLLBACK")
         raise
+    files_done = True
     if files is not None:
-        settle_files(db, files)
-    return checkpoint.settle(db, checkpoint.ERASE_WAIT_MS)
+        files_done = settle_files(db, files, force=True)
+    return EraseResult(checkpoint.settle(db, checkpoint.ERASE_WAIT_MS), files_done)
+
+
+class EraseResult(namedtuple("EraseResult", ["journal_clean", "files_done"])):
+    """What an erase finished. The record is erased in either case. A plain namedtuple, because a
+    typing.NamedTuple class loads ast on Python 3.14, which a hook must not import."""
+
+    __slots__ = ()
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.journal_clean and self.files_done)
 
 
 FILES_OWED = "files_owed"
@@ -144,16 +162,35 @@ def owe_files(db: sqlite3.Connection) -> None:
     )
 
 
-def settle_files(db: sqlite3.Connection, files: Callable[[set[str]], None]) -> bool:
+FILES_FAILED_AT = "files_failed_at"  # the owed erase retry
+NAMES_FAILED_AT = "names_failed_at"  # the one-time clean-up of erased names, kept apart
+FILES_RETRY_SECONDS = 600
+
+
+def backed_off(db: sqlite3.Connection, stamp: str = FILES_FAILED_AT) -> bool:
+    """Whether the imported files failed within the last ten minutes, so an ordinary open leaves
+    them alone. The erase retry and the legacy clean-up of erased names each have their own stamp,
+    so a clean-up that keeps failing never holds back an owed erase."""
+    from .meta import meta_value
+
+    failed = meta_value(db, stamp)
+    return bool(failed and 0 <= time.time() - failed < FILES_RETRY_SECONDS)
+
+
+def settle_files(db: sqlite3.Connection, files: Callable[..., None], force: bool = False) -> bool:
     """Blank the erased text in the files kept outside the store, when a rewrite is owed. Holds the
     write lock, so two erases never replace the same file at once, and clears the mark only if no
     erase landed since it was read. False when the lock is held elsewhere, to try on the next open.
-    """
+    A rewrite that failed because a file could not be read or replaced is not tried again by an
+    ordinary open for ten minutes, so one unreadable file does not make every open scan them all.
+    The time of the failure is in the store's meta table. The erase itself passes `force`."""
     from .meta import meta_value
     from .states import erased_sources
 
     if not meta_value(db, FILES_OWED):
         return True
+    if not force and backed_off(db):
+        return False
     try:
         db.execute("BEGIN IMMEDIATE")
     except sqlite3.OperationalError:
@@ -163,11 +200,31 @@ def settle_files(db: sqlite3.Connection, files: Callable[[set[str]], None]) -> b
         if seen:
             files(erased_sources(db))
             db.execute("UPDATE meta SET value = 0 WHERE key = ? AND value = ?", (FILES_OWED, seen))
+            db.execute("DELETE FROM meta WHERE key = ?", (FILES_FAILED_AT,))
         db.execute("COMMIT")
+    except OSError:  # a file could not be read or replaced, so the rewrite stays owed for later
+        db.execute("ROLLBACK")
+        _note_failure(db)
+        return False
     except BaseException:
         db.execute("ROLLBACK")
         raise
     return True
+
+
+def _note_failure(db: sqlite3.Connection) -> None:
+    """Record when the rewrite last failed. Failing to record it only means one more try."""
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+            "value = excluded.value",
+            (FILES_FAILED_AT, int(time.time())),
+        )
+        db.execute("COMMIT")
+    except sqlite3.Error:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
 
 
 def admit_erase(db: sqlite3.Connection, ref: str, strict: bool) -> bool:

@@ -7,7 +7,6 @@ every rollout is opened only after its row is admitted.
 """
 
 import hashlib
-import json
 import os
 import re
 import shlex
@@ -19,7 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tabstop.core import textclean
+from tabstop.core import jsontext, textclean
 from tabstop.core.projects import EVERYTHING, event_in_scope, locate
 from tabstop.ingest.transcript import Event, OutOfTime, is_automated, without_footer
 
@@ -219,7 +218,7 @@ def spawned_by(source) -> str | None:
     if "subagent" not in str(source or ""):
         return None
     try:
-        found = json.loads(source)["subagent"]["thread_spawn"]["parent_thread_id"]
+        found = jsontext.loads(source)["subagent"]["thread_spawn"]["parent_thread_id"]
     except (ValueError, KeyError, TypeError):
         return ""
     return found if isinstance(found, str) else ""
@@ -412,7 +411,7 @@ def first_record(file, adm: Admission) -> tuple[str, str, str]:
             else ("pending", "", "")
         )
     try:
-        entry = json.loads(data)
+        entry = jsontext.loads(data)
     except ValueError:
         entry = None
     payload = (
@@ -728,7 +727,7 @@ def scan_codex(
         line_start, offset = offset, end
         scan.settled = end
         try:
-            entry = json.loads(data)
+            entry = jsontext.loads(data)
             if not isinstance(entry, dict):
                 raise ValueError("not an object")
         except ValueError:

@@ -1,6 +1,5 @@
 """The session-start hook: the card, the note instruction and what the reader still owes."""
 
-import json
 import os
 import re
 import shlex
@@ -9,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from tabstop.core import projects
+from tabstop.core import jsontext, projects
 from tabstop.core.examples import example
 from tabstop.hooks.catchup import backlog_line, read_own
 from tabstop.hooks.delivery import acknowledge
@@ -21,6 +20,7 @@ from tabstop.hooks.guard import (
     hook_json,
     limit_queries,
     proof_line,
+    record_hook_failure,
 )
 from tabstop.ingest import reader
 from tabstop.store import connection, errors, refs, scope, sources
@@ -176,7 +176,7 @@ def hook(stdin: str) -> None:
     )
     dog.timer.start()
     try:
-        data = json.loads(stdin)
+        data = jsontext.loads(stdin)
         db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)
         try:
             context = start_session(db, data, dog, said, deadline, hard)
@@ -185,6 +185,7 @@ def hook(stdin: str) -> None:
     except errors.SchemaMismatch:  # `tabstop status` opens the same store, so it fails too
         context = "" if said else NEWER_STORE_SESSION
     except Exception:
+        record_hook_failure("hook")
         context = (
             "" if said else FAILED_SESSION
         )  # after the text was written a failure adds nothing

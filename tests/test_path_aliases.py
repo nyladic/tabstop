@@ -18,6 +18,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+from linkkit import make_link
 from tabstop.core import projects
 from tabstop.render import text
 from tabstop.store import paths
@@ -34,7 +35,7 @@ class Aliases(unittest.TestCase):
         self.real = self.base / "real"
         (self.real / "shop").mkdir(parents=True)
         self.link = self.base / "link"
-        self.link.symlink_to(self.real)
+        make_link(self.link, self.real)
 
     def test_a_home_reached_through_a_link_still_prints_with_a_tilde(self):
         for home in (str(self.link), str(self.real)):

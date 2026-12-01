@@ -8,13 +8,12 @@ so its repos show wherever they are, except inside a folder they ignored, which 
 never named.
 """
 
-import json
 import os
 import re
 import shlex
 from pathlib import Path
 
-from tabstop.core import projects
+from tabstop.core import jsontext, projects
 from tabstop.core.agents import known_time, parse_time, utc_text
 
 SHORT = 7
@@ -71,7 +70,7 @@ def read(path: Path, keys: set) -> dict | None:
                 if not named or base(named.group(1)) not in agents:
                     continue
                 try:
-                    line = json.loads(text)
+                    line = jsontext.loads(text)
                 except ValueError:
                     continue
                 if not valid(line):

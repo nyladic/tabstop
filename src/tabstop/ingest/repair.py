@@ -11,7 +11,7 @@ step is safe to run twice, and a kill loses at most one file.
 import hashlib
 from pathlib import Path
 
-from tabstop.core import testparse, testruns
+from tabstop.core import safewalk, testparse, testruns
 from tabstop.core.notes import parse_reply
 from tabstop.core.projects import Scope, locate
 from tabstop.ingest.transcript import Counts, scan_claude, without_footer
@@ -165,14 +165,7 @@ def subagent_files(main: Path) -> list[Path]:
     """List the subagent transcripts of one session, which hold test runs credited to the session's
     main transcript.
     """
-    try:
-        return sorted(
-            entry
-            for entry in (main.with_suffix("") / "subagents").iterdir()
-            if entry.suffix == ".jsonl" and entry.is_file()
-        )
-    except OSError:
-        return []
+    return safewalk.subagent_files(main)
 
 
 def judge_again(db, shown: str, scan, _scope=None) -> None:
@@ -524,15 +517,13 @@ def run(db) -> None:
                 # turned off holds back only itself, not the steps after it.
                 if not step(db):
                     continue
-                transactions.begin(db)
-                meta.set_meta(db, mark, 1)
-                db.execute("COMMIT")
+                with transactions.writing(db):
+                    meta.set_meta(db, mark, 1)
         return
     strip_footers(db)
     _, failed = rescan(db)
     if failed:
         return  # the next reader tries again; finished sources are already marked
-    transactions.begin(db)
-    meta.set_meta(db, DONE, 1)
-    db.execute("COMMIT")
+    with transactions.writing(db):
+        meta.set_meta(db, DONE, 1)
     run(db)

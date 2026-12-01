@@ -96,7 +96,7 @@ What you turn on is a project, meaning a git repository (its worktrees count as 
 
 Only the lines that ran in a chosen project are stored, judged by the folder each line itself ran in, even from a session that also worked elsewhere (home, `/` and temporary folders belong to no project).
 
-A conversation is opened only when the folder Claude Code filed it under is exactly the project's, a worktree's or a real subfolder's name (four levels down at most, while `.git`, `node_modules`, virtual environments, `dist`, `build` and hidden folders are skipped). A folder is never opened if one of these is true of it.
+Claude Code's history is not followed through links. A project folder there that is a symbolic link is skipped, and `tabstop status` says how many, as in "1 linked folder skipped". A conversation is opened only when the folder Claude Code filed it under is exactly the project's, a worktree's or a real subfolder's name (four levels down at most, while `.git`, `node_modules`, virtual environments, `dist`, `build` and hidden folders are skipped). A folder is never opened if one of these is true of it.
 
 - merely looks alike
 - has a name that two different folders share
@@ -161,7 +161,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 
 `install`, `uninstall`, `ignore`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
-- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that holds a real `.git` directory of its own, so a `.git` symlink or file, as in a worktree, gets no fallback, and git runs with every repository and config environment variable removed, no pager and no signature check). A `!` and "need you" appear only for a project active in the last 7 days, while `status` and `check` still show an older project's tests line. Tabstop's own note-format problems are shown by `status --all`, not here
+- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `!` and "need you" appear only for a project active in the last 7 days, while `status` and `check` still show an older project's tests line. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: one project's current work, with the newest decisions, rules and commits, newest first, one line on the test runs of the newest day (`--tests` lists every command), and `--all` shows every row, `--decisions`, `--rules`, `--commits` and `--tests` show one kind in full, `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
@@ -185,6 +185,7 @@ Every command uses one table, as `grep` and `ripgrep` do. A [JSON contract 2](#j
 - `0`: it worked, including a search or list that found nothing
 - `1`: a check found a problem, which today only `tabstop check` reports, for untested edits or a failed last run
 - `2`: a usage error, an unknown project, ID or folder, `check`, `agents` or `resume` while Tabstop is off, a refused terminal check, or a store that could not be opened. While Tabstop is off, the other reading commands say how to turn it on and exit 0
+- `3`: `tabstop erase` removed the text from the store, but some imported copies could not be blanked yet, so the next command that opens the store for writing tries again
 - `130`: you stopped it with Ctrl-C
 
 ### Environment
@@ -194,6 +195,7 @@ Every command uses one table, as `grep` and `ripgrep` do. A [JSON contract 2](#j
 - `CLAUDE_CONFIG_DIR`: Claude Code's folder, by default `~/.claude`
 - `CODEX_HOME`: Codex CLI's folder, by default `~/.codex`
 - `TABSTOP_OFF`: set to `1`, the hooks do nothing
+- `TABSTOP_DEBUG`: set to `1`, a hook that fails prints one line to stderr. Every failed hook is also noted, without its message, in `hook-errors.log` beside the store. The log is appended to under a lock and starts over after 100,000 bytes.
 - `TABSTOP_SNAPSHOT_TRACE`: the agent-snapshot trace file `tabstop resume` reads, by default `~/.local/share/agent-snapshots/trace.jsonl`
 
 ### status
@@ -253,7 +255,7 @@ $ echo $?
 - Exit 1 means code edits are recorded and either no passing run came after the last of them, or the newest run that passed or failed came after the last code edit and failed. A failed run with no code edit recorded gives exit 0, because there is nothing to prove, and so does a failed run that a later passing run followed.
 - Exit 2 means an error (an unknown project, Tabstop off, or a refused snapshot).
 
-Docs edits need no test run. A file is documentation by its file ending alone, compared without case. The endings are `.md`, `.markdown`, `.mdx`, `.rst`, `.txt` and `.adoc`. A docs edit never makes the tests stale or unrun and is never named as a changed file.
+Docs edits need no test run. A file is documentation by its file ending alone, compared without case. The endings are `.md`, `.markdown`, `.mdx`, `.rst`, `.txt` and `.adoc`. One exception applies to `.txt` files. A file named like `requirements*.txt`, `constraints*.txt` or `CMakeLists.txt`, or any `.txt` file under a folder named `tests`, `fixtures`, `testdata`, `requirements` or `constraints`, is code. A docs edit never makes the tests stale or unrun and is never named as a changed file.
 
 When docs changed after the pass, the line reads `passed after the last code edit at 15:50, only docs changed since`, and with only docs ever edited `check` says `Only docs edited in api, so no test run is needed.` and exits 0. Docs edits still count as edits everywhere else, such as a run's edit count in `tabstop agents`, whose tests line follows the same rule.
 
@@ -537,7 +539,9 @@ $ tabstop erase dfa07abf9 --yes
 Erased dfa07abf9. This cannot be undone. The session's own transcript, kept by Claude Code or Codex, may still hold it.
 ```
 
-`forget` hides a note and undoes what it did, and its record stays. `erase` removes the text from Tabstop's store, and erasing a note also removes its message and every other note written in that message, in the store and in the `imports` files. The record is erased in one step, and the imported files are rewritten right after, one at a time. If that is cut off, the record stays erased, and a later Tabstop command that opens the store for writing, such as `tabstop status`, finishes the files. Erase says when files are still waiting, and `tabstop status` tries again. The session's own transcript, kept by Claude Code or Codex, may still hold it.
+`forget` hides a note and undoes what it did, and its record stays. `erase` removes the text from Tabstop's store, and erasing a note also removes its message and every other note written in that message, in the store and in the `imports` files. The record is erased in one step, and the imported files are rewritten right after, one at a time. If that is cut off, the record stays erased, and a later Tabstop command that opens the store for writing, such as `tabstop status`, finishes the files. Erase says when files are still waiting and exits 3, and a later command tries again, at most once every ten minutes. The session's own transcript, kept by Claude Code or Codex, may still hold it.
+
+Imported files are JSONL, one record per line, and an erase reads them line by line, never as one document. When an erase is owed, it removes every line that Tabstop's JSON reader cannot parse, whatever the reason, whether a byte that is not UTF-8, a syntax error or nesting too deep. Such a line may hold part of the erased text and cannot be read to tell. A real transcript never comes near the nesting limit, so this costs nothing in practice. A line that parses is decoded, and the erased IDs are checked on the decoded values, so an ID written with JSON unicode escapes is found. A line that parses and is unrelated stays. A pretty-printed file is read the same way, so none of its lines parse alone and an owed erase empties it. When no erase is owed, no line is removed. This applies to every file in the imports folder, including one that holds nothing of the erased note, because a line that cannot be read cannot be shown to be unrelated. If a file cannot be read or replaced, the rewrite stays owed, and an ordinary command tries it again at most once every 10 minutes.
 
 An ID that two different records share names neither of them, so these commands refuse it rather than guess.
 
@@ -558,7 +562,7 @@ Nothing new from that folder is stored. What was already stored stops showing bu
 
 - **Your Claude Code settings.** Three hooks (session start, prompt and stop), marked `# tabstop-hook`, go in `<folder>/.claude/settings.local.json` for each folder you install. `uninstall --global` removes the ones an older version put in `~/.claude/settings.json`. If `CLAUDE_CONFIG_DIR` is set, that folder is used instead of `~/.claude`. A folder's `.claude` or settings file that is a link leading outside the folder is refused, and nothing changes. A link that stays inside the folder, or one for `~/.claude/settings.json`, is written through. The path is resolved once and written exactly, so a link that appears there after the check is refused too. With `--status-style`, `outputStyle` goes in the same file and the style goes in `<folder>/.claude/output-styles/tabstop-status.md`.
 - **`~/.local/share/tabstop/tabstop.db`.** The database, with file mode 0600 in a 0700 folder. A store from an older version opens as it was. Tables that older versions used for saved reports stay in it, unused, and nothing reads them.
-- **`~/.local/share/tabstop/imports/`.** Notes an older version kept from its history import. They are still read, and `tabstop erase` still blanks them, under the store's write lock and only after the erase is recorded. A refused erase leaves them as they were.
+- **`~/.local/share/tabstop/imports/`.** Notes an older version kept from its history import. They are still read, and `tabstop erase` still blanks them, under the store's write lock and only after the erase is recorded. A refused erase leaves them as they were. Each file holds one record per line. Every version that wrote these files wrote a single line with `json.dumps` and no indentation (version 0.3.0 and the older code kept in `tests/legacy`), so Tabstop reads them line by line and never as one document.
 - **`~/.local/share/tabstop/backups/`.** One copy of a settings file that already had something in it, made before Tabstop first changed it. Tabstop tells you when it makes one.
 
 It reads Claude Code's transcripts in `~/.claude/projects`, or `projects` inside `CLAUDE_CONFIG_DIR` if that is set. Next to the database, SQLite keeps its `-wal` and `-shm` files and Tabstop a `.reader.lock` file. Temporary files next to a settings file while it is rewritten exist only while a command runs. It writes nothing else.

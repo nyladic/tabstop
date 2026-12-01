@@ -25,7 +25,7 @@ AI coding sessions end mid-task. The next one starts from zero, and across sever
 - new Claude Code sessions start knowing it, so you don't re-explain
 - whether tests passed after Claude Code's last edit (`tabstop check` for hooks and CI)
 
-Claude Code sessions are read through hooks. Codex CLI sessions are read from their transcripts, as Tabstop installs no Codex hooks yet, and only after you run `tabstop install --codex`. Tabstop calls no model, has no telemetry, sync or update check of its own, and it runs your `git`.
+Claude Code sessions are read through hooks. Codex CLI sessions are read from their transcripts, as Tabstop installs no Codex hooks yet, and only after you run `tabstop install --codex`. Tabstop calls no model, has no telemetry, sync or update check of its own, and it runs your `git` read-only, with no `GIT_` variables and with hooks, file monitors, signature checks, diff programs and credential helpers switched off. Git finds a folder's repository as it normally does, so a submodule, a linked worktree, a repository with a separate git directory and a folder inside a repository all work. A repository that is your home folder, or holds it, such as a dotfiles repository, is refused, and git never looks above your home folder. A repository whose own config, or a file it includes, names a clean, smudge or process filter is not asked for its status or diff, which show as unknown, while a filter in your global or system config, such as git-lfs, still works. Linked transcripts are not read, and a link shows as a read error saying so. Project folders, session folders and `subagents` folders that are links are skipped as well, though the transcripts folder you set is followed.
 
 Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
 
@@ -41,7 +41,7 @@ uv tool install git+https://github.com/nyladic/tabstop
 pipx install git+https://github.com/nyladic/tabstop
 ```
 
-Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.3.0`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
+Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.3.1`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
 
 ## Quickstart
 
@@ -105,3 +105,5 @@ Tabstop makes no network calls itself. It imports no network library, has no tel
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).

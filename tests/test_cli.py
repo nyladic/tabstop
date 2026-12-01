@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tabstop.ingest.reader as tabstop_reader
 from fake import FakeSession
 from fake import seed as fake_seed
+from linkkit import make_link
 from tabstop.cli import help
 from tabstop.cli.commands import search
 from tabstop.core import textclean
@@ -51,7 +52,7 @@ def tool_path(folder, with_tabstop):
     for tool in ("git", "sh"):
         found = shutil.which(tool)
         if found and not (folder / tool).exists():
-            (folder / tool).symlink_to(found)
+            make_link(folder / tool, found)
     stub = folder / "tabstop"
     if with_tabstop and not stub.exists():
         stub.write_text("#!/bin/sh\n")
@@ -163,7 +164,7 @@ class FixtureFolder(unittest.TestCase):
         deep = long.joinpath(*["a-long-folder-name"] * 6)
         deep.mkdir(parents=True)
         link = long / "link"
-        link.symlink_to(deep)
+        make_link(link, deep)
         case = CliTest("setUp")
         with mock.patch.object(tempfile, "tempdir", str(link)):
             case.setUp()
@@ -265,6 +266,34 @@ class Install(CliTest):
         self.assertIn(" prompt ", hooks["UserPromptSubmit"][0]["hooks"][0]["command"])
         self.assertIn(" stop ", hooks["Stop"][0]["hooks"][0]["command"])
         self.assertEqual(hooks["Stop"][0]["hooks"][0]["timeout"], 5)
+
+    def test_an_odd_settings_value_never_crashes_install(self):
+        path = self.dir / ".claude" / "settings.local.json"
+        path.parent.mkdir(exist_ok=True)
+        odd = [[], ["default"], {}, {"a": 1}, 5, 1.5, True, "", None, "other"]
+        for value in odd:
+            for flags in ((), ("--status-style",)):
+                with self.subTest(value=value, flags=flags):
+                    path.write_text(json.dumps({"outputStyle": value, "model": "x"}))
+                    done = self.run_tabstop("install", str(self.dir), *flags, tty=True)
+                    self.assertNotIn("Traceback", done.stderr)
+                    saved = json.loads(path.read_text())
+                    if done.returncode:  # refused before any write
+                        self.assertEqual(saved, {"outputStyle": value, "model": "x"})
+                    else:
+                        self.assertIn("hooks", saved)
+
+    def test_an_odd_hooks_value_is_refused_without_a_crash(self):
+        path = self.dir / ".claude" / "settings.local.json"
+        path.parent.mkdir(exist_ok=True)
+        for value in (None, [], "x", 5, {"Stop": None}, {"Stop": [None]}):
+            with self.subTest(value=value):
+                text = json.dumps({"hooks": value})
+                path.write_text(text)
+                done = self.run_tabstop("install", str(self.dir), tty=True)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(path.read_text(), text)
 
     def test_keeps_what_was_there_and_never_adds_twice(self):
         (self.dir / ".claude").mkdir()
@@ -402,7 +431,7 @@ class Install(CliTest):
         path.parent.mkdir()
         real = self.dir / "dotfiles.json"
         real.write_text("{}")
-        path.symlink_to(real)
+        make_link(path, real)
         old_global_install(self.env, self.dir)
         self.assertTrue(path.is_symlink())
         self.assertIn("hooks", json.loads(real.read_text()))

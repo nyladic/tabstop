@@ -248,6 +248,12 @@ false for the marker given to a key with nothing after it, which is not a secret
 _Value = namedtuple("_Value", ["outer_first", "outer_last", "first", "last", "quoted", "pure"])
 
 
+def key_kind(key: str) -> str:
+    """What a name such as a flag or a variable names, read as whole words, so `--no-auth` and
+    `--token-count` are settings and `--auth-token` is a credential."""
+    return _kind(key)
+
+
 def _kind(key: str) -> str:  # noqa: PLR0911 - each early return names one verdict
     """What the key names. A header (authz or cookie), a credential (cred), an authentication
     setting that holds a credential only when its value looks like one (authkey), or nothing."""

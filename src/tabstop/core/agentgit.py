@@ -4,8 +4,10 @@ import os
 import subprocess
 from datetime import timedelta
 
+from tabstop.core import gitrun
+
 TIMEOUT = 2
-ENV = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+ENV = {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
 
 
 class Unknown(Exception):
@@ -39,25 +41,29 @@ class Tree:
         start = (since - timedelta(days=1)).isoformat()
         log = self._git(
             "log",
+            "-z",
             "--first-parent",
             f"--since={start}",
             "--name-only",
-            "--format=%x01%h %at",
+            "--format=%x00%x00%h %at",
             check=False,
         )
-        self.log = [_commit(chunk) for chunk in log.split("\x01") if chunk.strip()]
+        self.log = _commits(log)
 
     def _git(self, *args, check: bool = True, stdin: str | None = None) -> str:
         try:
-            done = subprocess.run(
-                ["git", "-C", self.worktree, *args],
-                capture_output=True,
-                text=True,
-                env=ENV,
+            done = gitrun.run(
+                self.worktree,
+                *args,
                 timeout=TIMEOUT,
-                input=stdin,
-                errors="replace",
+                check=False,
+                extra_env=ENV,
+                stdin=stdin,
             )
+        except gitrun.UnsafeConfig as error:
+            raise Unknown("unsafe-config") from error
+        except FileNotFoundError as error:
+            raise Unknown("not-git") from error
         except (OSError, subprocess.TimeoutExpired) as error:
             raise Unknown("git-timeout") from error
         if done.returncode and check:
@@ -77,10 +83,30 @@ class Tree:
         return {sha: " commit " in line for sha, line in zip(shas, out.splitlines(), strict=False)}
 
 
-def _commit(chunk: str) -> tuple[str, float, list[str]]:
-    head, *names = chunk.splitlines()
-    sha, _, stamp = head.partition(" ")
-    return sha, float(stamp or 0), [name for name in names if name]
+def _commits(log: str) -> list[tuple[str, float, list[str]]]:
+    """Read `git log -z --name-only` written with the format `%x00%x00%h %at`. Each commit opens
+    with two empty pieces and then its head. A path is never empty, since a name cannot hold a NUL,
+    so two empty pieces in a row mark a head whatever bytes a path starts with. Git puts one
+    newline before a commit's first path, and that one goes, never more."""
+    found: list[tuple[str, float, list[str]]] = []
+    empties, first = 0, False
+    for piece in log.split("\0"):
+        if not piece:
+            empties += 1
+        elif empties >= 2:
+            sha, _, stamp = piece.partition(" ")
+            try:
+                at = float(stamp or 0)
+            except ValueError:
+                at = 0.0
+            found.append((sha, at, []))
+            first, empties = True, 0
+        else:
+            empties = 0
+            if found:
+                found[-1][2].append(piece.removeprefix("\n") if first else piece)
+                first = False
+    return found
 
 
 def changes(tree: Tree, edited: dict[str, float]) -> dict:

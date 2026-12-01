@@ -27,7 +27,7 @@ from tabstop.cli.settings import (
     write_settings,
 )
 from tabstop.cli.target import refuse_target
-from tabstop.core import projects, textclean
+from tabstop.core import gitrun, projects, textclean
 from tabstop.core.projects import HOOK_MARK, is_inside
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
@@ -112,11 +112,14 @@ def style_before(settings: dict) -> int:
     own shape, apart from a key that is not there."""
     if "outputStyle" not in settings:
         return store_scope.STYLE_ABSENT
+    value = settings["outputStyle"]
+    if value is not None and not isinstance(value, str):
+        return store_scope.STYLE_ABSENT  # a list or object is no style, and is never a dict key
     return {
         None: store_scope.STYLE_NULL,
         "default": store_scope.STYLE_DEFAULT,
         style.STYLE_NAME: store_scope.STYLE_OURS,
-    }.get(settings["outputStyle"], store_scope.STYLE_ABSENT)
+    }.get(value, store_scope.STYLE_ABSENT)
 
 
 def write_style(target: Path, folder: str, retry: str) -> None:
@@ -323,22 +326,24 @@ def git_tracks(target: Path) -> bool | None:
     left out so none can point it at another repository. A folder that is no repository does not
     track it. Any other trouble, such as git missing or a failed run, returns None, and the caller
     keeps the file."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env["LC_ALL"] = "C"
     try:
-        done = subprocess.run(
-            ["git", "-C", str(target.parent), "ls-files", "--error-unmatch", "--", target.name],
-            capture_output=True,
-            text=True,
+        done = gitrun.run(
+            str(target.parent),
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            target.name,
             timeout=10,
             check=False,
-            env=env,
+            extra_env={"LC_ALL": "C"},
         )
+    except gitrun.NotRepository:
+        return False
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode == 0:
         return True
-    if done.returncode == 1 or "not a git repository" in done.stderr:
+    if done.returncode == 1:
         return False
     return None
 
@@ -471,7 +476,7 @@ def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear
         target = refuse_outside_link(path, place, retry) if place else path
         if place and place != os.path.realpath(folder or "") and not target.exists():
             continue  # a file install changed that is gone has nothing to take out
-        loaded.append((place, target, read_settings(target, retry)))
+        loaded.append((place, target, read_settings(target, retry, strict=False)))
     if folder and not was_on(folder, [settings for _, _, settings in loaded]):
         shown = text.printable(text.tilde(projects.project_root(folder)))
         fail(

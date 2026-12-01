@@ -3,7 +3,6 @@
 import hashlib
 import os
 import sqlite3
-import stat as stat_module
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,10 +11,11 @@ from tabstop.core.projects import (
     Scope,
     locate,
 )
+from tabstop.core.safeopen import open_regular
 from tabstop.ingest.transcript import Counts, OutOfTime, scan_claude
 
 from .meta import meta_value, next_seq
-from .paths import is_rollout, owning_session
+from .paths import owning_session
 from .scope import ignored_paths, note_skips, readable, scope_folders
 from .states import erased_event_refs
 from .transactions import begin
@@ -163,20 +163,10 @@ def keep_subagent_batch(db, path, scan, stat, seen, generation, fresh=False) -> 
 @contextmanager
 def source_file(path):
     """Open a source for reading and lend it to the helpers below, which never close it. A Codex
-    rollout is opened once, by file descriptor, without following a link, and that one descriptor is
-    used for the whole batch; a Claude transcript is opened by path.
+    rollout or Claude transcript is opened once, by file descriptor, without following a link, and
+    that one descriptor is used for the whole batch.
     """
-    if is_rollout(path):
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            if not stat_module.S_ISREG(os.fstat(fd).st_mode):
-                raise OSError(f"{path} is not a regular file")
-            file = os.fdopen(fd, "rb")
-        except BaseException:
-            os.close(fd)
-            raise
-    else:
-        file = Path(path).open("rb")  # noqa: SIM115 (closed in the finally below)
+    file = open_regular(path)
     try:
         yield file
     finally:

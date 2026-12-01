@@ -13,6 +13,7 @@ from tabstop.core.projects import (
 from tabstop.core.slim import dataclass
 from tabstop.ingest.transcript import Counts, OutOfTime, Scan, scan_claude
 
+from . import transactions
 from .ingest import record_problem, store_event, store_work
 from .meta import TOOL, meta_value
 from .paths import owning_session, testruns_module
@@ -308,7 +309,7 @@ def commit_batch(
         db.execute("COMMIT")
         return True
     except BaseException:
-        db.execute("ROLLBACK")
+        transactions.rollback(db)
         raise
 
 

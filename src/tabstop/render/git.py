@@ -16,15 +16,10 @@ def git_output(folder: str, *args: str) -> str | None:
     """Run one git command, or return None when it cannot answer."""
     import subprocess  # not on the hook path
 
+    from tabstop.core import gitrun
+
     try:
-        return subprocess.run(
-            ["git", "-C", folder, *args],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=2,
-            check=True,
-        ).stdout
+        return gitrun.run(folder, *args).stdout
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -33,27 +28,19 @@ LAST_COMMIT_TIMEOUT = 1.0  # seconds for one lookup
 LAST_COMMIT_BUDGET = 1.5  # seconds for all the lookups of one overview
 
 
-def _clean_environment(root: str) -> dict:
-    """The environment git runs in: every GIT_* variable is removed, since any of them can change
-    which repository git reads or what it shows, and git is told not to look above the root's
-    parent."""
-    import os
+def _clean_environment() -> dict:
+    """The environment git runs in, see `gitrun.clean_environment`."""
+    from tabstop.core import gitrun
 
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env["GIT_CEILING_DIRECTORIES"] = str(Path(root).parent)
-    return env
+    return gitrun.clean_environment()
 
 
-def _own_git_directory(root: str) -> bool:
-    """Whether the root holds a real `.git` directory of its own: not a symlink, not a gitfile (a
-    worktree's pointer), which could lead outside the folder."""
-    import os
-    import stat
+def _own_git_directory(root: str, timeout: float) -> bool:
+    """Whether git finds a usable repository for the root, see `gitrun.owns_repository`, within
+    `timeout` seconds."""
+    from tabstop.core import gitrun
 
-    try:
-        return stat.S_ISDIR(os.lstat(os.path.join(root, ".git")).st_mode)
-    except OSError:
-        return False
+    return gitrun.owns_repository(root, timeout=timeout)
 
 
 def _bounded_log(root: str, room: float) -> str | None:
@@ -63,33 +50,33 @@ def _bounded_log(root: str, room: float) -> str | None:
     import signal
     import subprocess
 
+    from tabstop.core import gitrun
+
     try:
         process = subprocess.Popen(
-            [
-                "git",
-                "--no-pager",
-                "-C",
+            gitrun.command(
                 root,
-                "-c",
-                "log.showSignature=false",
                 "log",
                 "-1",
                 # A Unix time, since git 2.45 writes UTC as Z, which Python 3.10 cannot read
                 "--format=%h%x00%s%x00%ct",
-            ],
+            ),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
-            text=True,
+            encoding="utf-8",
             errors="replace",
-            env=_clean_environment(root),
+            env=_clean_environment(),
             start_new_session=True,
         )
         out, _ = process.communicate(timeout=room)
     except subprocess.TimeoutExpired:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except OSError:
+            if hasattr(os, "killpg"):  # Windows has no process groups
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+        except (OSError, AttributeError):
             process.kill()
         process.communicate()
         return None
@@ -99,19 +86,25 @@ def _bounded_log(root: str, room: float) -> str | None:
 
 
 def last_commit(root: str, deadline: float | None = None) -> dict | None:
-    """The newest commit of the repository whose own folder is `root`, or None.
+    """The newest commit of the repository that holds the folder `root`, or None.
 
-    One `git log -1`, with the root's parent as git's ceiling so a folder inside another repository
-    never finds it. The answer is whole or None: a failure, a timeout, an empty repository, a spent
-    budget (`deadline`, a time.monotonic() value) or output that does not parse all give None.
+    A project inside a repository shows that repository's commit, as git discovers it, unless the
+    repository is the home folder's own or holds it (see `gitrun.toplevel`), when there is none.
+    One `git log -1` shows it. The answer is whole or None: a failure, a timeout, an empty
+    repository, a spent budget (`deadline`, a time.monotonic() value) or output that does not
+    parse all give None.
     """
     import time
 
     room = LAST_COMMIT_TIMEOUT
     if deadline is not None:
         room = min(room, deadline - time.monotonic())
-    if not root or room <= 0 or not Path(root).is_dir() or not _own_git_directory(root):
+    if not root or room <= 0 or not Path(root).is_dir() or not _own_git_directory(root, room):
         return None
+    if deadline is not None:  # the repository check spent some of the budget
+        room = min(room, deadline - time.monotonic())
+        if room <= 0:
+            return None
     fields = (_bounded_log(root, room) or "").rstrip("\n").split("\x00")
     if len(fields) != 3 or not SHA.fullmatch(fields[0]) or not fields[2].isdigit():
         return None
@@ -186,27 +179,50 @@ def latest_commits(folder: str, most: int | None) -> tuple[list[dict], int]:
     return rows, int(count) if count and count.strip().isdigit() else len(rows)
 
 
-def uncommitted(folder: str) -> int:
+def uncommitted(folder: str) -> int | None:
+    """The count of uncommitted files, or None when git cannot say, as when the repository's
+    config names a filter program."""
     dirty = git_output(folder, "status", "--porcelain")
-    return len(dirty.splitlines()) if dirty else 0
+    return None if dirty is None else len(dirty.splitlines())
 
 
 def repo_since(folder: str, since: str) -> tuple[int, int, str]:
     """Return commits since a note, uncommitted files, and what could not be known.
 
-    The last part is "no commits yet" or "commits unknown", or empty.
+    The last part is "no commits yet", "commits unknown" or "git unknown", or empty. A folder that
+    is in no repository says nothing about git. A repository git must not be asked, as the home
+    folder's own or one whose config names a filter program, says "git unknown" once.
     """
     if not folder or not since or not Path(folder).is_dir():
         return 0, 0, "commits unknown"
+    import subprocess
+
+    from tabstop.core import gitrun
+
+    try:
+        gitrun.toplevel(folder)
+        gitrun.check_filters(folder)
+    except gitrun.NotRepository:
+        return 0, 0, ""
+    except (OSError, subprocess.SubprocessError):  # refused, unsafe or too slow
+        return 0, 0, "git unknown"
+
+    def count(why: str) -> tuple[int, int, str]:
+        files = uncommitted(folder)
+        if files is None:
+            return 0, 0, "uncommitted files unknown" if not why else why + ", files unknown"
+        return 0, files, why
+
     if (
         git_output(folder, "symbolic-ref", "-q", "HEAD") is not None
         and git_output(folder, "rev-parse", "--verify", "-q", "HEAD") is None
     ):
-        return 0, uncommitted(folder), "no commits yet"
+        return count("no commits yet")
     log = git_output(folder, "log", "--oneline", "--first-parent", f"--since={since}")
     if git_output(folder, "rev-parse", "--abbrev-ref", "HEAD") is None or log is None:
-        return 0, uncommitted(folder), "commits unknown"
-    return len(log.splitlines()), uncommitted(folder), ""
+        return count("commits unknown")
+    _none, files, why = count("")
+    return len(log.splitlines()), files, why
 
 
 def commits_after(seen: View, project: str, since: str) -> int | None:

@@ -1,14 +1,15 @@
 """Turn the bytes of a Claude transcript into clean events, without any model."""
 
-import json
 import os
 import re
 import time
 import unicodedata
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.core.notes import ATTEMPT
 from tabstop.core.projects import is_throwaway
+from tabstop.core.safeopen import open_regular
 from tabstop.core.slim import dataclass, field
 from tabstop.ingest import runscan
 
@@ -126,6 +127,46 @@ class Scan:
         ""  # the first valid timestamp among the lines this scan read, "" when none had one
     )
     runs: runscan.RunFacts = field(default_factory=runscan.RunFacts)
+
+    def mark(self) -> tuple:
+        """What this scan holds now, so a line that cannot be settled can be taken back whole."""
+        facts = self.runs
+        lists = (self.events, self.work, self.calls, self.results, self.unplaced)
+        runs = (facts.edits, facts.spawns, facts.returns, facts.turns)
+        dicts = (facts.commits, facts.outcomes, facts.commit_calls)
+        scalars = (self.folder, self.root, self.here, self.turn, self.first_at)
+        run_scalars = (
+            facts.first_at,
+            facts.last_at,
+            facts.first_ref,
+            facts.first_cwd,
+            facts.first_root,
+        )
+        last_turn = list(facts.turns[-1]) if facts.turns else None
+        return (
+            [len(one) for one in lists + runs],
+            [one.position() for one in dicts],
+            scalars,
+            run_scalars,
+            last_turn,
+        )
+
+    def rewind(self, mark: tuple) -> None:
+        """Take back everything added since `mark`, so a rejected line contributes nothing."""
+        facts = self.runs
+        sizes, dicts, scalars, run_scalars, last_turn = mark
+        lists: tuple[list, ...] = (self.events, self.work, self.calls, self.results, self.unplaced)
+        runs: tuple[list, ...] = (facts.edits, facts.spawns, facts.returns, facts.turns)
+        for one, size in zip(lists + runs, sizes):
+            del one[size:]
+        for journal, position in zip((facts.commits, facts.outcomes, facts.commit_calls), dicts):
+            journal.rewind(position)
+        self.folder, self.root, self.here, self.turn, self.first_at = scalars
+        facts.first_at, facts.last_at, facts.first_ref, facts.first_cwd, facts.first_root = (
+            run_scalars
+        )
+        if last_turn is not None:
+            facts.turns[-1][:] = last_turn
 
 
 class OutOfTime(Exception):
@@ -540,18 +581,27 @@ def settle_line(scan: Scan, state: "_Pass", raw: bytes, line_start: int) -> bool
     if scan.first_at and raw.startswith(REQUEST_LOG) and not may_name_a_folder(raw):
         return True  # Claude Code's copy of a request: no folder, no message, nothing kept
     try:
-        entry = json.loads(raw)
+        entry = jsontext.loads(raw)
         if not isinstance(entry, dict):
             raise ValueError("not an object")
+    except jsontext.TooDeep:
+        return True  # valid but too deep to read, so this line holds nothing we can use
     except ValueError:
         scan.error = f"line at byte {line_start} is not valid JSON"
         return False
-    before_first = scan.first_at
+    mark, counted = scan.mark(), state.counts.copy()
     scan.first_at = scan.first_at or valid_timestamp(entry.get("timestamp"))
-    state.take(entry, line_start)
-    if scan.error:
-        scan.first_at = before_first  # this line is not settled, so it is read again
-        return False
+    try:
+        state.take(entry, line_start)
+    except (AttributeError, TypeError, KeyError, IndexError, ValueError):
+        scan.error = "unexpected shape"
+    if scan.error:  # valid JSON of a shape this reader does not know adds nothing and is passed
+        scan.rewind(mark)  # over, so one such line never stops the file for good
+        scan.error = ""
+        state.counts.__dict__.update(counted.__dict__)
+        return True
+    for journal in (scan.runs.commits, scan.runs.outcomes, scan.runs.commit_calls):
+        journal.settle()
     return True
 
 
@@ -597,7 +647,7 @@ def scan_claude(
     state = _Pass(scan, counts, locate, tests_only, waiting)
     offset = start
     lines = 0
-    with path.open("rb") as file:
+    with open_regular(path) as file:
         file.seek(start)
         while True:
             if limit and offset - start >= limit and file.peek(1):

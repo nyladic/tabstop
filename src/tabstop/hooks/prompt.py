@@ -1,16 +1,23 @@
 """The prompt hook: say what is new since the session's previous turn."""
 
 import contextlib
-import json
 import os
 import sqlite3
 import time
 from pathlib import Path
 
-from tabstop.core import projects
+from tabstop.core import jsontext, projects
+from tabstop.core.safeopen import open_regular
 from tabstop.hooks.catchup import PROMPT_SECONDS, backlog_line, read_own
 from tabstop.hooks.delivery import acknowledge
-from tabstop.hooks.guard import FAILED_PROMPT, SELF, Watchdog, hook_json, limit_queries
+from tabstop.hooks.guard import (
+    FAILED_PROMPT,
+    SELF,
+    Watchdog,
+    hook_json,
+    limit_queries,
+    record_hook_failure,
+)
 from tabstop.hooks.session import folder_open, real_folder, session_names
 from tabstop.ingest import reader
 from tabstop.store import connection, meta, scope, sources
@@ -27,7 +34,7 @@ def head_timestamp(path: Path) -> tuple[str, bool, os.stat_result | None]:
     from tabstop.ingest.transcript import valid_timestamp
 
     seen: os.stat_result | None
-    with open(path, "rb") as file:
+    with open_regular(path) as file:
         seen = os.fstat(file.fileno())
         head = file.read(sources.SAMPLE_BYTES)
         after = os.fstat(file.fileno())
@@ -40,7 +47,7 @@ def head_timestamp(path: Path) -> tuple[str, bool, os.stat_result | None]:
     lines = head.split(b"\n")
     for line in lines[:-1] if len(head) >= sources.SAMPLE_BYTES else lines:
         try:
-            entry = json.loads(line)
+            entry = jsontext.loads(line)
         except ValueError:
             continue
         found = valid_timestamp(entry.get("timestamp")) if isinstance(entry, dict) else ""
@@ -254,13 +261,14 @@ def prompt(stdin: str) -> None:
         dog.say(hook_json("UserPromptSubmit", text))
 
     try:
-        data = json.loads(stdin)
+        data = jsontext.loads(stdin)
         db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
         try:
             context = prompt_context(db, data, deadline, hard, write)
         finally:
             db.close()
     except Exception:
+        record_hook_failure("prompt")
         context = (
             "" if said else FAILED_PROMPT
         )  # after the text was written the failure adds nothing

@@ -87,9 +87,12 @@ class Version(unittest.TestCase):
 
         changelog = (ROOT / "CHANGELOG.md").read_text()
         headings = re.findall(r"(?m)^## (.*)$", changelog)
+        if headings[0] == "[Unreleased]":  # fixes waiting for the next version sit above it
+            headings = headings[1:]
+            changelog = changelog.replace("## [Unreleased]", "", 1)
         version = re.escape(tabstop.__version__)
         self.assertRegex(headings[0], rf"^\[{version}\] - 20\d\d-[01]\d-[0-3]\d$")
-        self.assertNotRegex(changelog, r"(?i)unreleased|\[0\.3\.1\]")
+        self.assertNotRegex(changelog, r"(?i)unreleased|\[0\.3\.2\]")
 
 
 class Workflows(unittest.TestCase):

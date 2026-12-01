@@ -1,13 +1,14 @@
 """Subagent intake: what a child's meta file says, and whether its transcript may be opened."""
 
-import json
 import os
 import sqlite3
 import stat as stat_module
 from datetime import datetime
 from pathlib import Path
 
+from tabstop.core import jsontext
 from tabstop.core.clip import stored
+from tabstop.core.safeopen import open_regular
 from tabstop.core.slim import dataclass
 from tabstop.ingest.runscan import top_of
 
@@ -59,9 +60,9 @@ def read_meta(path: Path) -> Meta:
         if not stat_module.S_ISREG(seen.st_mode):
             return Meta({}, "-", False)
         stamp = f"{seen.st_size}:{seen.st_mtime_ns}"
-        with open(name, "rb") as file:
+        with open_regular(name) as file:
             data = file.read(FIRST_RECORD + 1)
-        found = json.loads(data) if len(data) <= FIRST_RECORD else None
+        found = jsontext.loads(data) if len(data) <= FIRST_RECORD else None
     except OSError:
         return Meta({}, "-", False)
     except ValueError:
@@ -72,8 +73,8 @@ def read_meta(path: Path) -> Meta:
 def first_cwd(path: Path) -> str:
     """The folder named by a transcript's first record, reading nothing more."""
     try:
-        with open(path, "rb") as file:
-            entry = json.loads(file.readline(FIRST_RECORD))
+        with open_regular(path) as file:
+            entry = jsontext.loads(file.readline(FIRST_RECORD))
     except (OSError, ValueError):
         return ""
     cwd = entry.get("cwd") if isinstance(entry, dict) else ""

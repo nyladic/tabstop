@@ -17,6 +17,7 @@ from tabstop.core.projects import (
 )
 from tabstop.core.slim import dataclass
 
+from . import transactions
 from .meta import meta_value, set_meta
 from .paths import codex_module, imports_dir, is_rollout_name, owning_session
 
@@ -298,31 +299,35 @@ def ignore(db: sqlite3.Connection, folder: str, now: datetime | None = None) -> 
     within = "({column} = ? OR substr({column}, 1, ?) = ?)"
     args = (path, len(prefix), prefix)
     db.execute("BEGIN IMMEDIATE")
-    db.execute(
-        "INSERT OR IGNORE INTO ignored (path, at) VALUES (?, ?)",
-        (path, (now or datetime.now(timezone.utc)).isoformat()),
-    )
-    db.execute(
-        f"UPDATE event_rows SET hidden = 1 WHERE {within.format(column='cwd')} OR "
-        f"{within.format(column='root')}",
-        args * 2,
-    )
-    db.execute(
-        f"UPDATE work SET hidden = 1 WHERE {within.format(column='cwd')} OR project IN "
-        f"(SELECT project FROM project_paths WHERE {within.format(column='path')})",
-        args * 2,
-    )
-    db.execute(
-        f"UPDATE test_runs SET hidden = 1 WHERE {within.format(column='cwd')} OR "
-        f"{within.format(column='root')}",
-        args * 2,
-    )
-    db.execute(
-        f"DELETE FROM pending_tests WHERE {within.format(column='cwd')} OR "
-        f"{within.format(column='root')}",
-        args * 2,
-    )
-    db.execute("COMMIT")
+    try:
+        db.execute(
+            "INSERT OR IGNORE INTO ignored (path, at) VALUES (?, ?)",
+            (path, (now or datetime.now(timezone.utc)).isoformat()),
+        )
+        db.execute(
+            f"UPDATE event_rows SET hidden = 1 WHERE {within.format(column='cwd')} OR "
+            f"{within.format(column='root')}",
+            args * 2,
+        )
+        db.execute(
+            f"UPDATE work SET hidden = 1 WHERE {within.format(column='cwd')} OR project IN "
+            f"(SELECT project FROM project_paths WHERE {within.format(column='path')})",
+            args * 2,
+        )
+        db.execute(
+            f"UPDATE test_runs SET hidden = 1 WHERE {within.format(column='cwd')} OR "
+            f"{within.format(column='root')}",
+            args * 2,
+        )
+        db.execute(
+            f"DELETE FROM pending_tests WHERE {within.format(column='cwd')} OR "
+            f"{within.format(column='root')}",
+            args * 2,
+        )
+        db.execute("COMMIT")
+    except BaseException:
+        transactions.rollback(db)  # a failed COMMIT may already have ended it
+        raise
     return path
 
 

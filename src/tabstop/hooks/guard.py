@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -76,6 +77,7 @@ def proof_line(db, project: str, window: tuple[int, int] | None = None) -> str:
             return ""
         return proof.card_line(found)
     except Exception:
+        record_hook_failure("proof")  # quiet for the person, and a line for the maintainer
         return ""
 
 
@@ -84,3 +86,54 @@ def hook_json(event: str, context: str) -> str:
     return json.dumps(
         {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
     )
+
+
+HOOK_LOG_LIMIT = 100_000  # bytes, after which the log starts again
+
+
+def _lock(handle) -> None:
+    """Hold an exclusive lock on the log until it closes, where the system has one."""
+    try:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    except (ImportError, OSError):
+        pass  # Windows has no fcntl. O_APPEND alone keeps each line whole
+
+
+def record_hook_failure(hook_name: str) -> None:
+    """Leave one line about a hook that failed, where a maintainer can find it, and stay quiet for
+    the user. The line holds the time, the hook, the kind of error and where it was raised, and
+    never the error's message, which can hold note text. It goes to `hook-errors.log` beside the
+    store (mode 0600), and to stderr too when TABSTOP_DEBUG is 1. Nothing here may raise."""
+    try:
+        import traceback  # only a failed hook needs it
+        from datetime import datetime, timezone
+
+        from tabstop.store import paths
+
+        kind, _, trace = sys.exc_info()
+        tail = traceback.extract_tb(trace)[-1:]
+        where = f"{Path(tail[0].filename).name}:{tail[0].lineno}" if tail else "unknown"
+        line = (
+            f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} {hook_name} "
+            f"{kind.__name__ if kind else 'Error'} at {where}"
+        )
+        if os.environ.get("TABSTOP_DEBUG") == "1":
+            emit.err(f"tabstop hook failed, {line}")
+        log = paths.default_db_path().parent / "hook-errors.log"
+        log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if log.is_symlink():  # never write through a link, with or without O_NOFOLLOW
+            return
+        descriptor = os.open(
+            log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600
+        )
+        with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+            _lock(handle)  # one writer at a time, so a restart cannot drop another's line
+            if os.fstat(handle.fileno()).st_size > HOOK_LOG_LIMIT:
+                os.ftruncate(
+                    handle.fileno(), 0
+                )  # the next write lands at the start, being O_APPEND
+            handle.write(line + "\n")
+    except Exception:
+        pass

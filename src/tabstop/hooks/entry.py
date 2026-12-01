@@ -41,6 +41,16 @@ _claim = threading.Lock()
 ACTIVE = False  # while a hook runs, its own watchdog shares this claim instead of resetting it
 
 
+def note_failure(command: str) -> None:
+    """Log a hook that failed before or outside its handler, as the handlers log their own."""
+    try:
+        from tabstop.hooks.guard import record_hook_failure
+
+        record_hook_failure(command)
+    except BaseException:  # nothing here may fail the hook or print
+        pass
+
+
 def claim() -> bool:
     """Take the right to print the one answer. Whoever claims first prints; the rest stay silent."""
     return _claim.acquire(blocking=False)
@@ -91,6 +101,7 @@ def run_hook(command: str) -> None:
         module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
         getattr(module, command)(stdin)
     except BaseException:  # a failed import or anything the hook did not catch: never the exception
+        note_failure(command)
         if failed and claim():
             write_now(answer(event, failed) + "\n")
     try:

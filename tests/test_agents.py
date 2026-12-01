@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import codexfake as cf
 from fake import FakeSession, FakeSubagent, spawn, spawn_result
+from linkkit import make_link
 from readlib import OpenSpy
 from tabstop.cli import help
 from tabstop.cli import main as cli_main
@@ -1085,13 +1086,64 @@ class Privacy(Agents):
         elsewhere = self.dir / "elsewhere" / run.sub.path.name
         elsewhere.parent.mkdir()
         shutil.move(run.sub.path, elsewhere)
-        run.sub.path.symlink_to(elsewhere)
+        make_link(run.sub.path, elsewhere)
         with Opened() as seen:
             reader.read_all(self.db(), self.root, subagents=True)
         self.assertEqual(seen.of(run.sub.path.name), [])
         self.assertNotIn("SECRETPATH", "\n".join(self.db().iterdump()))
         self.assertEqual(self.rows("agent_edits"), [])
         self.assertTrue(self.rows("agent_runs"))  # the run is known from its parent, not its file
+
+    def test_a_symlinked_subagents_folder_is_never_followed(self):
+        run = self.agent(self.main(), "linked", [("edit", "SECRETPATH.py")], result_kind=None)
+        folder = run.sub.path.parent
+        elsewhere = self.dir / "elsewhere" / "subagents"
+        elsewhere.parent.mkdir()
+        shutil.move(folder, elsewhere)
+        make_link(folder, elsewhere, target_is_directory=True)
+        with Opened() as seen:
+            reader.read_all(self.db(), self.root, subagents=True)
+        self.assertEqual(seen.of(run.sub.path.name), [])
+        self.assertNotIn("SECRETPATH", "\n".join(self.db().iterdump()))
+        self.assertEqual(self.rows("agent_edits"), [])
+
+    def test_repair_and_the_other_walks_skip_a_linked_subagents_folder_with_a_cursor(self):
+        from tabstop.ingest import repair
+        from tabstop.store import migrations
+
+        run = self.agent(self.main(), "linked", [("edit", "SECRETPATH.py")], result_kind=None)
+        db = self.db()
+        reader.read_all(db, self.root, subagents=True)
+        main = next(self.root.glob("*/*.jsonl"))
+        self.assertTrue(
+            db.execute(
+                "SELECT 1 FROM test_cursors WHERE path = ? AND read_to > 0", (str(run.sub.path),)
+            ).fetchone(),
+            "the subagent has a read position, so a repair would read it",
+        )
+        self.assertTrue(repair.subagent_files(main), "a real folder is listed")
+        folder = run.sub.path.parent
+        elsewhere = self.dir / "elsewhere" / "subagents"
+        elsewhere.parent.mkdir()
+        shutil.move(folder, elsewhere)
+        make_link(folder, elsewhere, target_is_directory=True)
+        with Opened() as seen:
+            self.assertEqual(repair.subagent_files(main), [])
+            self.assertEqual(repair.scanned_agents(db, main), set())
+            repair.scan_again(db, {"read_to": 0}, main)
+            self.assertEqual(migrations.subagent_sizes(main), [])
+            migrations.away_signature(db, str(main))
+        self.assertEqual(seen.of(run.sub.path.name), [])
+        # a linked file inside a real folder, and a linked session folder, are skipped too
+        folder.unlink()
+        shutil.move(elsewhere, folder)
+        make_link(folder / "agent-evil.jsonl", self.dir / "elsewhere" / "x.jsonl")
+        self.assertNotIn("agent-evil.jsonl", [p.name for p in repair.subagent_files(main)])
+        session = main.with_suffix("")
+        moved = self.dir / "elsewhere" / "session"
+        shutil.move(session, moved)
+        make_link(session, moved, target_is_directory=True)
+        self.assertEqual(repair.subagent_files(main), [])
 
     def test_a_scope_change_between_batches_stops_the_read(self):
         run = self.agent(self.main(), steps=[("edit", "first.py")])
