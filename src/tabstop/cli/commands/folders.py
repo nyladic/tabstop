@@ -122,6 +122,5 @@ def screen(found: list[dict], everything: bool = False) -> str:
         ]
     trees = sum(len(entry["worktrees"]) for entry in found)
     facts = [f"{len(found)} installed", *([text.counted(trees, "worktree")] if trees else [])]
-    closing = grid.wrapped("To turn it off, run tabstop uninstall <folder>.", width)
     top = grid.title("folders", facts, width, lay.style)
-    return "\n".join(grid.blocks(top, lines, closing))
+    return "\n".join(grid.blocks(top, lines))

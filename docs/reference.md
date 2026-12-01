@@ -615,8 +615,6 @@ $ tabstop folders
 Tabstop · folders · 1 installed
 
 shop     hooks       ~/projects/shop/.claude/settings.local.json
-
-To turn it off, run tabstop uninstall <folder>.
 ```
 
 After you turn a project off, nothing new from it is stored. A read already in progress when you do still finishes, because there is no lock between processes, so it may look at that project's file once, and everything it found that belongs to the turned-off project is discarded. Uninstall removes only Tabstop's hooks and leaves any other hooks as they are.

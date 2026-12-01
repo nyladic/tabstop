@@ -11,6 +11,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 - Bare `tabstop` no longer ends with the routine "Next, run tabstop status" line. The line stays only when no project is listed.
 
+- `tabstop folders` and `tabstop install` no longer end with the routine "To turn it off" line, and `install` no longer suggests adding another folder.
+
 ### Added
 
 - `tabstop status --progress` and `--problems`.

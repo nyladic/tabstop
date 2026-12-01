@@ -890,7 +890,6 @@ class Folders(InstallKit):
         want = blocks(
             [header("folders", "5 installed")],
             lines,
-            ["To turn it off, run tabstop uninstall <folder>."],
         )
         self.assertEqual(self.out("folders"), want)
 
@@ -1368,7 +1367,6 @@ class FoldersMore(InstallKit):
         want = blocks(
             [header("folders", "3 installed")],
             lines,
-            ["To turn it off, run tabstop uninstall <folder>."],
         )
         self.assertEqual(self.out("folders"), want)
 
