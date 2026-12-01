@@ -181,23 +181,12 @@ def stopped_line(found: dict, today) -> str:
 
 
 def screen(found: dict, entry: dict, today, style, width: int | None) -> str:
-    """One screen: the task, where it stopped, what it changed, its tests, how to continue."""
+    """One screen: the task, where it stopped, how to continue. Evidence is in tabstop agents."""
     room = None if width is None else min(width, shown.WIDTH)
-    codex = entry["tool"] == "codex"
     facts_shown = [
         ("asked", textclean.clean(found["task"], "NOTE")),
         ("status", shown.WHY.get(entry["reason"]) or shown.quiet_status(entry)),
         ("stopped", stopped_line(found, today)),
-        ("edited", shown.edited_line(entry, lambda x: x, True)),
-        (
-            "commits",
-            "not read for Codex"
-            if codex
-            else ", ".join(f"recorded commit {c}" for c in found["changed"]["commits"])
-            or "none recorded",
-        ),
-        ("changes", shown.changes_line(entry)),
-        ("tests", shown.tests_line(entry)),
     ]
     parts = [entry["id"], printable(entry["type"]), entry["project"] or "no project"]
     head = style("heading", "Tabstop") + style(

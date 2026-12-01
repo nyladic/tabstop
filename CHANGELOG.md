@@ -12,6 +12,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - Bare `tabstop` no longer ends with the routine "Next, run tabstop status" line. The line stays only when no project is listed.
 
 - `tabstop folders` and `tabstop install` no longer end with the routine "To turn it off" line, and `install` no longer suggests adding another folder.
+- `tabstop resume` shows what was asked, the status, where it stopped and the snapshot, then the brief. Its edits, commits and tests are in `tabstop agents <id>`. The JSON is unchanged.
 
 ### Added
 

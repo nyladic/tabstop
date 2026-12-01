@@ -160,7 +160,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
-- `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts
+- `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts. Its edits, commits and tests are in `tabstop agents <id>`
 - `tabstop search <words>`: find messages with every word, with their IDs. It searches only this project inside a project's folder, `--all` covers every project, `--full` lists every result instead of the first 3 of each kind, `--scripts` adds sessions run by scripts
 - `tabstop show <id>`: read the whole turn a message belongs to, and how to resume its session, with its history first for a note's ID
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
@@ -333,10 +333,6 @@ Tabstop · resume · k7m2x9q · worker · blog
 asked       draft the migration script
 status      done because the parent got a completed result
 stopped     last active today 09:07 · snapshot 1111111 today 09:04 · branch main · commit 3333333
-edited      migrate.py
-commits     none recorded
-changes     not a git folder
-tests       passed after its last edit at 09:06
 snapshot    blog · main · today 09:04 · 1111111
 restore     agent-snapshot restore m1/a1b2c3d4e5f6k7m2x9q /work/blog-k7m2x9q
 

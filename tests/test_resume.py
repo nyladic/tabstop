@@ -276,13 +276,12 @@ class Resume(Trace):
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("Tabstop · resume · " + run.id), lines[0])
         labels = [line.split()[0] for line in lines if line[:1].isalpha()]
-        for label in ("asked", "status", "stopped", "edited", "commits", "tests", "restore"):
+        for label in ("asked", "status", "stopped", "restore"):
             self.assertIn(label, labels, out)
         stopped = next(line for line in lines if line.startswith("stopped"))
         self.assertIn("branch main", stopped)
         self.assertIn(f"commit {HEAD[:7]}", stopped)
         self.assertIn(f"snapshot {SNAP_A[:7]}", stopped)
-        self.assertIn("recorded commit " + COMMIT, out)
         self.assertIn("a.py", out)
         self.assertIn("passed after its last edit", out)
         command = f"agent-snapshot restore {main.session}/{run.agent} /work/alpha-{run.id}"
@@ -353,8 +352,9 @@ class Resume(Trace):
         _main, run = self.world()
         self.write(self.snap("other-session", "other-agent"))
         out = self.resume(run.id).stdout
-        self.assertIn("no snapshot recorded", out)
-        self.assertIn("recorded commit " + COMMIT, out)
+        flat = " ".join(out.split())  # the stopped line may wrap
+        self.assertIn("no snapshot recorded", flat)
+        self.assertIn("commit " + COMMIT, flat)
         data = json.loads(self.resume(run.id, "--json").stdout)
         self.assertEqual((data["restore"], data["stopped"]["snapshot"]), ([], None))
         self.assertEqual(data["stopped"]["last_commit"], "abc1234")
