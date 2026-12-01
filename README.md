@@ -105,3 +105,5 @@ Tabstop makes no network calls itself. It imports no network library, has no tel
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).
