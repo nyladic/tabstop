@@ -422,7 +422,10 @@ WHO = {"you": "You \u00b7", "ai": "Claude \u00b7", "script": "Script \u00b7"}
 
 
 def many_projects(hits: Hits) -> bool:
-    """Whether the results come from more than one project, so each point names its own."""
+    """Whether each point names its project: a search of every project always does, so one
+    project's results still say whose they are."""
+    if not hits.only:
+        return True
     found = {hits.names.get(note.project, "-") for note, _, _ in hits.notes}
     found |= {hits.names.get(row["project"], "-") for row in hits.rows}
     found |= {hits.names.get(row["project"], "-") for row, _ in hits.partial}

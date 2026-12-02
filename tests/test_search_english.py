@@ -75,8 +75,11 @@ class English(Screen):
             ],
         )
         self.assertRegex(lines[5], r"^1\. .* the readme is ready to launch +today · s1-2$")
-        self.assertRegex(lines[6], r"^2\. .* launch the readme today +today · s1-1$")
-        self.assertEqual(lines[7:], ["", "To read a whole turn, run tabstop show s1-2."])
+        self.assertEqual(lines[6], "   project   alpha")
+        self.assertRegex(lines[7], r"^2\. .* launch the readme today +today · s1-1$")
+        self.assertEqual(
+            lines[8:], ["   project   alpha", "", "To read a whole turn, run tabstop show s1-2."]
+        )
 
     def test_decided_only_shows_fallback_where_today_printed_nothing(self):
         self.session().typed("we decided to use sqlite")

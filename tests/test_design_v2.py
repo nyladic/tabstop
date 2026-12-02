@@ -430,8 +430,10 @@ class Search(World):
         first = self.ref("use SQLite, not Postgres, because it is one file")
         return (
             'Search "SQLite"\nproject   all projects\nfound     1 note and 1 message\n\n'
-            f"Decided\n1. use SQLite, not Postgres, because it is one file.  today · {first}\n\n"
-            f"Messages\n1. Claude · {self.message().split(' fits')[0]} fits…  today · blog-2\n\n"
+            f"Decided\n1. use SQLite, not Postgres, because it is one file.  today · {first}\n"
+            "   project   blog\n\n"
+            f"Messages\n1. Claude · {self.message().split(' fits')[0]} fits…  today · blog-2\n"
+            "   project   blog\n\n"
             f"To read a whole turn, run tabstop show {first}.\n"
         )
 

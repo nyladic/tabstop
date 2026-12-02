@@ -710,6 +710,12 @@ class SearchScreen(Screen):
         row = self.run_tabstop("search", "pineapple").stdout.splitlines()[5]
         self.assertEqual(row, f"1. You · the secret word is pineapple  today · {ref}")
 
+    def test_a_search_of_every_project_names_the_project_of_each_result(self):
+        self.hit()
+        out = self.run_tabstop("search", "pineapple").stdout
+        self.assertRegex(out, r"(?m)^project   all projects$")
+        self.assertRegex(out, r"(?m)^ +project +alpha$")
+
     def test_the_id_shows_with_sources(self):
         ref = self.hit()
         row = self.run_tabstop("search", "pineapple", "--sources").stdout.splitlines()[5]

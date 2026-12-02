@@ -113,7 +113,7 @@ def turn_text(db, ref: str, name: str, turn: list, session: str, rows, now: date
             [
                 Fact("type", NOTE_TYPES.get(asked["type"], render_text.printable(asked["type"]))),
                 Fact("written", f"{when} in {shown_name}" if when else written),
-                Fact("current", current, red="no" if current == "no" else ""),
+                Fact("current", current),
             ],
         )
         if asked["text"]:
@@ -122,7 +122,7 @@ def turn_text(db, ref: str, name: str, turn: list, session: str, rows, now: date
         doc.header(
             f"Message {render_text.printable(refs.short_ref(ref))}", [Fact("written", written)]
         )
-    if rows and len(rows) > 1:
+    if rows and (len(rows) > 1 or any(happened(row) for row in rows)):
         doc.section("History", [history_point(row, today) for row in rows])
     heads: dict[str, list[str]] = {}
     for message in turn:
@@ -145,11 +145,26 @@ def turn_text(db, ref: str, name: str, turn: list, session: str, rows, now: date
     return doc.render()
 
 
+def happened(row: dict) -> list[dict]:
+    """What happened to a note after it was written, other than a replacement written later."""
+    return [one for one in row["actions"] if one["action"] != "written"]
+
+
 def history_point(row: dict, today) -> Point:
     """One version of a note in its history, with the day and ID, and whether it is out of date."""
     text = with_stop(render_text.printable(row["text"])) if row["text"] else ""
     old = "" if row["status"] == "standing" else " \u00b7 out of date"
-    return Point(text, tail=f"{render_text.day_word(row['at'], today)}{old} \u00b7 {row['id']}")
+    point = Point(
+        text, tail=f"{render_text.day_word(row['at'], today)}{old} \u00b7 {row['id']}"
+    )
+    if row["replaces"]:
+        point.facts.append(
+            Fact("replaces", ", ".join(render_text.printable(one) for one in row["replaces"]))
+        )
+    for one in happened(row):
+        said = f"{render_text.printable(one['action'])} {render_text.day_word(one['at'], today)}"
+        point.facts.append(Fact("then", said))
+    return point
 
 
 def show_turn(db, ref: str, as_json: bool = False) -> None:
