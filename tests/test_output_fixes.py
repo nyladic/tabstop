@@ -324,6 +324,24 @@ class Tests(Proof):
         self.assertNotIn("Needs you", out)
         self.assertNotIn("needs you", out.splitlines()[2])
 
+    def test_a_quiet_project_keeps_its_unrun_tests_in_the_status_header(self):
+        self.quiet(10)
+        for arguments in (("status", "alpha"), ("status", "alpha", "--all")):
+            out = self.run_tabstop(*arguments).stdout
+            self.assertIn("\ntests     not run since 1 file changed (a.py)\n", out)
+            self.assertNotIn("needs you", out)  # a quiet project asks nothing of you yet
+            self.assertNotIn("Needs you", out)
+        # a section view lists only its section, and check says the same as the header
+        self.assertNotIn("tests     ", self.run_tabstop("status", "alpha", "--tests").stdout)
+        self.assertIn("tests     not run since 1 file changed (a.py)", self.check("alpha").stdout)
+
+    def test_an_active_project_says_it_once_as_needs_you(self):
+        self.quiet(0)
+        out = self.run_tabstop("status", "alpha", "--all").stdout
+        self.assertIn("state     needs you", out)
+        self.assertNotIn("\ntests     ", out)
+        self.assertEqual(out.count("Tests not run since 1 file changed (a.py)"), 1)
+
     def test_the_seven_day_gate_is_exact(self):
         for back, active in (
             (timedelta(days=6, hours=23), True),

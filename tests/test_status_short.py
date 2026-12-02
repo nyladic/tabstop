@@ -146,6 +146,24 @@ class ShortStatus(StatusScreen):
         self.assertIn("mine 0 done", text)
         self.assertNotIn("other 1 done", text)
         self.assertNotIn("other 0 done", text)
+        # the pointer to them stays, as a grey line that names the command
+        self.assertIn(
+            "2 notes from another session today. To read them, run tabstop status shop --progress.",
+            " ".join(text.split()),
+        )
+        self.assertIn("other 1 done", "\n".join(self.lines("--progress")))
+
+    def test_one_note_from_another_session_is_said_in_the_singular(self):
+        self.notes(1, session="a", at=RECENT - timedelta(hours=3), prefix="other")
+        self.notes(1, session="b", prefix="mine")
+        self.assertIn(
+            "1 note from another session today. To read it, run tabstop status shop --progress.",
+            " ".join(" ".join(self.lines()).split()),
+        )
+
+    def test_no_pointer_when_one_session_wrote_the_notes(self):
+        self.notes(3)
+        self.assertNotIn("another session", "\n".join(self.lines()))
 
     def test_status_json_and_card_remain_unchanged(self):
         self.notes(6)

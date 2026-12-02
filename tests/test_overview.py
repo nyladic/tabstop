@@ -127,6 +127,29 @@ class Overview(Screen):
         self.assertIn("1 message from you came after this note.", out)
         self.assertNotIn("Nothing new since this note", out)
 
+    def test_with_no_stopped_note_the_line_names_the_newest_note(self):
+        # Later item 44. With no stopped note on screen, a turn from before the newest note was
+        # counted as if it came after, and work with no note was not said at all.
+        s = self.session()
+        s.typed("add a flag")
+        s.tool_edit()
+        s.ai("Added.")
+        s.typed("decide")
+        s.ai("tabstop decided: flags stay off by default, because it is safer")
+        out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
+        self.assertIn("Nothing noted yet.", out)
+        self.assertIn("1 turn used file tools with no note.", out)
+        self.assertNotIn("this note", out)
+        self.assertNotIn("1 message from you came after the newest note", out)
+
+    def test_messages_after_the_newest_note_name_it_when_no_stopped_note_shows(self):
+        s = self.session()
+        s.ai("tabstop decided: flags stay off by default, because it is safer")
+        s.typed("and now the next thing")
+        out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
+        self.assertIn("1 message from you came after the newest note.", out)
+        self.assertNotIn("this note", out)
+
     def test_with_only_a_decision_and_nothing_after_it_says_so_by_name(self):
         # Found in the 0.3.0 hand test. It said nothing new since this note under nothing noted yet.
         self.session().ai("tabstop decided: use one store, because it is simple")
@@ -171,6 +194,27 @@ class Overview(Screen):
         self.assertIn("uncommitted file", activity)
         self.assertNotIn("uncommitted file since", activity)
         self.assertNotIn("uncommitted files since", activity)
+
+    def test_one_commit_is_singular_and_the_full_view_says_it(self):
+        folder = self.repo(commits=1)
+        self.session(cwd=str(folder)).ai("tabstop state: ok")
+        self.assertIn("1 commit came after this note.", self.status_lines())
+        short = self.run_tabstop("status", "shop").stdout
+        self.assertNotIn("came after", short)  # the short view says only what you typed
+
+    def test_commits_and_messages_after_the_note_are_said_together(self):
+        folder = self.repo(commits=3)
+        s = self.session(cwd=str(folder))
+        s.ai("tabstop state: ok")
+        s.typed("and one more thing")
+        self.assertIn("1 message from you and 3 commits came after this note.", self.status_lines())
+
+    def test_a_folder_with_no_commit_at_all_says_nothing_came_after(self):
+        folder = self.repo(commits=0)
+        self.session(cwd=str(folder)).ai("tabstop state: ok")
+        lines = self.status_lines()
+        self.assertNotIn("came after", "\n".join(lines))
+        self.assertNotIn("Commits unknown", "\n".join(lines))
 
     def test_every_status_line_fits_the_terminal_and_nothing_is_cut(self):
         folder = self.repo(commits=3)

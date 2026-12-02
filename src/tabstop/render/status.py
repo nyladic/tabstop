@@ -6,11 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 from tabstop.core import agentproof, proof, textclean
+from tabstop.core.clock import at_stamp
 from tabstop.core.viewtypes import Status, View
 from tabstop.store.refs import allowed_loaded
 
 from .facts import needs_you, problem_text, verdict
-from .git import changes_of, last_commit_of, latest_commits
+from .git import changes_of, last_commit_of, latest_commits, repo_since
 from .messages import recent_messages
 from .notes import (
     HOUSEKEEPING,
@@ -23,7 +24,15 @@ from .notes import (
     trail,
 )
 from .prose import Doc, Fact, Point, with_stop
-from .since import IN_SCOPE, activity_line, cutoff, from_codex, typed_since
+from .since import (
+    IN_SCOPE,
+    activity_line,
+    after_sentence,
+    cutoff,
+    from_codex,
+    typed_since,
+    unnoted,
+)
 from .testview import count_sentence, every_run, proof_data, testruns
 from .text import (
     counted,
@@ -217,6 +226,16 @@ class _Screen:
         shown_, _ = trail(self.notes, self.now)
         return shown_ or list(self.have["state"])
 
+    def other_sessions(self) -> str:
+        """The notes another session wrote today, which the short view leaves out, as a hint."""
+        _, other = trail(self.notes, self.now)
+        if not other:
+            return ""
+        return (
+            f"{counted(len(other), 'note')} from another session today. "
+            f"To read {'it' if len(other) == 1 else 'them'}, run {self.command('--progress')}."
+        )
+
     def needs(self) -> bool:
         return needs_you(self.db, self.project, self.now, self.found)
 
@@ -249,9 +268,20 @@ class _Screen:
         branch, dirty = self.root_changes()
         facts += [Fact("branch", branch)] if branch else []
         facts += [Fact("changes", dirty)] if dirty else []
+        if not self.chosen and not self.needs() and proof.needs_you(self.found):
+            facts.append(self.quiet_tests())
         if self.needs() and not self.chosen:
             facts.append(Fact("state", "needs you", red="needs you"))
         self.doc.header(self.name, facts)
+
+    def quiet_tests(self) -> Fact:
+        """What the tests say about a quiet project. It asks nothing of you yet, so it is a header
+        row and not a point under Needs you, but the old warning is never lost."""
+        found = self.found
+        if found.state == "failed" and found.run_at:
+            return Fact("tests", f"failed {at_stamp(found.run_at)}", red="failed")
+        line = proof.sentence(found)
+        return Fact("tests", line.removeprefix("tests "))
 
     def answer(self, answer: Status | None, commit: dict | None, shown_: list[Status]) -> None:
         if answer:
@@ -263,12 +293,16 @@ class _Screen:
             line = "Nothing noted yet."
         under = ""
         found = cutoff(self.notes, shown_)
-        if found is not None and answer:
+        if found is not None:
             since, anchor = found
             typed = typed_since(self.db, self.project, since)
-            if typed:
-                codex = from_codex(self.db, self.project, since)
-                under = since_sentence(typed, codex, anchor)
+            codex = from_codex(self.db, self.project, since)
+            if self.short():  # the short view says only what you typed, under a stopped note
+                under = since_sentence(typed, codex, anchor) if typed and answer else ""
+            else:
+                commits = repo_since(self.root, since)[0]
+                turns = unnoted(self.seen, self.project, since if shown_ else "")
+                under = after_sentence(typed, commits, turns, codex, anchor)
         self.doc.paragraph(line, dim_under=under)
 
     def earlier(self, shown_: list[Status]) -> None:
@@ -387,6 +421,7 @@ class _Screen:
         self.earlier(shown_)
         hints.append(self.decisions())
         if self.short():
+            hints.append(self.other_sessions())
             hints.append("Every decision, rule, commit and test run with --all.")
         else:
             hints.append(self.listing("Rules", "rules", "--rules"))
