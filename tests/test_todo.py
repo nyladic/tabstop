@@ -369,7 +369,9 @@ class Review(TodoTest):
         self.assertIn("Shop fact", shown.stdout)
         self.assertNotIn("Other fact", shown.stdout)
         self.assertEqual(second.returncode, 0, second.stderr)
-        turns = [r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")]
+        turns = [
+            r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")
+        ]
         self.assertEqual(len(set(turns)), 2)
 
     def test_f2_an_ignored_project_is_shut_out_of_todo_and_add(self):
@@ -391,7 +393,9 @@ class Review(TodoTest):
         from tabstop.store import reader
 
         self.folder("inst")
-        self.assertEqual(self.run_tabstop("add", "Kept after rebuild", "--project", "inst").returncode, 0)
+        self.assertEqual(
+            self.run_tabstop("add", "Kept after rebuild", "--project", "inst").returncode, 0
+        )
         self.assertIn("Kept after rebuild", self.run_tabstop("status", "inst").stdout)
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
@@ -402,7 +406,9 @@ class Review(TodoTest):
 
     def test_f4_a_project_with_only_tasks_is_in_status_and_overview(self):
         self.folder("inst")
-        self.assertEqual(self.run_tabstop("todo", "add", "Call the bank", "--project", "inst").returncode, 0)
+        self.assertEqual(
+            self.run_tabstop("todo", "add", "Call the bank", "--project", "inst").returncode, 0
+        )
         status = self.run_tabstop("status", "inst")
         self.assertIn("To do", status.stdout.splitlines())
         self.assertIn("Call the bank", status.stdout)
@@ -419,7 +425,9 @@ class Review(TodoTest):
             self.assertIn("2 folders are named twin", done.stderr)
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
-        done = self.run_tabstop("todo", "add", "Check invoice", "--project", str(second), cwd=self.dir)
+        done = self.run_tabstop(
+            "todo", "add", "Check invoice", "--project", str(second), cwd=self.dir
+        )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(first.is_dir())
 
@@ -445,7 +453,11 @@ class Review(TodoTest):
 
     def test_f8_contract_output_is_the_same_with_tasks(self):
         stamp = re.compile(r'"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"')
-        calls = (("status", "--json"), ("status", "shop", "--json"), ("search", "Started", "--json"))
+        calls = (
+            ("status", "--json"),
+            ("status", "shop", "--json"),
+            ("search", "Started", "--json"),
+        )
 
         def contract():
             return [stamp.sub("0", self.run_tabstop(*call).stdout) for call in calls]
@@ -456,6 +468,50 @@ class Review(TodoTest):
         self.add("One task")
         self.add("Two task", "--project", "other")
         self.assertEqual(contract(), before)
+
+    def test_f1_concurrent_adds_never_share_a_turn(self):
+        import subprocess
+
+        command = [sys.executable, str(Path(__file__).resolve().parent.parent / "tabstop.py")]
+        self.run_tabstop("status", "shop")  # the store exists before the race starts
+        runs = [
+            subprocess.Popen(
+                [*command, "add", f"Fact number {n}", "--project", "shop"],
+                env=self.env,
+                cwd=self.dir,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            for n in range(8)
+        ]
+        for run in runs:
+            run.communicate(timeout=60)
+            self.assertEqual(run.returncode, 0)
+        turns = [
+            r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")
+        ]
+        self.assertEqual(len(turns), 8)
+        self.assertEqual(len(set(turns)), 8, turns)
+
+    def test_an_ignored_folder_is_refused_without_project_too(self):
+        inst = self.folder("inst")
+        self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
+        self.assertEqual(self.run_tabstop("ignore", str(inst), tty=True).returncode, 0)
+        for command in (("todo",), ("todo", "add", "Second"), ("add", "A fact")):
+            done = self.run_tabstop(*command, cwd=inst)
+            self.assertEqual(done.returncode, 2, (command, done.stdout, done.stderr))
+            self.assertNotIn("Call the bank", done.stdout)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
+
+    def test_an_ignored_folder_with_sessions_is_refused_without_project(self):
+        FakeSession(self.root, "s-ign", cwd=str(self.other), at=RECENT).ai("Done.\ntabstop now: x")
+        self.assertEqual(self.run_tabstop("ignore", str(self.other), tty=True).returncode, 0)
+        for command in (("todo",), ("todo", "add", "Second"), ("add", "A fact")):
+            done = self.run_tabstop(*command, cwd=self.other)
+            self.assertEqual(done.returncode, 2, (command, done.stdout, done.stderr))
+        self.assertEqual(self.rows(), [])
 
     def test_an_upgraded_store_answers_contract_reads_before_a_plain_command(self):
         self.run_tabstop()
