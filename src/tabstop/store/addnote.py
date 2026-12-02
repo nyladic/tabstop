@@ -28,6 +28,12 @@ def record(
 ) -> str:
     """Store one note for the project at `root` and return its ID."""
     ref = PREFIX + os.urandom(8).hex()
+    session = session_of(who)
+    # one session holds every addition by this author, so each gets a turn of its own: a turn is
+    # what a reader shows together, and two projects must never share one
+    turn = db.execute(
+        "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
+    ).fetchone()[0]
     event = Event(
         ref=ref,
         who="ai",
@@ -37,7 +43,7 @@ def record(
         byte=0,
         cwd=root,
         root=root,
-        turn=0,
+        turn=turn,
     )
-    store_event(db, session_of(who), event, set(), [])
+    store_event(db, session, event, set(), [])
     return note_ref(TAGS[note_type], ref, 0)
