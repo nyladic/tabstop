@@ -7,6 +7,7 @@ from tabstop.core import textclean
 from tabstop.core.clock import at_stamp, stamp
 from tabstop.core.viewtypes import parse_known, parse_time
 from tabstop.render import text
+from tabstop.render.prose import Doc, Fact, Point
 from tabstop.render.text import SGR, cells, counted, pad, printable, wrap_cells
 
 WIDTH = 96
@@ -284,43 +285,135 @@ def outside_line(count: int) -> str:
     )
 
 
-def list_view(listing, options: dict, style, hint, width: int | None, everything: bool) -> str:
-    """The header, then each project's rows, capped at three unless everything is asked for.
-    Piped output is never cut."""
-    room = None if width is None else min(width, WIDTH)
-    groups = groups_of(listing)
-    several = len(groups) > 1
-    stacked = several and room is not None and room < STACK_BELOW
-    multi = several and not stacked
-    picked = [(name, runs if everything else runs[:ROWS]) for name, runs in groups]
-    shown = [(e, listing.levels[e["run_id"]]) for _, runs in picked for e in runs]
-    widths = column_widths(shown, multi, room)
-    top = heading(listing, options["since_name"], listing.project, options["today"], style)
-    lines = [*(wrap_heading(top, room) if room else [top]), ""]
-    blocks = []
-    for (name, runs), (_, chosen) in zip(groups, picked):
-        block, first = ([style("name", printable(name or "(no project)"))] if stacked else []), True
-        for entry in chosen:
-            if multi and first and cells(printable(name or "")) > PROJECT_WIDTH - GAP:
-                shown_name = printable(name)
-                parts = wrap_cells(shown_name, room) if room else [shown_name]
-                block += [style("name", part) for part in parts]
-            cell = project_cell(name, style) if multi and first else " " * PROJECT_WIDTH * multi
-            widths["indent"] = _indent(widths, listing.levels[entry["run_id"]])
-            block += row_lines(entry, cell, widths, room, style)
-            first = False
-        under = " " * PROJECT_WIDTH * multi
-        if not everything and len(runs) > ROWS:
-            more = f"and {len(runs) - ROWS} more in {command_for(name, options)}"
-            block.append(under + hint(more))
-        away = sum(e["outside_children"] for e in runs)
-        if away:
-            space = max((room or 10**6) - len(under), 1)  # wrapped inside the indent it sits under
-            block += [under + line for line in wrap_cells(outside_line(away), space)]
-        blocks.append("\n".join(block))
+STATES = ("running", "failed", "stopped", "no-result", "done")
+HEADINGS = {
+    "running": "Running",
+    "failed": "Failed",
+    "stopped": "Stopped",
+    "no-result": "No result",
+    "done": "Done",
+}
+TESTS_WORDS = {
+    "ok": "passed",
+    "failed": "failed",
+    "stale": "older than the last edit",
+    "unrun": "not run",
+}
+
+
+def kind_word(entry: dict) -> str:
+    """The agent's type as a name, such as "Worker" or "Main session"."""
+    kind = printable(entry["type"] or "agent")
+    return "Main session" if kind == "main" else kind[:1].upper() + kind[1:]
+
+
+def edit_fact(entry: dict) -> str:
+    """A run's edits in the project and outside it, since its files and tests count only the
+    edits inside it."""
+    away = entry["edits"].get("outside") or 0
+    inside = entry["edits"]["count"] - away
+    if inside and away:
+        return f"{inside} in this project, {away} outside it"
+    if inside:
+        return f"{inside} in this project"
+    return f"none in this project, {away} outside it" if away else "none in this project"
+
+
+def run_facts(entry: dict, today) -> list[Fact]:
+    """The facts under one run, in a fixed order."""
+    if entry["tool"] == "codex":
+        return [Fact("edits", "not read for Codex")]
+    away = entry["edits"].get("outside") or 0
+    inside = entry["edits"]["count"] - away
+    facts = [Fact("edits", edit_fact(entry))]
+    if entry["recorded_commits"]:
+        facts.append(Fact("commits", f"{len(entry['recorded_commits'])} recorded"))
+    if inside or entry["recorded_commits"]:
+        later = [f for f in changes_facts(entry) if not f.startswith("recorded")]
+        if later:
+            facts.append(Fact("changes", ", ".join(later)))
+        word = TESTS_WORDS.get(entry["tests"]["state"], "")
+        if word:
+            facts.append(Fact("tests", word, red="failed" if word == "failed" else ""))
+    if entry.get("active_ms") is None and spread(entry):
+        stop = latest(entry)
+        span = f"{text.short_day(entry['started_at'], today)} to {text.day_word(stop, today)}"
+        facts.append(Fact("active", span))
+    elif entry["state"] in ("running", "no-result"):
+        facts.append(Fact("active", stamp(entry["last_active_at"] or "", today)))
+    elif entry["duration_ms"] is not None:
+        facts.append(Fact("ran", duration(entry["duration_ms"])))
+    return facts
+
+
+def run_point(entry: dict, today) -> Point:
+    task = textclean.clean(entry["task"], "NOTE")
+    return Point(f'{kind_word(entry)}, "{task}"', tail=entry["id"], facts=run_facts(entry, today))
+
+
+def count_words(listing) -> str:
+    """ "11, with 10 done and 1 running": the runs, then each state that has any."""
+    labels = {
+        "done": "done",
+        "running": "running",
+        "failed": "failed",
+        "stopped": "stopped",
+        "no_result": "no result",
+    }
+    parts = [
+        f"{listing.counts[key]} {label}" for key, label in labels.items() if listing.counts[key]
+    ]
+    total = str(len(listing.runs))
+    if not parts:
+        return total
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return f"{total}, with {joined}"
+
+
+def list_view(listing, options: dict, style, hint, width: int | None, everything: bool) -> str:  # noqa: ARG001
+    """The header, then a section for each state of run, three runs unless everything is asked
+    for. Each run is a point with its facts under it."""
+    today = datetime.now().astimezone().date()
+    doc = Doc(width or 80, style)
+    name = listing.project
+    when = "today" if options["today"] else f"since {options['since_name']}"
+    doc.header(
+        f"{printable(name)} agents" if name else "Agents",
+        [Fact("date", when), Fact("runs", count_words(listing))],
+    )
+    several = len({e["project"] for e in listing.runs}) > 1
+    order = {state: number for number, state in enumerate(STATES)}
+    ranked = sorted(listing.runs, key=lambda e: order.get(e["state"], len(order)))
+    shown, hints, taken = [], [], {}
+    for entry in ranked:
+        key = entry["project"] if several else None
+        taken[key] = taken.get(key, 0) + 1
+        if everything or taken[key] <= ROWS:
+            shown.append(entry)
+    for key, count in taken.items():
+        if not everything and count > ROWS:
+            where = key if several else name
+            hints.append(f"{count - ROWS} more with {command_for(where or '', options)}.")
+    for state in STATES:
+        points = []
+        for entry in (e for e in shown if e["state"] == state):
+            point = run_point(entry, today)
+            if several:
+                point.facts.insert(0, Fact("project", printable(entry["project"] or "no project")))
+            points.append(point)
+        doc.section(HEADINGS[state], points)
+    away = sum(e["outside_children"] for e in listing.runs)
+    if away:
+        ran = "agent ran" if away == 1 else "agents ran"
+        hints.append(
+            f"{away} {ran} in folders Tabstop does not read. "
+            "Run tabstop install in a folder to read it."
+        )
     if listing.rereading:
-        blocks.append(REREADING)
-    return "\n".join(lines) + "\n" + "\n\n".join(blocks)
+        hints.append(REREADING)
+    hints.append("To carry one on, run tabstop resume <id>.")
+    doc.hint(*hints)
+    return doc.render()
 
 
 def empty_view(name: str | None, since: str, today: bool, last: datetime | None, hint) -> str:

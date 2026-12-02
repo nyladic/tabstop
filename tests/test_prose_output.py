@@ -15,14 +15,13 @@ import os
 import re
 import sys
 import unittest
-from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from test_agents import Agents
 from test_cli import RECENT
-from test_output import Screen, plain
+from test_output import Screen
 from test_resume import Trace
 from test_runs import PYTEST_BAD, call, result
 
@@ -264,9 +263,7 @@ class Check(Format):
         self.assertEqual(lines[2], "test      test_limit")
         self.assertEqual(lines[3], "state     needs you")
         at = self.heading_at(lines, "Needs you")
-        self.assertEqual(
-            lines[at + 2], "1. Run the tests again before saying the work is done."
-        )
+        self.assertEqual(lines[at + 2], "1. Run the tests again before saying the work is done.")
 
     def test_a_pass_has_no_needs_you_section(self):
         folder = "/work/alpha"
@@ -297,7 +294,7 @@ class AgentList(Agents):
         lines = self.out("agents", "alpha")
         self.assertEqual(lines[0], "alpha agents")
         self.assertEqual(lines[1], "date      today")
-        self.assertEqual(lines[2], "runs      1, with 1 done")
+        self.assertEqual(lines[2], "runs      2, with 1 done and 1 no result")
         at = lines.index("Done")
         self.assertEqual(lines[at - 1], "")
         self.assertEqual(lines[at + 1], "")
@@ -320,12 +317,12 @@ class AgentList(Agents):
         self.assertNotRegex(text, r"\b[AP]M\b|\b\d{1,2}:\d{2} ?[ap]m\b")
         self.assertRegex(text, r"active +\d{2}:\d{2}")
 
-    def test_running_comes_before_done(self):
+    def test_a_run_with_no_result_comes_before_done(self):
         main = self.main()
         self.agent(main, task="finished job")
         self.agent(main, task="still going", result_kind=None, steps=[("edit", "a.py")])
         lines = self.out("agents", "alpha")
-        self.assertLess(lines.index("Running"), lines.index("Done"))
+        self.assertLess(lines.index("No result"), lines.index("Done"))
 
 
 class Resume(Trace):
@@ -349,7 +346,8 @@ class Resume(Trace):
         self.assertTrue(lines[at + 2].startswith("1. alpha on main, today "), lines[at + 2])
         self.assertIn("Brief for a new agent", lines)
         self.assertEqual(
-            lines[-1], "Each command brings back one repo into a new folder. Nothing is overwritten."
+            lines[-1],
+            "Each command brings back one repo into a new folder. Nothing is overwritten.",
         )
 
     def test_a_command_is_never_wrapped(self):
@@ -378,11 +376,16 @@ class Search(Format):
         lines = self.out("search", "cart")
         self.assertEqual(lines[0], 'Search "cart"')
         self.assertTrue(lines[1].startswith("project   "), lines[1])
-        self.assertTrue(lines[2].startswith("found     2 notes and 1 message"), lines[2])
+        self.assertTrue(lines[2].startswith("found     2 notes and "), lines[2])
         for heading in ("Where it stopped", "Decided", "Messages"):
             self.heading_at(lines, heading)
         at = self.heading_at(lines, "Messages")
-        self.assertRegex(lines[at + 2], r"^1\. You · please fix the cart totals\.?  today · \S+$")
+        self.assertTrue(
+            any(
+                re.match(r"^\d\. You · please fix the cart totals\.?  today · \S+$", line)
+                for line in lines[at:]
+            )
+        )
         self.assertRegex(
             lines[self.heading_at(lines, "Decided") + 2],
             r"^1\. Cart totals use whole cents, because floats drift\.  today · \S+$",

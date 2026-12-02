@@ -75,7 +75,11 @@ def print_check(name: str, found, note: str) -> None:
     row = proof_text(found, "")
     shown = printable(name)
     if row is None:
-        lead = f"Only docs were edited in {shown}" if found.only_docs else f"No edits are recorded for {shown}"
+        lead = (
+            f"Only docs were edited in {shown}"
+            if found.only_docs
+            else f"No edits are recorded for {shown}"
+        )
         doc.paragraph(f"{lead}, so no test run is needed.")
         doc.hint(f"To see it, run tabstop status {shown}.")
         emit.line(doc.render())

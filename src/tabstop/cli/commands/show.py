@@ -3,12 +3,12 @@
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
-from tabstop.cli.output import say, screen_width, show_json, styler
+from tabstop.cli.output import prose_width, show_json, styler
 from tabstop.cli.snapshot import in_snapshot, in_view, visible_projects, who_of
 from tabstop.core import textclean, viewtypes
 from tabstop.core import view as views
-from tabstop.render import grid
 from tabstop.render import text as render_text
+from tabstop.render.prose import Doc, Fact, Point, with_stop
 from tabstop.store import errors, refs, states
 
 
@@ -73,46 +73,84 @@ def turn_json(db, ref: str, name: str, turn: list, session: str, rows) -> dict:
     return data if rows is None else {**data, "history": rows}
 
 
-SPEAKERS = {"you": "asked", "ai": "answered", "script": "script"}
+SPEAKERS = {"you": "You asked", "ai": "Claude answered", "script": "Script"}
+NOTE_TYPES = {"state": "stopped", "decided": "decided", "rule": "rule"}
+
+
+def clock_of(moment: str, today) -> str:
+    """A time as "today 09:36", on the 24-hour clock."""
+    found = viewtypes.parse_time(moment)
+    if not found:
+        return moment[:16]
+    return f"{render_text.day_word(moment, today)} {found.astimezone().strftime('%H:%M')}"
+
+
+def as_written(line: str, width: int) -> list[str]:
+    """A line of a message as it was written. One that is too wide wraps under its own indent."""
+    if render_text.cells(line) <= width:
+        return [line]
+    indent = line[: len(line) - len(line.lstrip())]
+    room = max(width - len(indent), 10)
+    return [indent + part for part in render_text.wrap_cells(line, room)]
 
 
 def turn_text(db, ref: str, name: str, turn: list, session: str, rows, now: datetime) -> str:
-    from tabstop.core import history as past
     from tabstop.ingest import codex
 
     first = next(
         (message for message in turn if message["who"] == "you"), turn[0] if turn else None
     )
-    style, width = styler(emit.stdout()), screen_width()
-    moment = viewtypes.parse_time(first["at"]) if first else None
-    when = (
-        f"{render_text.day_word(first['at'], now.astimezone().date())} "
-        f"{moment.astimezone().strftime('%H:%M')}"
-        if moment and first
-        else (first["at"][:16] if first else "")
-    )
-    lay = grid.Grid(width, 0, style)
-    items = []
-    if rows is not None:
-        items += past.history_items(rows, now.astimezone().date())
-        if turn:
-            items.append(
-                ("source", f"the turn that wrote {render_text.printable(refs.short_ref(ref))}")
-            )
+    today = now.astimezone().date()
+    doc = Doc(prose_width(), styler(emit.stdout()))
+    shown_name = render_text.printable(name)
+    written = f"{clock_of(first['at'], today)} in {shown_name}" if first else shown_name
+    asked = next((row for row in rows or [] if row["requested"]), None)
+    if asked:
+        when = clock_of(asked["at"], today) if asked["at"] else ""
+        current = "yes" if asked["status"] == "standing" else "no"
+        doc.header(
+            f"Note {render_text.printable(refs.short_ref(ref))}",
+            [
+                Fact("type", NOTE_TYPES.get(asked["type"], render_text.printable(asked["type"]))),
+                Fact("written", f"{when} in {shown_name}" if when else written),
+                Fact("current", current, red="no" if current == "no" else ""),
+            ],
+        )
+        if asked["text"]:
+            doc.paragraph(with_stop(render_text.printable(asked["text"])))
+    else:
+        doc.header(
+            f"Message {render_text.printable(refs.short_ref(ref))}", [Fact("written", written)]
+        )
+    if rows and len(rows) > 1:
+        doc.section("History", [history_point(row, today) for row in rows])
+    heads: dict[str, list[str]] = {}
     for message in turn:
         if not message["text"]:  # every line of it was a forgotten note
             continue
         label = SPEAKERS[who_of(message)]
-        label = "answered" if label == "answered" and session.startswith("codex:") else label
+        label = (
+            "Codex answered"
+            if label == "Claude answered" and session.startswith("codex:")
+            else label
+        )
         full = textclean.clean(message["text"], "FULL")
-        lines = full.split("\n")  # blank lines and indentation stay, as the message had them
-        items += [("" if number else label, line) for number, line in enumerate(lines or [""])]
-    closing = []
+        for line in full.split("\n"):  # blank lines and indentation stay, as the message had them
+            heads.setdefault(label, []).extend(as_written(line, doc.width))
+    for label, lines in heads.items():
+        doc.add([doc.style("section", label)])
+        doc.add(lines)
     if session:
-        # the command on a line of its own, whole and with nothing after it, so it copies and runs
-        closing = ["To resume it, run this command.", "  " + codex.resume_hint(db, session)]
-    top = grid.title("show", [render_text.printable(name), when], width, style)
-    return "\n".join(grid.blocks(top, lay.block("", items), closing))
+        # the command on a line of its own, whole, so it copies and runs
+        doc.hint("To open that session again, run this.", command=codex.resume_hint(db, session))
+    return doc.render()
+
+
+def history_point(row: dict, today) -> Point:
+    """One version of a note in its history, with the day and ID, and whether it is out of date."""
+    text = with_stop(render_text.printable(row["text"])) if row["text"] else ""
+    old = "" if row["status"] == "standing" else " \u00b7 out of date"
+    return Point(text, tail=f"{render_text.day_word(row['at'], today)}{old} \u00b7 {row['id']}")
 
 
 def show_turn(db, ref: str, as_json: bool = False) -> None:
@@ -145,4 +183,4 @@ def show_turn(db, ref: str, as_json: bool = False) -> None:
     if as_json:
         show_json(turn_json(db, ref, name, turn, session, rows))
         return
-    say(turn_text(db, ref, name, turn, session, rows, now))
+    emit.line(turn_text(db, ref, name, turn, session, rows, now))

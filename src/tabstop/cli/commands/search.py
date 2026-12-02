@@ -1,16 +1,18 @@
 """Find messages and standing notes that hold the words searched for."""
 
+import re
 import shlex
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
-from tabstop.cli.output import match_style, screen_width, show_json, styler
+from tabstop.cli.output import match_style, prose_width, show_json, styler
 from tabstop.cli.snapshot import capture, here_project, in_view, who_of
 from tabstop.core import projects, secrets, textclean, viewprojects
-from tabstop.render import grid, text
 from tabstop.render import search as render_search
+from tabstop.render import text
+from tabstop.render.prose import Doc, Fact, Point, with_stop
 from tabstop.store import refs
 from tabstop.store import scope as store_scope
 from tabstop.store import search as store_search
@@ -377,18 +379,6 @@ def text_message(row, names: dict) -> dict:
     }
 
 
-def facts(hits: Hits) -> list[str]:
-    counts = []
-    if hits.notes:
-        counts.append(text.counted(len(hits.notes), "note"))
-    if hits.rows:
-        counts.append(text.counted(len(hits.rows), "message"))
-    elif hits.partial:
-        counts.append(text.counted(len(hits.partial), "word match", "word matches"))
-    query = text.printable(" ".join(hits.shown_words.split()))
-    return [f'"{query}"', text.printable(hits.label), ", ".join(counts)]
-
-
 def nothing_found(hits: Hits) -> str:
     query = text.printable(" ".join(hits.shown_words.split()))
     again = (
@@ -412,69 +402,122 @@ def full_command(searched: str, everywhere: bool, scripts: bool, hidden: bool = 
     return " ".join(["tabstop search", *words, *flags])
 
 
-def message_groups(hits: Hits, today, pattern) -> list[list[tuple]]:
-    """The message rows to show: up to three, then how many were left out, or word matches."""
+NOTE_HEADINGS = {"state": "Where it stopped", "decided": "Decided", "rule": "Rules"}
+WHO = {"you": "You \u00b7", "ai": "Claude \u00b7", "script": "Script \u00b7"}
+
+
+def many_projects(hits: Hits) -> bool:
+    """Whether the results come from more than one project, so each point names its own."""
+    found = {hits.names.get(note.project, "-") for note, _, _ in hits.notes}
+    found |= {hits.names.get(row["project"], "-") for row in hits.rows}
+    found |= {hits.names.get(row["project"], "-") for row, _ in hits.partial}
+    return len(found) > 1
+
+
+def note_points(hits: Hits, today) -> dict[str, list[Point]]:
+    """The notes shown, in a list of points for each kind of note."""
+    shown_ = hits.notes[: None if hits.full else SHOWN]
+    found: dict[str, list[Point]] = {key: [] for key in NOTE_HEADINGS}
+    for note, held, _version in shown_:
+        outdated = "out of date \u00b7 " if note.status != "standing" else ""
+        point = Point(
+            with_stop(text.note_text(note.text, note.session)),
+            tail=f"{text.day_word(note.at, today)} \u00b7 {outdated}{note.ref}",
+        )
+        if hits.notes_mode == "partial":
+            point.facts.append(Fact("matched", f"{len(held)} of {hits.distinct}"))
+        if many_projects(hits):
+            point.facts.insert(
+                0, Fact("project", text.printable(hits.names.get(note.project, "-")))
+            )
+        found[note.type].append(point)
+    return found
+
+
+def message_point(row: dict, today, pattern, hits: Hits, held=None) -> Point:
+    who = "Codex \u00b7" if row["who"] == "ai" and row["codex"] else WHO[row["who"]]
+    point = Point(
+        render_search.search_excerpt(row["text"], pattern),
+        lead=who,
+        tail=f"{text.day_word(row['at'], today)} \u00b7 {refs.short_ref(row['ref'])}",
+    )
+    if held is not None:
+        words = ", ".join(hits.term_labels(held))
+        point.facts.append(
+            Fact("matched", f"{len(held)} of {hits.distinct}" + (f" ({words})" if words else ""))
+        )
+    if many_projects(hits):
+        point.facts.insert(0, Fact("project", text.printable(row["project"])))
+    return point
+
+
+def message_points(hits: Hits, today, pattern) -> tuple[list[Point], int]:
+    """The message points shown and how many were left out."""
     limit = None if hits.full else SHOWN
-    command = full_command(hits.searched, hits.everywhere, hits.scripts, bool(hits.hidden))
     if hits.rows:
         rows = [text_message(row, hits.names) for row in hits.rows[:limit]]
-        items = render_search.message_items(rows, today, pattern)
-        return [items + render_search.more_item(len(hits.rows) - len(rows), command)]
+        return [message_point(row, today, pattern, hits) for row in rows], len(hits.rows) - len(
+            rows
+        )
     shown_ = hits.partial[:limit]
-    results = [(text_message(row, hits.names), held) for row, held in shown_]
-    groups = render_search.word_match_items(results, hits.distinct, today, pattern, hits.hidden)
-    if groups:
-        groups[-1] += render_search.more_item(len(hits.partial) - len(shown_), command)
-    return groups
-
-
-def notes_group(hits: Hits, today) -> list[tuple]:
-    shown_ = hits.notes[: None if hits.full else SHOWN]
-    items = render_search.note_items(shown_, hits.distinct, hits.notes_mode, today, hits.names)
-    return items + render_search.more_item(
-        len(hits.notes) - len(shown_),
-        full_command(hits.searched, hits.everywhere, hits.scripts, bool(hits.hidden)),
-    )
-
-
-def project_names(hits: Hits) -> list[str]:
-    """The projects of the rows shown, for the width of the name column. Rows left out for
-    "and N more" do not widen it."""
-    limit = None if hits.full else SHOWN
-    rows = hits.rows[:limit] if hits.rows else [row for row, _ in hits.partial[:limit]]
-    return [hits.names.get(row["project"], "-") for row in rows] + [
-        hits.names.get(note.project, "-") for note, _, _ in hits.notes[:limit]
+    points = [
+        message_point(text_message(row, hits.names), today, pattern, hits, held)
+        for row, held in shown_
     ]
+    return points, len(hits.partial) - len(shown_)
 
 
 def print_text(hits: Hits) -> None:
-    style, width = styler(emit.stdout()), screen_width()
+    style, width = styler(emit.stdout()), prose_width()
+    pattern = render_search.match_pattern(store_search.search_terms(hits.searched))
+    mark = render_search.marker(pattern, match_style(emit.stdout()))
+    doc = Doc(width, style, mark)
     if not hits.rows and not hits.partial and not hits.notes:
-        emit.line("\n".join(grid.wrapped(nothing_found(hits), width)))
+        doc.paragraph(nothing_found(hits))
+        emit.line(doc.render())
         return
     today = datetime.now(timezone.utc).astimezone().date()
-    pattern = render_search.match_pattern(store_search.search_terms(hits.searched))
-    column = 0 if hits.only else grid.name_column(project_names(hits), width)
-    lay = grid.Grid(width, column, style)
-    messages = message_groups(hits, today, pattern) or [[]]
-    groups = [notes_group(hits, today) + messages[0], *messages[1:]]
-    mark = render_search.marker(pattern, match_style(emit.stdout()))
-    laid = [
-        render_search.lay_out(lay, group, mark, lambda name: grid.project_name(name, column))
-        for group in groups
-    ]
-    heading = word_match_heading(width, style) if hits.partial and not hits.rows else []
-    ignored = (
-        grid.wrapped(f"Ignored the words {', '.join(hits.shown_dropped)}.", width)
-        if hits.shown_dropped
-        else []
+    query = text.printable(" ".join(hits.shown_words.split()))
+    doc.header(
+        f'Search "{query}"',
+        [Fact("project", text.printable(hits.label)), Fact("found", found_words(hits))],
     )
-    first = next(item[3] for group in groups for item in group if len(item) > 3).split()[0]
-    footer = grid.wrapped(f"To read a whole turn, run tabstop show {text.printable(first)}.", width)
-    top = grid.title("search", facts(hits), width, style)
-    emit.line("\n".join(grid.blocks(top, ignored, heading, *laid, footer)))
+    if hits.shown_dropped:
+        doc.paragraph(f"Ignored the words {', '.join(hits.shown_dropped)}.")
+    notes = note_points(hits, today)
+    for key, heading in NOTE_HEADINGS.items():
+        doc.section(heading, notes[key])
+    points, left = message_points(hits, today, pattern)
+    if hits.partial and not hits.rows:
+        doc.section_intro("Word matches", "No message matches every word exactly.", points)
+    else:
+        doc.section("Messages", points)
+    more = []
+    left_notes = len(hits.notes) - sum(map(len, notes.values()))
+    if left_notes or left:
+        parts = []
+        if left_notes:
+            parts.append(text.counted(left_notes, "more note"))
+        if left:
+            parts.append(text.counted(left, "more message"))
+        command = full_command(hits.searched, hits.everywhere, hits.scripts, bool(hits.hidden))
+        more.append(f"{' and '.join(parts)} with {command}.")
+    every = [p for group in notes.values() for p in group] + points
+    first = next((match.group(1) for p in every if (match := ID_AT_END.search(f" {p.tail}"))), "")
+    more.append(f"To read a whole turn, run tabstop show {first}." if first else "")
+    doc.hint(*[line for line in more if line])
+    emit.line(doc.render())
 
 
-def word_match_heading(width: int, style) -> list[str]:
-    lines = [style("heading", "Word matches (not an answer)")]
-    return lines + grid.wrapped("No message matches every word exactly.", width)
+ID_AT_END = re.compile(r" \u00b7 (\S+)$")
+
+
+def found_words(hits: Hits) -> str:
+    counts = []
+    if hits.notes:
+        counts.append(text.counted(len(hits.notes), "note"))
+    if hits.rows:
+        counts.append(text.counted(len(hits.rows), "message"))
+    elif hits.partial:
+        counts.append(text.counted(len(hits.partial), "word match", "word matches"))
+    return " and ".join(counts)

@@ -6,9 +6,9 @@ from tabstop.cli import emit
 from tabstop.cli.commands.folders import settle
 from tabstop.cli.output import (
     fail,
+    prose_width,
     say,
     say_laid_out,
-    screen_width,
     show_json,
     styler,
     terminal_width,
@@ -152,7 +152,7 @@ def finish(db, listing, options, as_json: bool, now: datetime, named, detail=Fal
         "everywhere": options.everywhere,
     }
     # the list is laid out at the screen's width like every other list, 96 columns when piped
-    say(render.list_view(listing, shown, style, keep, screen_width(), options.all_rows))
+    say_laid_out(render.list_view(listing, shown, style, keep, prose_width(), options.all_rows))
 
 
 def _edits(db, row):

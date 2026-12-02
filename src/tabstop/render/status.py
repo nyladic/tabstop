@@ -11,7 +11,6 @@ from tabstop.store.refs import allowed_loaded
 
 from .facts import needs_you, problem_text, verdict
 from .git import changes_of, last_commit_of, latest_commits
-from .prose import Doc, Fact, Point, with_stop
 from .messages import recent_messages
 from .notes import (
     HOUSEKEEPING,
@@ -23,6 +22,7 @@ from .notes import (
     standing,
     trail,
 )
+from .prose import Doc, Fact, Point, with_stop
 from .since import IN_SCOPE, activity_line, cutoff, from_codex, typed_since
 from .testview import count_sentence, every_run, proof_data, testruns
 from .text import (
@@ -232,7 +232,10 @@ class _Screen:
         """The notes a list shows and the hint for those it leaves out."""
         shown_ = notes if self.full() else notes[:NOTES_SHOWN]
         left = len(notes) - len(shown_)
-        return shown_, f"{counted(left, 'more note')} with {self.command(flag + ' --all')}." if left else ""
+        return (
+            shown_,
+            f"{counted(left, 'more note')} with {self.command(flag + ' --all')}." if left else "",
+        )
 
     def header(self, answer: Status | None, commit: dict | None) -> None:
         facts: list[Fact] = []
@@ -310,7 +313,11 @@ class _Screen:
         ]
         self.doc.section("Commits", points)
         left = total - len(rows)
-        return f"{counted(left, 'more commit')} with {self.command('--commits --all')}." if left else ""
+        return (
+            f"{counted(left, 'more commit')} with {self.command('--commits --all')}."
+            if left
+            else ""
+        )
 
     def tests(self) -> str:
         if not self.history["total"]:

@@ -10,7 +10,6 @@ from tabstop.cli.output import (
     fail,
     is_on,
     prose_width,
-    screen_width,
     show_json,
     styler,
     unknown_project,

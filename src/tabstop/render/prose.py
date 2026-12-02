@@ -129,6 +129,18 @@ class Doc:
             body += self.point_lines(f"{number}.".ljust(width), point)
         self.add(body)
 
+    def section_intro(self, heading: str, intro: str, points: list[Point]) -> None:
+        """A section whose first line is a sentence, before its points."""
+        if not points:
+            return
+        self.add([self.style("section", heading)])
+        self.add(self.sentence(intro))
+        body: list[str] = []
+        width = len(str(len(points))) + 2
+        for number, point in enumerate(points, 1):
+            body += self.point_lines(f"{number}.".ljust(width), point)
+        self.add(body)
+
     def point_lines(self, prefix: str, point: Point) -> list[str]:
         indent = len(prefix)
         pad, room = " " * indent, max(self.width - indent, 1)

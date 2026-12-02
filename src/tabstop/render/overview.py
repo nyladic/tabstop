@@ -12,8 +12,8 @@ from tabstop.store.refs import last_typed, script_projects
 
 from .facts import is_active, needs_you, problem_text, verdict
 from .git import LAST_COMMIT_BUDGET, last_commit_of
-from .prose import Doc, Fact, Point, with_stop
 from .notes import current_findings, last_active, latest_states, session_ends
+from .prose import Doc, Fact, Point, with_stop
 from .testview import proof_data
 from .text import (
     MONTHS,
@@ -23,7 +23,6 @@ from .text import (
     plain,
     printable,
     said,
-    state_label,
     whole,
 )
 
@@ -195,7 +194,9 @@ def overview(
     facts = [Fact("date", f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}")]
     if needing:
         word = "needs" if needing == 1 else "need"
-        facts.append(Fact("projects", f"{count}, and {needing} {word} you", red=f"{needing} {word} you"))
+        facts.append(
+            Fact("projects", f"{count}, and {needing} {word} you", red=f"{needing} {word} you")
+        )
     else:
         facts.append(Fact("projects", count))
     doc.header("Tabstop", facts)
