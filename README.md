@@ -41,7 +41,7 @@ uv tool install git+https://github.com/nyladic/tabstop
 pipx install git+https://github.com/nyladic/tabstop
 ```
 
-Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.3.1`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
+Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.4.0`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
 
 ## Quickstart
 
@@ -58,18 +58,26 @@ You see where each project stands and what its tests say.
 
 ```console
 $ tabstop
-Tabstop · overview · Sat 28 Nov · 3 projects · 1 needs you
+Tabstop
+date      Sat 28 Nov
+projects  3, and 1 needs you
 
-api      now         - rate limiting half done                                             today
-         !           tests not run since 1 file changed (limits.py)
+Where each project stopped
+1. api  today
+   rate limiting half done.
+2. shop  today
+   delivery fee is in cart.py.
+3. blog  yesterday
+   database chosen, migration next.
 
-shop     now         - delivery fee is in cart.py                                          today
-         tests       passed after the last edit at 11:23
+Needs you
+1. api
+   Tests not run since 1 file changed (limits.py). Run the tests.
 
-blog     stopped at  - database chosen, migration next                                 yesterday
+See one project with tabstop status <name>.
 ```
 
-Long notes and commands wrap in full under their column, and a note, task description, test command or problem line over 2,000 characters is stored cut to 2,000, the last being `…`. Conversation messages are stored whole.
+Each screen is short sentences under headings, with the name in bold, headings in blue and what needs you in red. Long notes wrap to the terminal width (80 columns when Tabstop cannot tell) under their first letter, and a command is never wrapped, so it copies whole. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000, the last being `…`. Conversation messages are stored whole.
 
 - `tabstop status <project>` shows a short view, and `--progress`, `--decisions`, `--rules`, `--commits`, `--tests` and `--all` show more.
 - `tabstop check` says whether a passing test run came after the last edit Claude Code made (exit 0 or 1, evidence rather than proof, and Codex edits are not seen).

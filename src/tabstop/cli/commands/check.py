@@ -15,6 +15,7 @@ from tabstop.cli.output import (
     unknown_project,
 )
 from tabstop.cli.snapshot import here_project
+from tabstop.core.clock import at_stamp
 from tabstop.core import agentproof, proof, textclean
 from tabstop.core import view as views
 from tabstop.render.facts import proof_text
@@ -87,6 +88,8 @@ def print_check(name: str, found, note: str) -> None:
     needs = row[0] == "!"
     value = proof.sentence(found)
     value = value[6:] if value.startswith("tests ") else value
+    if found.state == "failed" and found.run_at:  # the failing test has a row of its own
+        value = f"failed {at_stamp(found.run_at)}"
     facts = [Fact("tests", value, red=value.split(" on ")[0] if found.state == "failed" else "")]
     if found.state == "failed" and found.failed:
         names = textclean.clean(found.failed[0], "COMMAND")

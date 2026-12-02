@@ -138,8 +138,7 @@ def turn_text(db, ref: str, name: str, turn: list, session: str, rows, now: date
         for line in full.split("\n"):  # blank lines and indentation stay, as the message had them
             heads.setdefault(label, []).extend(as_written(line, doc.width))
     for label, lines in heads.items():
-        doc.add([doc.style("section", label)])
-        doc.add(lines)
+        doc.add([doc.style("section", label), *lines])
     if session:
         # the command on a line of its own, whole, so it copies and runs
         doc.hint("To open that session again, run this.", command=codex.resume_hint(db, session))

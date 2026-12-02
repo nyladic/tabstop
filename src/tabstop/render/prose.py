@@ -121,9 +121,7 @@ class Doc:
         """A heading, a blank line, then the points. A section with no point is left out."""
         if not points:
             return
-        top = self.style("needs" if needs else "section", heading)
-        self.add([top])
-        body: list[str] = []
+        body: list[str] = [self.style("needs" if needs else "section", heading)]
         width = len(str(len(points))) + 2
         for number, point in enumerate(points, 1):
             body += self.point_lines(f"{number}.".ljust(width), point)
@@ -133,9 +131,7 @@ class Doc:
         """A section whose first line is a sentence, before its points."""
         if not points:
             return
-        self.add([self.style("section", heading)])
-        self.add(self.sentence(intro))
-        body: list[str] = []
+        body: list[str] = [self.style("section", heading), *self.sentence(intro)]
         width = len(str(len(points))) + 2
         for number, point in enumerate(points, 1):
             body += self.point_lines(f"{number}.".ljust(width), point)

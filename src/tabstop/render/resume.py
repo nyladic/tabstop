@@ -213,8 +213,7 @@ def screen(found: dict, entry: dict, today, style, width: int | None) -> str:
     points = saved_work(entry, today)
     doc.section("Saved work", points)
     commands = {c for point in points for c in point.commands}
-    doc.add([style("section", "Brief for a new agent")])
-    lines: list[str] = []
+    lines: list[str] = [style("section", "Brief for a new agent")]
     for line in printable_brief(found["brief"]).split("\n"):
         lines += [line] if not line or line in commands else wrap_cells(line, doc.width)
     doc.add(lines)

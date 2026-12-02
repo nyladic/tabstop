@@ -70,11 +70,11 @@ class Format(Screen):
         return done.stdout.splitlines()
 
     def heading_at(self, lines, heading):
-        """The index of a heading line, which has a blank line before and after it."""
+        """The index of a heading line, which has a blank line before it and its points straight after."""
         self.assertIn(heading, lines)
         at = lines.index(heading)
         self.assertEqual(lines[at - 1], "", heading)
-        self.assertEqual(lines[at + 1], "", heading)
+        self.assertNotEqual(lines[at + 1], "", heading)  # the points follow the heading at once
         return at
 
 
@@ -91,10 +91,10 @@ class Status(Format):
         self.assertIn("Checkout page works and tests pass.", lines)
         self.assertEqual(lines[lines.index("Checkout page works and tests pass.") - 1], "")
         at = self.heading_at(lines, "Earlier today")
-        self.assertEqual(lines[at + 2], "1. Cart totals are fixed.")
+        self.assertEqual(lines[at + 1], "1. Cart totals are fixed.")
         at = self.heading_at(lines, "Decided today")
         self.assertEqual(
-            lines[at + 2], "1. Payments go through one gateway, because it is simpler."
+            lines[at + 1], "1. Payments go through one gateway, because it is simpler."
         )
         self.assertEqual(lines[-1], "Every decision, rule, commit and test run with --all.")
         text = "\n".join(lines)
@@ -126,10 +126,10 @@ class Status(Format):
         self.project(failing=True)
         lines = self.out("status", self.name)
         at = self.heading_at(lines, "Needs you")
-        self.assertTrue(lines[at + 2].startswith("1. Tests failed "), lines[at + 2])
-        self.assertTrue(lines[at + 2].endswith("Run them again."), lines[at + 2])
-        self.assertEqual(lines[at + 3], "")
-        self.assertEqual(len(lines) - at, 5, lines[at:])
+        self.assertTrue(lines[at + 1].startswith("1. Tests failed "), lines[at + 1])
+        self.assertTrue(lines[at + 1].endswith("Run them again."), lines[at + 1])
+        self.assertEqual(lines[at + 2], "")
+        self.assertEqual(len(lines) - at, 4, lines[at:])
         self.assertIn("state     needs you", lines)
 
     def test_a_long_point_wraps_under_its_first_letter(self):
@@ -233,8 +233,8 @@ class Overview(Format):
         self.assertTrue(re.match(r"^date      \w{3} \d+ \w{3}$", lines[1]), lines[1])
         self.assertIn("projects  1", lines)
         at = self.heading_at(lines, "Where each project stopped")
-        self.assertEqual(lines[at + 2], "1. alpha  today")
-        self.assertEqual(lines[at + 3], "   Checkout page works and tests pass.")
+        self.assertEqual(lines[at + 1], "1. alpha  today")
+        self.assertEqual(lines[at + 2], "   Checkout page works and tests pass.")
         self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
 
     def test_a_project_that_needs_you_is_counted_and_listed_last(self):
@@ -242,9 +242,9 @@ class Overview(Format):
         lines = self.out()
         self.assertIn("projects  1, and 1 needs you", lines)
         at = self.heading_at(lines, "Needs you")
-        self.assertEqual(lines[at + 2], f"1. {self.name}")
-        self.assertTrue(lines[at + 3].startswith("   Tests failed "), lines[at + 3])
-        self.assertTrue(lines[at + 3].endswith("Run them again."))
+        self.assertEqual(lines[at + 1], f"1. {self.name}")
+        self.assertTrue(lines[at + 2].startswith("   Tests failed "), lines[at + 2])
+        self.assertTrue(lines[at + 2].endswith("Run them again."))
         self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
 
     def test_passing_tests_are_not_repeated(self):
@@ -263,7 +263,7 @@ class Check(Format):
         self.assertEqual(lines[2], "test      test_limit")
         self.assertEqual(lines[3], "state     needs you")
         at = self.heading_at(lines, "Needs you")
-        self.assertEqual(lines[at + 2], "1. Run the tests again before saying the work is done.")
+        self.assertEqual(lines[at + 1], "1. Run the tests again before saying the work is done.")
 
     def test_a_pass_has_no_needs_you_section(self):
         folder = "/work/alpha"
@@ -297,9 +297,8 @@ class AgentList(Agents):
         self.assertEqual(lines[2], "runs      2, with 1 done and 1 no result")
         at = lines.index("Done")
         self.assertEqual(lines[at - 1], "")
-        self.assertEqual(lines[at + 1], "")
-        self.assertEqual(lines[at + 2], f'1. Worker, "split the module"  {run.id}')
-        self.assertEqual(lines[at + 3], "   edits     1 in this project")
+        self.assertEqual(lines[at + 1], f'1. Worker, "split the module"  {run.id}')
+        self.assertEqual(lines[at + 2], "   edits     1 in this project")
         self.assertTrue(any(line.startswith("   tests     ") for line in lines))
         self.assertTrue(lines[-1].startswith("To carry one on, run tabstop resume"))
 
@@ -342,8 +341,7 @@ class Resume(Trace):
         self.assertTrue(lines[3].startswith("status    done, "), lines[3])
         self.assertTrue(lines[4].startswith("stopped   today "), lines[4])
         at = lines.index("Saved work")
-        self.assertEqual(lines[at + 1], "")
-        self.assertTrue(lines[at + 2].startswith("1. alpha on main, today "), lines[at + 2])
+        self.assertTrue(lines[at + 1].startswith("1. alpha on main, today "), lines[at + 1])
         self.assertIn("Brief for a new agent", lines)
         self.assertEqual(
             lines[-1],
@@ -387,7 +385,7 @@ class Search(Format):
             )
         )
         self.assertRegex(
-            lines[self.heading_at(lines, "Decided") + 2],
+            lines[self.heading_at(lines, "Decided") + 1],
             r"^1\. Cart totals use whole cents, because floats drift\.  today · \S+$",
         )
         self.assertRegex(lines[-1], r"^To read a whole turn, run tabstop show \S+\.$")
@@ -397,7 +395,7 @@ class Search(Format):
         file.typed("cart " + " ".join(f"word{n}" for n in range(30)))
         lines = self.out("search", "cart", columns=40)
         at = self.heading_at(lines, "Messages")
-        point = [line for line in lines[at + 2 :] if line.startswith("1. ")]
+        point = [line for line in lines[at + 1 :] if line.startswith("1. ")]
         self.assertTrue(point)
         follow = lines[lines.index(point[0]) + 1]
         self.assertTrue(follow.startswith("   ") and follow[3] != " ", repr(follow))

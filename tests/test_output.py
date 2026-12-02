@@ -52,7 +52,6 @@ agents      what each agent did, with its proof
 resume      where an agent stopped, and how to carry on
 search      find anything said
 show        read the whole turn of a message
-whats-new   a JSON change feed since a cursor
 
 Set up
 install     turn it on
@@ -65,8 +64,11 @@ forget      hide a wrong note
 unforget    bring it back
 erase       remove text for good
 
+For programs
+--json      other programs and scripts read it, such as the Connect gateway
+whats-new   a JSON change feed since a cursor
+
 Options
---json      print one JSON object instead of text. Most commands take it too
 --all       with no command, also show test folders and projects with no notes
 --version   print the version
 -h, --help  show this help. tabstop help <command> shows one command's help
@@ -700,7 +702,7 @@ class Guide(Screen):
         self.assertIn("Usage: tabstop forget", self.run_tabstop("forget", "--help").stdout)
 
     def test_version_is_unchanged(self):
-        self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.3.1\n")
+        self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.4.0\n")
 
 
 class SearchScreen(Screen):
