@@ -29,12 +29,17 @@ COLOURS = {
 BLUE = (91, 108, 255)  # the one colour Tabstop has, for section headings
 
 
-def ambiguous(command: str, name: str, matches: list[str], code: int = 2) -> NoReturn:
-    """Refuse a name two folders share, with the exact command for the first of them."""
+def ambiguous(
+    command: str, name: str, matches: list[str], code: int = 2, flag: str = ""
+) -> NoReturn:
+    """Refuse a name two folders share, with the exact command for the first of them. A command
+    that takes the folder through a flag, such as todo --project, names that flag in the hint."""
+    shown = [render_text.printable(one) for one in matches]
+    way = f"{flag} and one of those paths" if flag else "one of those names"
     fail(
-        f"{len(matches)} folders are named {name} ({', '.join(matches)})",
-        f"Run it again with one of those names, such as tabstop {command} "
-        f"{shlex.quote(matches[0])}.",
+        f"{len(matches)} folders are named {render_text.printable(name)} ({', '.join(shown)})",
+        f"Run it again with {way}, such as tabstop {command} "
+        f"{flag + ' ' if flag else ''}{shlex.quote(matches[0])}.",
         code=code,
     )
 

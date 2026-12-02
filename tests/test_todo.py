@@ -423,6 +423,7 @@ class Review(TodoTest):
             done = self.run_tabstop(*command, "--project", "twin", cwd=self.dir)
             self.assertEqual(done.returncode, 2, command)
             self.assertIn("2 folders are named twin", done.stderr)
+            self.assertIn(f"tabstop {command[0]} --project ", " ".join(done.stderr.split()) + " ")
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
         done = self.run_tabstop(

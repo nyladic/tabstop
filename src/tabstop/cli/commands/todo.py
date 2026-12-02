@@ -2,7 +2,6 @@
 are plain commands for a person or an agent. No model is called and no transcript is read."""
 
 import os
-import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -36,7 +35,7 @@ class Target:
     root: str
 
 
-def find_target(db, name: str) -> Target:
+def find_target(db, name: str, command: str = "todo") -> Target:
     """The project a command is about: the one named, or the current folder's."""
     seen = views.view(db, datetime.now(timezone.utc))
     if not name:
@@ -58,12 +57,12 @@ def find_target(db, name: str) -> Target:
                 "To turn it on, run tabstop install --here in your own terminal.",
             )
     else:
-        project, root = named_project(db, seen, name)
+        project, root = named_project(db, seen, name, command)
     shown = seen.names.get(project) or projects.base_name(root)
     return Target(project, shown, root)
 
 
-def named_project(db, seen, name: str) -> tuple[str, str]:
+def named_project(db, seen, name: str, command: str = "todo") -> tuple[str, str]:
     """The project and folder a name means, weighing recorded projects and installed folders
     together as every other command does. A name two folders share is refused until a path is
     given, and a folder that is ignored, or outside the scope, is never a target."""
@@ -71,17 +70,11 @@ def named_project(db, seen, name: str) -> tuple[str, str]:
 
     project, matches = views.resolve(db, seen, name)
     if matches:
-        ambiguous("todo", name, matches)
+        ambiguous(command, name, matches)
     named = dict(views.visible_roots(db, seen))
     project, found, same = settle(db, named, name, project)
     if same:
-        fail(
-            f"{len(same)} folders are named {text.printable(name)} "
-            f"({', '.join(text.printable(one) for one in same)})",
-            f"Run it again with --project and one of those paths, such as --project "
-            f"{shlex.quote(same[0])}.",
-            code=2,
-        )
+        ambiguous(command, name, same, flag="--project")
     root = found["folder"] if found else seen.roots.get(project, "")
     if not project and not found:
         unknown_project(name, views.did_you_mean(db, seen, name))
@@ -92,12 +85,12 @@ def named_project(db, seen, name: str) -> tuple[str, str]:
     return project or projects.project_id(root), root
 
 
-def target_of(db, name: str) -> Target:
+def target_of(db, name: str, command: str = "todo") -> Target:
     """Resolve the project inside one snapshot, so a folder that was just shut out is refused."""
     held: dict = {}
 
     def body():
-        held["target"] = find_target(db, name)
+        held["target"] = find_target(db, name, command)
 
     in_snapshot(db, body, code=2)
     return held["target"]
@@ -189,14 +182,7 @@ def add_item(db, where: Target, raw: str, now: datetime, as_json: bool) -> None:
 def confirmed(described: str, yes: bool, as_json: bool) -> bool:
     """Ask before a remove. With --json the question goes to stderr, so stdout holds one document
     whatever the answer is."""
-    if not as_json or yes:
-        return agreed("remove", described, yes, ", for good")
-    try:
-        answer = emit.ask(f"Remove {described}, for good? [y/N] ", on_stderr=True)
-    except EOFError:
-        emit.err("")
-        answer = ""
-    return answer.strip().lower() in ("y", "yes")
+    return agreed("remove", described, yes, ", for good", on_stderr=as_json)
 
 
 def change_item(db, where, action, item, rest, now, as_json, yes) -> None:
@@ -268,7 +254,7 @@ def add(db, options, as_json: bool) -> None:
     clean, why = todorules.note_text(words[0], note_type)
     if why:
         refuse("That note", why)
-    where = target_of(db, options.project or "")
+    where = target_of(db, options.project or "", "add")
     if not where.root:
         fail("Tabstop has no folder for that project", "Nothing was stored.")
     ident = addnote.record(
