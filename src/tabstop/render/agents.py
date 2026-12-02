@@ -480,3 +480,51 @@ def detail_view(
     if listing.rereading and entry["active_ms"] is None and not codex:
         notes.append(REREADING)
     return "\n".join([*lines, *([""] if notes else []), *notes])
+
+
+def tests_fact(entry: dict) -> list[str]:
+    words = {
+        "ok": "tests passed",
+        "failed": "tests failed",
+        "stale": "tests older than the last edit",
+        "unrun": "tests not run",
+    }
+    return [words[entry["tests"]["state"]]] if entry["tests"]["state"] in words else []
+
+
+def edit_words(inside: int, away: int) -> str:
+    """A run's edits, with those outside the project named apart, since its files and tests
+    count only the edits inside it."""
+    if not away:
+        return counted(inside, "edit") if inside else "no edits"
+    if not inside:
+        return f"{counted(away, 'edit')} outside the project"
+    return f"{counted(inside, 'edit')}, plus {away} outside the project"
+
+
+def facts_of(entry: dict) -> str:
+    """A row's facts, in a fixed order, joined by a dot."""
+    parts = []
+    if entry["tool"] == "claude":
+        away = entry["edits"].get("outside") or 0
+        inside = entry["edits"]["count"] - away
+        parts.append(edit_words(inside, away))
+        if inside or entry["recorded_commits"]:
+            parts += changes_facts(entry) + tests_fact(entry)
+    today = datetime.now().astimezone().date()
+    if entry.get("active_ms") is None and spread(entry):
+        parts.append(span_words(entry, today))
+    elif entry["state"] in ("running", "no-result"):
+        parts.append(f"last active {stamp(entry['last_active_at'] or '', today)}")
+    elif entry["duration_ms"] is not None:
+        parts.append(f"ran {duration(entry['duration_ms'])}")
+    return " · ".join(parts)
+
+
+def outside_line(count: int) -> str:
+    """The footer for subagents that ran in folders Tabstop is not on for, with the way on."""
+    ran = "agent ran" if count == 1 else "agents ran"
+    return (
+        f"{count} {ran} outside your installed folders, so only their count is shown. "
+        "To read them, install their folder with tabstop install <folder>."
+    )

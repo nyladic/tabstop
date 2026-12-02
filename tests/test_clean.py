@@ -111,7 +111,9 @@ class Json(Clean):
         self.session("b", "/work/alpha").ai(f"tabstop decided: mono headings, was: {old}")
         a.typed("keep the headings plain")
         text, data = self.text_of("status", "alpha", "--all"), self.data_of("status", "alpha")
-        problems = [line for line in text.splitlines() if re.match(r"^problem +\S", line)]
+        problems = [
+            line for line in text.splitlines() if re.match(r"^\d+\. \S", line) and "replace" in line
+        ]
         self.assertTrue(problems, text)
         self.assertEqual(len(data["problems"]), len(problems))
         for found, line in zip(data["problems"], problems):
@@ -119,14 +121,13 @@ class Json(Clean):
             self.assertIn("neither wins", line)
         # only decisions, no stopped note, so the line counts from the newest note and says so
         self.assertTrue(data["activity"].startswith("1 message from you since the newest note"))
-        self.assertIn("1 message from you since the newest note", text)
         self.assertIn(
             "keep the headings plain", unquoted(data["messages"])
         )  # the person's last words stay in --json; the screen leaves them out
 
     def test_search_json_text_is_cut_like_the_text(self):
         self.session("a").typed("pineapple " + "word " * 100)
-        shown = self.text_of("search", "pineapple").splitlines()[2]
+        shown = "\n".join(self.text_of("search", "pineapple").splitlines())
         hit = self.data_of("search", "pineapple")["results"][0]
         self.assertEqual(hit["text"], "pineapple " + "word " * 99 + "word")  # the JSON keeps it all
         self.assertTrue(

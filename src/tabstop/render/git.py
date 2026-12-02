@@ -215,3 +215,42 @@ def changes_of(root: str) -> tuple[str, str]:
         return "", ""
     count = len(dirty.splitlines())
     return branch, f"{counted(count, 'file')} not committed" if count else ""
+
+
+def commit_rows(folder: str, since: str, until: str = "") -> list[dict]:
+    """Return the commits on the checkout's branch from `since` up to, not including, `until`."""
+    if not folder or not Path(folder).is_dir():
+        return []
+    log = git_output(
+        folder,
+        "log",
+        "-z",
+        "--first-parent",
+        LOG_FORMAT,
+        f"--since={since}",
+        *([f"--until={until}"] if until else []),
+    )
+    before = datetime.fromisoformat(until).timestamp() if until else None
+    rows = []
+    for record in (log or "").split("\0"):
+        fields = record.split("\x1f", 2)
+        if (
+            len(fields) == 3
+            and SHA.fullmatch(fields[0])
+            and fields[1].isdigit()
+            and (before is None or int(fields[1]) < before)
+        ):
+            rows.append({"sha": fields[0], "subject": printable(" ".join(fields[2].split()))})
+    return rows
+
+
+def changed_text(root: str) -> str:
+    """Say how many files are uncommitted and on which branch, or nothing without a checkout."""
+    branch = branch_of(root)
+    dirty = git_output(root, "status", "--porcelain") if branch else None
+    if dirty is None:
+        return ""
+    files = (
+        counted(len(dirty.splitlines()), "uncommitted file") if dirty else "no uncommitted files"
+    )
+    return f"{files} on {branch}"

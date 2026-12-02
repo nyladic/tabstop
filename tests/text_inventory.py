@@ -132,6 +132,15 @@ SOURCES = {
             }
         ),
     ),
+    ("config", "COLORTERM"): Source(
+        "LABEL",
+        "a configuration value, never printed as prose",
+        frozenset(
+            {
+                "cli/output.py",
+            }
+        ),
+    ),
     ("config", "TABSTOP_CODEX_HOME"): Source(
         "LABEL",
         "a configuration value, never printed as prose",

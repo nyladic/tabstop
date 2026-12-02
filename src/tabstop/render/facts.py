@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from tabstop.core import proof, textclean
+from tabstop.core import agentproof, proof, textclean
 from tabstop.core.viewtypes import parse_time
 
 from . import text
@@ -93,3 +93,19 @@ def prose_end(text: str) -> str:
     from .prose import with_stop
 
     return with_stop(text)
+
+
+def has_tests_or_edits(db, project: str) -> bool:
+    """Whether a project has any edit or test run stored, shown or not, so a tests line is due."""
+    return any(
+        db.execute(f"SELECT 1 FROM {table} WHERE project = ? LIMIT 1", (project,)).fetchone()
+        for table in ("work", "test_runs")
+    )
+
+
+def proof_item(db, project: str) -> tuple | None:
+    """The tests row of a project that has edits."""
+    if checking(db, project) and has_tests_or_edits(db, project):
+        return ("tests", CHECKING)
+    found = proof.read(db, project)
+    return proof_text(found, agentproof.disclose(db, project, found))

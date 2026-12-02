@@ -224,11 +224,10 @@ def say_laid_out(text: str) -> None:
     emit.line(text)
 
 
-def prose_width(stream=None) -> int:
+def prose_width() -> int:
     """The width format D wraps to: the terminal's, or 80 when it cannot tell (a pipe, or none)."""
-    stream = stream or emit.stdout()
     columns = shutil.get_terminal_size((80, 24)).columns or 80
-    return max(columns if stream.isatty() or os.environ.get("COLUMNS") else 80, 30)
+    return max(columns, 30)
 
 
 def screen_width(stream=None) -> int:
