@@ -2,6 +2,7 @@
 are plain commands for a person or an agent. No model is called and no transcript is read."""
 
 import os
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -10,10 +11,12 @@ from tabstop.cli.commands.edit import agreed
 from tabstop.cli.output import ambiguous, fail, prose_width, show_json, styler, unknown_project
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import projects, todorules
+from tabstop.core.viewprojects import shut_out
 from tabstop.core import view as views
 from tabstop.render import text
 from tabstop.render import todo as render
 from tabstop.store import addnote, scope, todos
+from tabstop.store.scope import ignored_paths
 
 ACTIONS = ("add", "done", "reopen", "edit", "remove")
 NEEDS = {"add": 1, "done": 1, "reopen": 1, "edit": 2, "remove": 1}
@@ -51,20 +54,36 @@ def find_target(db, name: str) -> Target:
                 "To turn it on, run tabstop install --here in your own terminal.",
             )
     else:
-        project, matches = views.resolve(db, seen, name)
-        if matches:
-            ambiguous("todo", name, matches)
-        root = seen.roots.get(project, "")
-        if not project:
-            from tabstop.cli.commands.folders import installed_named
-
-            found = next(iter(installed_named(db, name)), None)
-            if not found:
-                unknown_project(name, views.did_you_mean(db, seen, name))
-            root = found["folder"]
-            project = projects.project_id(root)
+        project, root = named_project(db, seen, name)
     shown = seen.names.get(project) or projects.base_name(root)
     return Target(project, shown, root)
+
+
+def named_project(db, seen, name: str) -> tuple[str, str]:
+    """The project and folder a name means, weighing recorded projects and installed folders
+    together as every other command does. A name two folders share is refused until a path is
+    given, and a folder that is ignored, or outside the scope, is never a target."""
+    from tabstop.cli.commands.folders import settle
+
+    project, matches = views.resolve(db, seen, name)
+    if matches:
+        ambiguous("todo", name, matches)
+    named = {k: r for k, r in views.visible_roots(db, seen).items()}
+    project, found, same = settle(db, named, name, project)
+    if same:
+        fail(
+            f"{len(same)} folders are named {text.printable(name)} "
+            f"({', '.join(text.printable(one) for one in same)})",
+            f"Run it again with --project and one of those paths, such as --project "
+            f"{shlex.quote(same[0])}.",
+            code=2,
+        )
+    root = found["folder"] if found else seen.roots.get(project, "")
+    if not project and not found:
+        unknown_project(name, views.did_you_mean(db, seen, name))
+    if found and shut_out(root, ignored_paths(db), scope.scope_folders(db), projects.snapshot_facts(db), db=db):
+        unknown_project(name)  # an ignored folder is as good as unknown
+    return project or projects.project_id(root), root
 
 
 def target_of(db, name: str) -> Target:
