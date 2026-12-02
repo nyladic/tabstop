@@ -382,7 +382,7 @@ class _Screen:
         )
         return more + with_stop(count_sentence(every, self.with_unclear))
 
-    def problems_section(self) -> None:
+    def problems_section(self) -> str:
         found = self.problems()
         shown_ = found if self.full() else found[:NOTES_SHOWN]
         self.doc.section("Problems", [Point(with_stop(text)) for text in shown_])
@@ -398,7 +398,7 @@ class _Screen:
         """The tests proof as a sentence, which a view that lists tests says whether or not it
         asks anything of you. A view with a Needs you section says a failing proof there instead."""
         shown = proof_item(self.db, self.project)
-        if not shown or (self.short() or not self.chosen) and proof.needs_you(self.found):
+        if not shown or ((self.short() or not self.chosen) and proof.needs_you(self.found)):
             return ""
         return with_stop(shown[1][:1].upper() + shown[1][1:])
 

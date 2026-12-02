@@ -47,6 +47,8 @@ def golden_check(case, name: str, shown: str) -> None:
         GOLDEN.mkdir(parents=True, exist_ok=True)
         path.write_text(shown)
     case.assertEqual(shown, path.read_text(), name)
+
+
 TRUE = f"{ESC}1;38;2;91;108;255m"
 C256 = f"{ESC}1;38;5;63m"
 BOLD = f"{ESC}1m"

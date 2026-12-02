@@ -154,9 +154,7 @@ def history_point(row: dict, today) -> Point:
     """One version of a note in its history, with the day and ID, and whether it is out of date."""
     text = with_stop(render_text.printable(row["text"])) if row["text"] else ""
     old = "" if row["status"] == "standing" else " \u00b7 out of date"
-    point = Point(
-        text, tail=f"{render_text.day_word(row['at'], today)}{old} \u00b7 {row['id']}"
-    )
+    point = Point(text, tail=f"{render_text.day_word(row['at'], today)}{old} \u00b7 {row['id']}")
     if row["replaces"]:
         point.facts.append(
             Fact("replaces", ", ".join(render_text.printable(one) for one in row["replaces"]))
