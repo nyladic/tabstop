@@ -6,8 +6,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's.
-- `tabstop todo` and `tabstop add` with `--project` refuse an ignored folder, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
+- Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's. Two adds at the same moment can no longer share a turn either.
+- `tabstop todo` and `tabstop add` refuse an ignored folder, with or without `--project`, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
 - A rebuild keeps the folders of notes added by command, so their project still shows in status. Why: the rebuild deleted the folder records and nothing restored them.
 - Status and `tabstop --all` list a folder that holds only to-do items and show its To do section. Why: they reported nothing recorded for it.
 - `todo add` and `add` refuse text that holds a secret even when it also holds the word `[redacted]`. Why: the check looked for the marker, so a text that already had one passed.

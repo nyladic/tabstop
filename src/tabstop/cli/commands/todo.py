@@ -11,8 +11,8 @@ from tabstop.cli.commands.edit import agreed
 from tabstop.cli.output import ambiguous, fail, prose_width, show_json, styler, unknown_project
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import projects, todorules
-from tabstop.core.viewprojects import shut_out
 from tabstop.core import view as views
+from tabstop.core.viewprojects import shut_out
 from tabstop.render import text
 from tabstop.render import todo as render
 from tabstop.store import addnote, scope, todos
@@ -46,6 +46,10 @@ def find_target(db, name: str) -> Target:
         )
         if not project:
             fail("This folder is not a Tabstop project", "To see your projects, run tabstop.")
+        if (root and projects.is_ignored(root, ignored_paths(db))) or projects.is_ignored(
+            os.getcwd(), ignored_paths(db)
+        ):
+            unknown_project("this folder")  # an ignored folder is as good as unknown
         if project not in seen.roots and not projects.event_in_scope(
             root, scope.scope_folders(db), projects.snapshot_facts(db), db=db
         ):
@@ -68,7 +72,7 @@ def named_project(db, seen, name: str) -> tuple[str, str]:
     project, matches = views.resolve(db, seen, name)
     if matches:
         ambiguous("todo", name, matches)
-    named = {k: r for k, r in views.visible_roots(db, seen).items()}
+    named = dict(views.visible_roots(db, seen))
     project, found, same = settle(db, named, name, project)
     if same:
         fail(
@@ -81,7 +85,9 @@ def named_project(db, seen, name: str) -> tuple[str, str]:
     root = found["folder"] if found else seen.roots.get(project, "")
     if not project and not found:
         unknown_project(name, views.did_you_mean(db, seen, name))
-    if found and shut_out(root, ignored_paths(db), scope.scope_folders(db), projects.snapshot_facts(db), db=db):
+    if found and shut_out(
+        root, ignored_paths(db), scope.scope_folders(db), projects.snapshot_facts(db), db=db
+    ):
         unknown_project(name)  # an ignored folder is as good as unknown
     return project or projects.project_id(root), root
 

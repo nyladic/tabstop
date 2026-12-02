@@ -13,6 +13,7 @@ from tabstop.core.notes import note_ref
 from tabstop.ingest.transcript import Event
 
 from .ingest import store_event
+from .transactions import writing
 
 PREFIX = "add-"
 COLON = chr(58)  # the note line is syntax, not a sentence of ours
@@ -31,9 +32,14 @@ def record(
     session = session_of(who)
     # one session holds every addition by this author, so each gets a turn of its own: a turn is
     # what a reader shows together, and two projects must never share one
-    turn = db.execute(
-        "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
-    ).fetchone()[0]
+    with writing(db):  # the lookup and the insert are one transaction, so two adds never share
+        turn = db.execute(
+            "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
+        ).fetchone()[0]
+        return _store(db, session, root, note_type, text, now, ref, turn)
+
+
+def _store(db, session, root, note_type, text, now, ref, turn) -> str:
     event = Event(
         ref=ref,
         who="ai",

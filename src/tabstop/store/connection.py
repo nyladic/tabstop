@@ -136,7 +136,7 @@ def reads_only(action: int, first, second, database, _trigger) -> int:
 def read_only(path: Path | None = None, deadline: float | None = None) -> sqlite3.Connection | None:
     """Open the store for reading alone, so nothing can write it. None when it holds no store yet.
 
-    A store this version would first change, by a schema move or a repair, raises Outdated (one older than READABLE_FROM), and a
+    A store this version would first change, by a schema move or a repair, raises Outdated, and a
     newer one raises SchemaMismatch. Lock waits end at `deadline`, a time.monotonic() value.
     """
     path = Path(path or default_db_path())

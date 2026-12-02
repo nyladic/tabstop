@@ -111,7 +111,11 @@ def only_todos(db, known: set[str], now: datetime) -> list[tuple[str, str, list[
     found = []
     for folder in scope:
         key = projects.project_id(folder) if folder != projects.EVERYTHING else ""
-        if not key or key in known or shut_out(folder, ignored, scope, projects.snapshot_facts(db), db=db):
+        if (
+            not key
+            or key in known
+            or shut_out(folder, ignored, scope, projects.snapshot_facts(db), db=db)
+        ):
             continue
         if recent := split(todos.listing(db, key), now)[0]:
             found.append((key, projects.base_name(folder), recent))
