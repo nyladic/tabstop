@@ -93,7 +93,7 @@ def trail(notes: list[Status], now: datetime) -> tuple[list[Status], list[Status
     in the last 24 hours. A separate pick from latest_states, which the card and --json keep.
     """
     states = [n for n in notes if n.type == "state" and n.status == "standing"]
-    ordered = sorted(states, key=lambda n: (n.at, n.ref), reverse=True)
+    ordered = states[::-1]  # the reducer's order is time, then position in the reply
     if not ordered:
         return [], []
     session = ordered[0].session

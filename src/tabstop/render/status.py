@@ -180,7 +180,8 @@ class _Screen:
         shown_ = notes if self.full() else notes[:NOTES_SHOWN]
         items = note_items(label, shown_, self.today)
         if len(notes) > len(shown_):
-            items.append(("", f"and {len(notes) - len(shown_)} more in {self.command('--' + key)}"))
+            more = f"and {len(notes) - len(shown_)} more in {self.command('--' + key, True)}"
+            items.append(("", more))
         return items
 
     def empty(self) -> bool:
@@ -201,7 +202,8 @@ class _Screen:
         shown_ = real_problems(mine) + (
             [f for f in mine if f.kind in HOUSEKEEPING] * self.everything
         )
-        return [problem_text(f) for f in shown_]
+        # newest first, so the cap keeps the latest; a finding without a time sorts last
+        return [problem_text(f) for f in sorted(shown_, key=lambda f: f.at, reverse=True)]
 
     def problem_rows(self, quoted: str) -> list[tuple]:
         """Tabstop's own note problems as one counted line, in full only with --all. They are
@@ -267,14 +269,18 @@ class _Screen:
             return items + rows
         if len(rows) <= NOTES_SHOWN:
             return items + rows
-        more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests --all')}"
+        more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests', True)}"
         return items + rows[:NOTES_SHOWN] + [("", more)]
 
-    def command(self, flag: str) -> str:
-        """The command that lists one section in full; a name with a leading dash follows `--`."""
+    def command(self, flag: str, full: bool = False) -> str:
+        """The command that lists one section, in full with `full`; a name with a leading dash
+        follows `--`. A tests command keeps --with-unclear, or the full list would show no rows."""
+        flags = flag
+        if full:
+            flags += " --with-unclear" * (self.with_unclear and flag == "--tests") + " --all"
         if self.name.startswith("-"):
-            return f"tabstop status {flag} -- {shlex.quote(self.name)}"
-        return f"tabstop status {shlex.quote(self.name)} {flag}"
+            return f"tabstop status {flags} -- {shlex.quote(self.name)}"
+        return f"tabstop status {shlex.quote(self.name)} {flags}"
 
     def commits(self) -> list[tuple]:
         if not self.root:
@@ -290,31 +296,35 @@ class _Screen:
             for number, row in enumerate(rows)
         ]
         if total > len(rows):
-            items.append(("", f"and {total - len(rows)} more in {self.command('--commits')}"))
+            items.append(("", f"and {total - len(rows)} more in {self.command('--commits', True)}"))
         return items
 
-    def progress(self) -> list[tuple]:
-        """Every standing now note, newest first, the newest 5 unless --all."""
+    def progress(self, skip_stopped: bool = False) -> list[tuple]:
+        """Every standing now note, newest first, the newest 5 unless --all. With --all alone the
+        stopped rows already show the newest, so they are left out here."""
         notes = self.all_states()
+        if skip_stopped:
+            held = {n.ref for n in self.have["state"]}
+            notes = [n for n in notes if n.ref not in held]
         shown_ = notes if self.full() else notes[:NOTES_SHOWN]
         items = note_items("now", shown_, self.today)
         if len(notes) > len(shown_):
             left = len(notes) - len(shown_)
-            items.append(("", f"and {left} more in {self.command('--progress')}"))
+            items.append(("", f"and {left} more in {self.command('--progress', True)}"))
         return items
 
     def all_states(self) -> list[Status]:
         found = [n for n in self.notes if n.type == "state" and n.status == "standing"]
-        return sorted(found, key=lambda n: (n.at, n.ref), reverse=True)
+        return found[::-1]  # the reducer's order is time, then position in the reply
 
     def problem_list(self) -> list[tuple]:
         """The --problems rows, the newest 5 unless --all."""
         found = self.problems()
         shown_ = found if self.full() else found[:NOTES_SHOWN]
-        items = problem_items(shown_, shlex.quote(self.name), None, point=False)
+        items = self.needs_row() + problem_items(shown_, shlex.quote(self.name), None, point=False)
         if len(found) > len(shown_):
             left = len(found) - len(shown_)
-            items.append(("", f"and {left} more in {self.command('--problems')}"))
+            items.append(("", f"and {left} more in {self.command('--problems', True)}"))
         return items
 
     def trail_rows(self) -> tuple[list[tuple], list[Status], list[Status]]:
@@ -398,7 +408,12 @@ class _Screen:
             return self.short_groups()
         quoted = shlex.quote(self.name)
         sections: list[tuple[str, list]] = [
-            ("progress", self.progress() if self.wanted_flag("progress") else []),
+            (
+                "progress",
+                self.progress(skip_stopped=not self.chosen)
+                if self.wanted_flag("progress") or not self.chosen
+                else [],
+            ),
             ("stopped", self.stopped() if not self.chosen else []),
             ("tests", self.tests() if self.wanted("tests") else []),
             ("problem", self.problem_rows(quoted) if not self.chosen else []),

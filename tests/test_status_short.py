@@ -94,7 +94,64 @@ class ShortStatus(StatusScreen):
         self.assertIn("and 3 more in tabstop status shop --progress", out)
         self.assertEqual(out.count(" done"), 5)
         self.assertEqual("\n".join(self.lines("--progress", "--all")).count(" done"), 8)
-        self.assertIn("Tabstop · status · shop", "\n".join(self.lines("--problems")))
+
+    def test_all_alone_lists_every_progress_note(self):
+        self.notes(6)
+        self.assertIn("--all for everything", "\n".join(self.lines()))
+        out = "\n".join(self.lines("--all"))
+        for number in range(6):
+            self.assertEqual(out.count(f"step {number} done"), 1, number)
+
+    def test_one_reply_keeps_its_note_order_whatever_the_ids(self):
+        folder = self.repo()
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file.ai("\n".join(f"tabstop now: step {n} done" for n in range(6)), uuid="reply-one")
+        for flag, wanted in ((None, (5, 4, 3, 2)), ("--progress", (5, 4, 3, 2, 1))):
+            text = "\n".join(self.lines(*([flag] if flag else [])))
+            seen = [n for n in range(6) if f"step {n} done" in text]
+            self.assertEqual(seen, sorted(wanted), flag)
+            at = [text.index(f"step {n} done") for n in wanted]
+            self.assertEqual(at, sorted(at), flag)
+
+    def test_problems_show_the_newest_five_with_the_rest_counted(self):
+        folder = self.repo()
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT, step=timedelta(minutes=1))
+        for number in range(8):
+            file.ai(f"tabstop decided: ok {number}\nsome text {number}")
+        out = "\n".join(self.lines("--problems"))
+        found = [n for n in range(8) if f"ok {n})" in out]
+        self.assertEqual(found, [3, 4, 5, 6, 7], out)
+        self.assertIn("and 3 more in tabstop status shop --problems --all", out)
+        full = "\n".join(self.lines("--problems", "--all"))
+        self.assertEqual([n for n in range(8) if f"ok {n})" in full], list(range(8)))
+        self.assertLess(full.index("ok 7)"), full.index("ok 0)"))
+
+    def test_problems_include_the_tests_that_need_you(self):
+        folder = self.notes(1)
+        file = FakeSession(self.root, "t", cwd=str(folder), at=RECENT)
+        file.tool_edit("Edit", f"{folder}/f.py")
+        self.assertIn("needs you", "\n".join(self.lines()))
+        for extra in ((), ("--all",)):
+            out = "\n".join(self.lines("--problems", *extra))
+            self.assertIn("tests not run since 1 file changed", out, extra)
+
+    def test_overflow_commands_list_the_rest(self):
+        self.notes(7)
+        out = "\n".join(self.lines("--progress"))
+        self.assertIn("and 2 more in tabstop status shop --progress --all", out)
+        self.assertEqual("\n".join(self.lines("--progress", "--all")).count(" done"), 7)
+
+    def test_test_overflow_keeps_with_unclear(self):
+        self.notes(1)
+        self.add_runs("shop", ["unclear"] * 8)
+        out = "\n".join(self.lines("--tests", "--with-unclear"))
+        more = [line for line in out.splitlines() if "more in" in line]
+        self.assertEqual(len(more), 1, out)
+        command = more[0].split("more in ")[1].split()
+        self.assertEqual(command[:3], ["tabstop", "status", "shop"])
+        self.assertIn("--with-unclear", command[3:])
+        shown = "\n".join(self.lines(*command[3:]))
+        self.assertEqual(shown.count("unittest"), 8, shown)
 
     def test_more_line_counts_the_sections(self):
         self.busy(decisions=8, rules=7, commits=8)
@@ -154,10 +211,11 @@ class ShortStatus(StatusScreen):
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertEqual(len(data["state"]), 1)
         self.assertIn("step 5 done", data["state"][0]["text"])
-        self.assertEqual(
-            self.run_tabstop("status", "shop", "--json").stdout,
-            self.run_tabstop("status", "shop", "--progress", "--json").stdout,
-        )
+        plain = json.loads(self.run_tabstop("status", "shop", "--json").stdout)
+        flagged = json.loads(self.run_tabstop("status", "shop", "--progress", "--json").stdout)
+        for document in (plain, flagged):
+            self.assertRegex(document.pop("as_of"), r"^\d{4}-\d\d-\d\dT")  # the one clock field
+        self.assertEqual(plain, flagged)
 
 
 if __name__ == "__main__":
