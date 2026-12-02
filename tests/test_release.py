@@ -92,7 +92,12 @@ class Version(unittest.TestCase):
             changelog = changelog.replace("## [Unreleased]", "", 1)
         version = re.escape(tabstop.__version__)
         self.assertRegex(headings[0], rf"^\[{version}\] - 20\d\d-[01]\d-[0-3]\d$")
-        self.assertNotRegex(changelog, r"(?i)unreleased|\[0\.3\.2\]")
+        self.assertNotRegex(changelog, r"(?i)unreleased")
+        # 0.3.2 is a separate release, so its items stay under their own heading, right below this
+        # version, and are never folded into it
+        if "[0.3.2]" in headings:
+            self.assertEqual(headings[1], "[0.3.2]")
+            self.assertNotIn("[0.3.2]", changelog.split("## [0.3.2]")[0])
 
 
 class Workflows(unittest.TestCase):

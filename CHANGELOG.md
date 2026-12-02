@@ -7,11 +7,26 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 ### Changed
 
 - Status and the other reading commands now print short sentences under headings, because the column layout was hard to read on a phone and in chat. `tabstop`, `status`, `check`, `agents`, `resume`, `search` and `show` follow one layout, called format D. A header block has the name in bold and facts in a grey label column. The answer is one sentence, then each section has a heading and numbered points. "Needs you" is always last, and a grey hint line ends the screen. Empty sections are left out.
-- Text wraps to the terminal width, or 80 columns when Tabstop cannot tell, and a wrapped line lines up under the first letter of its text. A command, such as the `agent-snapshot restore` line of `resume` or `claude --resume`, is printed whole on one line and never wrapped.
+- Text wraps to the terminal width, or 80 columns when Tabstop cannot tell, and a wrapped line lines up under the first letter of its text. A command, such as the `agent-snapshot restore` line of `resume` or `claude --resume`, is printed whole on one line and never wrapped. A hint that holds a command, such as "To read a whole turn, run tabstop show <id>.", breaks before the command and never inside it.
 - Section headings are blue (24-bit colour, else 256 colours, else bold alone), "Needs you" and failures are red, and labels, dates and IDs are grey. Nothing is coloured with NO_COLOR, TERM=dumb or piped output, except that a searched word stays bold.
-- Notes are shown word for word, with a full stop added only when one is missing. A note a newer note replaced is marked "out of date", `show` says whether a note is current with yes or no, and `agents` says "none in this project" for edits. Times use the 24-hour clock.
+- Notes are shown word for word, with a full stop added only when one is missing. In search, a `now` note that a newer `now` note of its project outranks is marked "earlier", and `show` says whether a note is current with yes or no. Times use the 24-hour clock.
+- `tabstop agents <id>` is in format D too. A header has the run's facts, then Edits, Commits, Tests and Saved work are sections of numbered points, and each restore command is kept whole.
+- `tabstop status` keeps what it showed before in the new layout. A quiet project's unrun or failed tests are a `tests` row in the header, the notes another session wrote today are pointed at in a grey line, and `--all` says how many commits and unnoted turns came after the stopped note.
 - `--json` is listed under For programs in `tabstop --help`, because next to the reading options it looked like another way to view the output. `whats-new` moved there too, since it only prints JSON.
-- `tabstop status` opens with a short view. The newest note is the answer, then earlier notes of that session and today's decisions are sections. The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind, and a hint says how to list the rest with `--all`.
+
+### Unchanged
+
+- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
+
+## [0.3.2]
+
+This release is separate from 0.4.0. It was built first, and 0.4.0 prints its screens in the new layout.
+
+### Changed
+
+- `tabstop status` opens with a short view. It shows up to 4 recent `now` notes of the session that noted last, a `needs you` line that names the project and day, and one `more` line of counts with the flags that list them. Before, six notes in one session showed as one.
+- The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind and end with `and N more`. Add `--all` to list every row. This changes the text view only.
+- Bare `tabstop` no longer ends with the routine "Next, run tabstop status" line. The line stays only when no project is listed.
 - `tabstop folders` and `tabstop install` no longer end with the routine "To turn it off" line, and `install` no longer suggests adding another folder.
 - `tabstop resume` shows what was asked, the status, where it stopped and the snapshot, then the brief. Its edits, commits and tests are in `tabstop agents <id>`. The JSON is unchanged.
 

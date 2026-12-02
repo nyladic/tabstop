@@ -164,7 +164,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 
 `install`, `uninstall`, `ignore`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
-- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `!` and "need you" appear only for a project active in the last 7 days, while `status` and `check` still show an older project's tests line. Tabstop's own note-format problems are shown by `status --all`, not here
+- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
@@ -311,7 +311,7 @@ To carry one on, run tabstop resume <id>.
 
 Name a project to list only its runs, or an agent's id (the last 7 or more characters of it) to read one run in full. A project name wins over an id, and `--id` forces the id.
 
-- Each run is one point, with its type and task and its ID in grey. Its facts sit under it in a grey label column, and recorded commits are counted. Their hashes are in `tabstop agents <id>`.
+- Each run is one point, with its type and task and its ID in grey. Its facts sit under it in a grey label column, and recorded commits are counted. Their hashes are in `tabstop agents <id>`, which prints one run as a header of its facts, then Edits, Commits, Tests and Saved work as sections of numbered points.
 - `--all` lists every row.
 - `--everywhere` ignores the current folder's project.
 - `--json` prints one object with the same keys for the list and the detail view. `duration_ms` is the time `ran` shows, `active_ms` is a subagent's turns added up (null for Codex, or before its file was read again), and `span_ms` is its first to last activity. `rereading` is true while an update still has subagent files to read again, so a run with `active_ms` null may still show its span.
@@ -380,7 +380,7 @@ Snapshots come from `agent-snapshot`, a separate Claude Code hook that saves a r
 - With more than one repo, the brief names each repo, the folder its command makes and the command, and says to start in the folder of the newest snapshot. A snapshot with no head commit, as in a repo with no commits yet, names no commit. A repo whose store is gone is named in the brief as one that cannot be restored.
 - `agent-snapshot restore` takes the first store in its folder that holds the run's ref, so it is given only when it brings back exactly the snapshot shown. That means the store sits where restore looks, no other store there holds the ref and the ref points at that snapshot, as read from the stores' ref files. Otherwise each repo gets the git commands restore runs, aimed at its own store and at that exact snapshot.
 - A linked worktree's lines name the agent `<id>.wt-<worktree>`, and they join the same run.
-- With no trace file nothing changes. `tabstop agents <id>` shows no snapshot line, and `snapshots` in `--json` has `known` false. With a trace file and no line for the run, the detail says `none recorded for this run`.
+- With no trace file nothing changes. `tabstop agents <id>` has no Saved work section, and `snapshots` in `--json` has `known` false. With a trace file and no line for the run, the detail's Saved work section says none was recorded for this run.
 - `tabstop agents <id>` and its `--json` show the same `snapshot` and `restore` lines. The list view never opens the file.
 
 ### Long text
