@@ -118,7 +118,7 @@ class ShortStatus(StatusScreen):
         self.assertTrue(
             lines[at + 2].startswith(" " * (len(first) - len(first.lstrip("0123456789. "))))
         )
-        self.assertRegex(" ".join(out.split()), r"\d+ \w+ \u00b7 [0-9a-f]{7,}")
+        self.assertRegex(" ".join(out.split()), r"(?:today|\d+ \w+) \u00b7 [0-9a-f]{7,}")
 
     def test_the_last_line_points_to_all_for_everything_else(self):
         self.busy(decisions=8, rules=7, commits=8)
