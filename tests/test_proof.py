@@ -114,12 +114,11 @@ class Proof(CliTest):
         return found
 
     def proof_rows(self, *arguments):
-        """The proof sentences `status` puts under Needs you, in the lower case of `check`'s line.
-
-        A passed run adds none: status says nothing about proof that is fine."""
+        """The proof sentences `status` gives, in the lower case of `check`'s line: a point under
+        Needs you, or for proof that is fine a sentence in the closing hints."""
         out = self.run_tabstop("status", "alpha", *(arguments or ("--all",))).stdout
         rows = []
-        for item in re.findall(r"^\d+\. (Tests .*)$", out, re.M):
+        for item in re.findall(r"^(?:\d+\. )?((?:Tests|Passed after) .*)$", out, re.M):
             said = re.sub(r" Run (the tests|them again)\.$", "", item).rstrip(".")
             rows.append(said[0].lower() + said[1:])
         return rows
@@ -230,9 +229,25 @@ class Pairing(Proof):
         s.typed("go")
         self.edit(s)
         when, _ = self.run_tests(s)
-        self.assertEqual(self.proof_rows(), [])
+        self.assertEqual(self.proof_rows(), [FINE.format(when)])
         self.verdict(0, FINE.format(when))
         self.assertEqual(self.object()[0]["state"], "ok")
+
+    def test_the_tests_flag_says_the_proof_of_an_edit_with_no_run(self):
+        s = self.make()
+        s.typed("go")
+        self.edit(s)
+        out = " ".join(self.run_tabstop("status", "alpha", "--tests").stdout.split())
+        self.assertIn("Tests not run since 1 file changed (f.py).", out)
+
+    def test_the_tests_flag_and_all_say_the_passing_proof_and_its_time(self):
+        s = self.make()
+        s.typed("go")
+        self.edit(s)
+        when, _ = self.run_tests(s)
+        for flags in (("--tests",), ("--all",)):
+            out = " ".join(self.run_tabstop("status", "alpha", *flags).stdout.split())
+            self.assertIn(f"Passed after the last edit at {when}.", out, flags)
 
     def test_pass_then_edit_is_stale(self):
         s = self.make()
@@ -257,7 +272,7 @@ class Pairing(Proof):
         self.run_tests(s, ok=False)
         self.edit(s)
         when, _ = self.run_tests(s)
-        self.assertEqual(self.proof_rows(), [])
+        self.assertEqual(self.proof_rows(), [FINE.format(when)])
         self.verdict(0, FINE.format(when))
 
     def test_pass_edit_fail_is_failed(self):
@@ -1679,7 +1694,7 @@ class DocsEdits(Proof):
         edited = self.edit(s)
         when, ran = self.run_tests(s)
         self.edit(s, "README.md", tool="Write")
-        self.assertEqual(self.proof_rows(), [])
+        self.assertEqual(self.proof_rows(), [DOCS_FINE.format(when)])
         self.verdict(0, DOCS_FINE.format(when))
         self.no_warning()
         want = {

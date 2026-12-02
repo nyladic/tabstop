@@ -31,8 +31,6 @@ ALLOWED: dict[str, str] = {
     "edit_words": "an old layout helper, still used by tests",
     "tests_fact": "an old layout helper, still used by tests",
     "outside_line": "an old layout helper, still used by tests",
-    "proof_item": "an old layout helper, still used by tests",
-    "has_tests_or_edits": "an old layout helper, still used by tests",
 }
 
 # Tables that may lack a product read or write.
