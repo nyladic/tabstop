@@ -437,6 +437,13 @@ def rebuild(db: sqlite3.Connection, root: Path, force: bool = False) -> None:
             "INSERT INTO events_search (rowid, text) "
             "SELECT id, text FROM event_rows WHERE text != ''"
         )
+        # the rows kept above came from no transcript, so the folders they ran in are restored from
+        # them, in this transaction: status finds a project through these two tables
+        db.execute("INSERT OR IGNORE INTO folders SELECT DISTINCT cwd FROM event_rows")
+        db.execute(
+            "INSERT OR IGNORE INTO project_paths (path, project) "
+            "SELECT DISTINCT root, project FROM event_rows WHERE root != ''"
+        )
         db.execute("COMMIT")
         read_all(db, root, subagents=True)
         from tabstop.store import codex_store
