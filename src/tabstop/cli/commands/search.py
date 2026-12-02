@@ -163,6 +163,7 @@ class Hits:
     full: bool = False
     searched: str = ""  # the shown query minus the markers the masker wrote, for hints and marking
     hidden: frozenset = frozenset()  # matched words the shown query lacks: never printed
+    earlier: frozenset = frozenset()  # now notes that a newer now note in their project outranks
 
     @property
     def shown_words(self) -> str:
@@ -232,6 +233,18 @@ def query_texts(words: str) -> tuple[str, str, str]:
     )
 
 
+def earlier_states(statuses) -> frozenset:
+    """The standing now notes that are not the newest of their project. Only the newest says where
+    the project stands, so each older one is "earlier", which needs no was: link to say."""
+    states = [n for n in statuses if n.type == "state" and n.status == "standing"]
+    newest: dict = {}
+    for note in states:
+        newest[note.project] = max(
+            newest.get(note.project, (note.at, note.ref)), (note.at, note.ref)
+        )
+    return frozenset(n.ref for n in states if (n.at, n.ref) != newest[n.project])
+
+
 def find_hits(db, ctx, words: str, everywhere: bool, scripts: bool, full: bool = False) -> Hits:
     # `matched` holds raw words and stays here and in the store calls. Everything printed comes
     # from `words` and `searched` alone, and a raw word the shown query lacks is `hidden`.
@@ -281,6 +294,7 @@ def find_hits(db, ctx, words: str, everywhere: bool, scripts: bool, full: bool =
         full,
         searched,
         hidden,
+        earlier_states(statuses),
     )
 
 
@@ -420,7 +434,13 @@ def note_points(hits: Hits, today) -> dict[str, list[Point]]:
     shown_ = hits.notes[: None if hits.full else SHOWN]
     found: dict[str, list[Point]] = {key: [] for key in NOTE_HEADINGS}
     for note, held, _version in shown_:
-        outdated = "out of date \u00b7 " if note.status != "standing" else ""
+        outdated = (
+            "out of date \u00b7 "
+            if note.status != "standing"
+            else "earlier \u00b7 "
+            if note.ref in hits.earlier
+            else ""
+        )
         point = Point(
             with_stop(text.note_text(note.text, note.session)),
             tail=f"{text.day_word(note.at, today)} \u00b7 {outdated}{text.printable(note.ref)}",

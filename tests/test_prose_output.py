@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +28,7 @@ from test_runs import PYTEST_BAD, call, result
 
 FAILED = PYTEST_BAD.replace("FAILED t.py::a", "FAILED tests/test_limit.py::test_limit")
 
+SHA = "abc" + "1234"
 ESC = "\x1b["
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "prose_json"
 TRUE = f"{ESC}1;38;2;91;108;255m"
@@ -302,6 +304,49 @@ class AgentList(Agents):
         self.assertTrue(any(line.startswith("   tests     ") for line in lines))
         self.assertTrue(lines[-1].startswith("To carry one on, run tabstop resume"))
 
+    def test_one_agent_is_a_header_then_edits_commits_and_tests(self):
+        main = self.main()
+        run = self.agent(
+            main,
+            task="split the module",
+            steps=[("edit", "a.py"), ("edit", "b.py"), ("test", True), ("commit", SHA)],
+        )
+        lines = self.out("agents", run.id)
+        self.assertEqual(lines[0], f"Worker {run.id}")
+        blank = lines.index("")
+        header = lines[1:blank]
+        for line in header:
+            self.assertRegex(line, r"^[a-z]{3,8} +\S", line)
+            self.assertEqual(line[:10].rstrip(), line[:10].strip(), line)  # a 10 wide label
+            self.assertNotEqual(line[10], " ", line)
+        self.assertEqual(header[0], "project   alpha")
+        self.assertEqual(header[1], "asked     split the module")
+        self.assertEqual([x[:10].strip() for x in header[2:5]], ["status", "ran", "parent"])
+        order = [x for x in lines if x in ("Edits", "Commits", "Tests", "Saved work")]
+        self.assertEqual(order[:3], ["Edits", "Commits", "Tests"])
+        at = lines.index("Edits")
+        self.assertEqual(lines[at + 1 : at + 3], ["1. a.py", "2. b.py"])
+        self.assertEqual(lines[lines.index("Commits") + 1], f"1. Recorded commit {SHA}.")
+        self.assertRegex(lines[lines.index("Tests") + 1], r"^1\. Passed after its last edit")
+        self.assertEqual(lines[-1], f"To carry this run on, run tabstop resume {run.id}.")
+
+    def test_a_failed_test_is_red_in_the_detail_and_the_colour_is_only_the_word(self):
+        main = self.main()
+        run = self.agent(main, steps=[("edit", "a.py"), ("test", False)])
+        self.assertIn("1. Failed after its last edit", "\n".join(self.out("agents", run.id)))
+        coloured = self.run_tty("agents", run.id, columns=80)
+        self.assertRegex(coloured, r"1\. \x1b\[[0-9;]*mFailed\x1b\[0m after its last edit")
+
+    def test_the_detail_hint_keeps_its_command_whole_at_a_narrow_width(self):
+        main = self.main()
+        run = self.agent(main, steps=[("edit", f"f{n}.py") for n in range(5)])
+        for columns in (40, 60):
+            lines = self.out("agents", run.id, columns=columns)
+            self.assertEqual([x for x in lines if len(x) > columns], [], columns)
+            joined = "\n".join(lines)
+            self.assertIn(f"tabstop agents {run.id} --all.", joined, columns)
+            self.assertIn(f"tabstop resume {run.id}.", joined, columns)
+
     def test_an_agent_with_no_edits_says_none_in_this_project(self):
         main = self.main()
         self.agent(main)
@@ -368,6 +413,104 @@ class Search(Format):
         file.ai("tabstop decided: Cart totals use whole cents, because floats drift")
         file.ai("tabstop now: Cart totals are fixed")
         return file
+
+    def ref_of(self, text):
+        self.run_tabstop("status", "shop")
+        from tabstop.store import connection
+
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        return db.execute("SELECT ref FROM notes WHERE text LIKE ?", (text + "%",)).fetchone()[
+            "ref"
+        ]
+
+    def now_notes(self):
+        """Three now notes in one project. The second replaces the first through was:, and the
+        third is the newest, so the first is out of date and the second is an earlier note."""
+        folder = self.repo(commits=1)
+        FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).ai("tabstop now: Cart one drafted")
+        FakeSession(self.root, "s2", cwd=str(folder), at=RECENT + timedelta(hours=1)).ai(
+            "tabstop now: Cart two drafted"
+        )
+        first = self.ref_of("Cart one drafted")
+        FakeSession(self.root, "s3", cwd=str(folder), at=RECENT + timedelta(hours=2)).ai(
+            f"tabstop now: Cart three drafted, was: {first}"
+        )
+        FakeSession(self.root, "s4", cwd=str(folder), at=RECENT + timedelta(hours=3)).ai(
+            "tabstop now: Cart four drafted"
+        )
+
+    def tails(self, *arguments):
+        lines = self.out("search", "cart", *arguments)
+        at = self.heading_at(lines, "Where it stopped")
+        found = {}
+        for line in lines[at + 1 :]:
+            if not line.strip():
+                break
+            word = re.search(r"Cart (\w+) drafted", line)
+            found[word.group(1)] = re.search(r"  (today · .*)$", line).group(1)
+        return found
+
+    def test_only_the_newest_now_note_is_where_it_stands(self):
+        self.now_notes()
+        tails = self.tails()
+        self.assertRegex(tails["four"], r"^today · \S+$")  # the newest carries no mark
+        self.assertRegex(tails["two"], r"^today · earlier · \S+$")  # older, and mechanical
+        self.assertNotIn("out of date", tails["two"])
+        self.assertRegex(tails["three"], r"^today · earlier · \S+$")
+        self.assertNotIn("one", tails)  # a note replaced through was: is not a result at all
+
+    def test_out_of_date_is_kept_for_a_replaced_note_and_earlier_is_not_said_for_it(self):
+        from tabstop.cli.commands import search
+        from tabstop.core.viewtypes import Status
+
+        def note(ref, status):
+            return Status(ref, "p", "state", "Cart " + ref, "", "s", "2026-11-01T10:00:00Z", status)
+
+        def row(found):
+            return (found, [], 1)
+
+        shown = [row(note("sold", "replaced")), row(note("sage", "standing"))]
+        shown.append(row(note("snew", "standing")))
+        hits = search.Hits(
+            "cart",
+            {"p": "shop"},
+            "shop",
+            "",
+            [],
+            [],
+            "all",
+            shown,
+            [],
+            [],
+            earlier=frozenset({"sage"}),
+        )
+        points = search.note_points(hits, date(2026, 12, 2))["state"]
+        tails = {p.text.split()[1].rstrip("."): p.tail for p in points}
+        self.assertIn("out of date", tails["sold"])
+        self.assertNotIn("earlier", tails["sold"])
+        self.assertIn("earlier", tails["sage"])
+        self.assertNotIn("out of date", tails["sage"])
+        self.assertNotIn("earlier", tails["snew"])
+        self.assertNotIn("out of date", tails["snew"])
+
+    def test_earlier_is_only_for_now_notes_and_json_is_unchanged(self):
+        self.now_notes()
+        json_out = self.run_tabstop("search", "cart", "--json").stdout
+        self.assertNotIn("earlier", json_out)
+        again = self.run_tabstop("search", "cart", "--json").stdout
+        self.assertEqual(json_out, again)
+
+    def test_a_hint_wraps_before_its_command_never_inside_it(self):
+        self.seed()
+        for columns in (30, 40, 50, 80):
+            lines = self.out("search", "cart", columns=columns)
+            hint = lines[-2:] if lines[-1].startswith("tabstop show") else lines[-1:]
+            text = " ".join(hint)
+            self.assertRegex(text, r"To read a whole turn, run tabstop show \S+\.$", columns)
+            command = next(x for x in lines if x.startswith("tabstop show") or "tabstop show" in x)
+            self.assertRegex(command, r"tabstop show \S+\.$", columns)
+            self.assertFalse([x for x in lines if x.rstrip().endswith(("run tabstop", "tabstop"))])
 
     def test_search_is_sections_by_kind_with_ids_at_the_end(self):
         self.seed()

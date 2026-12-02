@@ -6,6 +6,7 @@ a grey hint at the end. A wrapped line lines up under the first character of its
 never wrapped, so it copies whole.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -15,6 +16,20 @@ LABEL = 10
 GAP = "  "
 STOPS = ".!?…"
 CLOSERS = "\"')]”’"
+
+
+GLUE = "\x00"  # stands for a space inside a command while a line is wrapped
+# A command is the word tabstop after "run", "with", "See" or "and", then its arguments. Plain words
+# that end it, as in "run tabstop install in a folder", are listed here.
+COMMAND = re.compile(
+    r"\b(run|with|See|see|and|Run) (tabstop( (?!(in|to|for|first|with|and|or|so|then|if)\b)\S+)+)"
+)
+
+
+def hold_commands(text: str) -> str:
+    """The text with the spaces inside each command made unbreakable, so a line break comes before
+    the command and never inside it. A command wider than the room is still cut."""
+    return COMMAND.sub(lambda found: found.group(1) + " " + found.group(2).replace(" ", GLUE), text)
 
 
 def with_stop(text: str) -> str:
@@ -72,11 +87,14 @@ class Doc:
 
     def _text(self, text: str, room: int, painted: list[tuple[str, str]]) -> list[str]:
         """Wrapped lines, the leading painted words coloured on the first."""
-        lines = wrap_cells(text, room)
+        lines = self._wrap(text, room)
         return [self._pieces(line, painted if n == 0 else []) for n, line in enumerate(lines)]
 
+    def _wrap(self, text: str, room: int) -> list[str]:
+        return [line.replace(GLUE, " ") for line in wrap_cells(hold_commands(text), room)]
+
     def _plain(self, text: str, room: int) -> list[str]:
-        return wrap_cells(text, room)
+        return self._wrap(text, room)
 
     # blocks -------------------------------------------------------------------------------
 
@@ -153,7 +171,7 @@ class Doc:
         painted += [(point.red, "bad")] if point.red else []
         if text:
             parts = self._text(text, room, painted)
-            plain_last = wrap_cells(text, room)[-1]
+            plain_last = self._wrap(text, room)[-1]
             body = [(first if n == 0 else pad) + part for n, part in enumerate(parts)]
         else:
             body, plain_last = [], ""
