@@ -1,0 +1,474 @@
+"""Format D: the seven reading commands print short sentences under headings.
+
+Spec shape, from the design page. A header block (bold name, then facts in a 10 wide grey label
+column), the answer sentence, sections that each have a heading and a blank line, headings never
+numbered and points numbered, "Needs you" last, then a grey hint line. Empty sections are left out.
+A wrapped line lines up under the first character of its text, and a command is never wrapped.
+"""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+import json
+import os
+import re
+import sys
+import unittest
+from datetime import timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake import FakeSession
+from test_agents import Agents
+from test_cli import RECENT
+from test_output import Screen, plain
+from test_resume import Trace
+from test_runs import PYTEST_BAD, call, result
+
+ESC = "\x1b["
+GOLDEN = Path(__file__).resolve().parent / "fixtures" / "prose_json"
+TRUE = f"{ESC}1;38;2;91;108;255m"
+C256 = f"{ESC}1;38;5;63m"
+BOLD = f"{ESC}1m"
+RED = f"{ESC}1;31m"
+DIM = f"{ESC}2m"
+
+
+class Format(Screen):
+    """A project named shop with notes, driven through the real command."""
+
+    def project(self, state=("Checkout page works and tests pass",), decided=(), failing=False):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        for text in state:
+            file.ai(f"tabstop now: {text}")
+        for text in decided:
+            file.ai(f"tabstop decided: {text}")
+        if failing:
+            file.tool_edit("Edit", f"{folder}/f.py")
+            call(file, "pytest -q", "t1")
+            result(file, "t1", PYTEST_BAD, error=True)
+        return folder
+
+    def out(self, *arguments, columns=80, **env):
+        self.env["COLUMNS"] = str(columns)
+        self.env.update(env)
+        done = self.run_tabstop(*arguments, tty=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("\x1b", done.stdout)
+        return done.stdout.splitlines()
+
+    def heading_at(self, lines, heading):
+        """The index of a heading line, which has a blank line before and after it."""
+        self.assertIn(heading, lines)
+        at = lines.index(heading)
+        self.assertEqual(lines[at - 1], "", heading)
+        self.assertEqual(lines[at + 1], "", heading)
+        return at
+
+
+class Status(Format):
+    def test_status_is_a_header_a_sentence_sections_and_a_hint(self):
+        self.project(
+            state=("Cart totals are fixed", "Checkout page works and tests pass"),
+            decided=("Payments go through one gateway, because it is simpler",),
+        )
+        lines = self.out("status", "shop")
+        self.assertEqual(lines[0], "shop")
+        self.assertTrue(lines[1].startswith("stopped   today"), lines[1])
+        self.assertIn("branch    main", lines)
+        self.assertIn("Checkout page works and tests pass.", lines)
+        self.assertEqual(lines[lines.index("Checkout page works and tests pass.") - 1], "")
+        at = self.heading_at(lines, "Earlier today")
+        self.assertEqual(lines[at + 2], "1. Cart totals are fixed.")
+        at = self.heading_at(lines, "Decided today")
+        self.assertEqual(
+            lines[at + 2], "1. Payments go through one gateway, because it is simpler."
+        )
+        self.assertEqual(lines[-1], "Every decision, rule, commit and test run with --all.")
+        text = "\n".join(lines)
+        for old in ("Tabstop ·", "- ", "more  "):
+            self.assertNotIn(old, text)
+
+    def test_the_label_column_is_ten_wide(self):
+        self.project()
+        lines = self.out("status", "shop")
+        facts = [line for line in lines[1:5] if re.match(r"^[a-z]+ +\S", line)]
+        self.assertTrue(facts)
+        for line in facts:
+            self.assertEqual(len(re.match(r"^[a-z]+ +", line).group(0)), 10, line)
+
+    def test_a_note_gets_a_full_stop_only_when_it_has_none(self):
+        self.project(state=("Ends with a stop.", "Has none"))
+        text = "\n".join(self.out("status", "shop"))
+        self.assertIn("Has none.", text)
+        self.assertIn("Ends with a stop.", text)
+        self.assertNotIn("stop..", text)
+
+    def test_empty_sections_are_left_out(self):
+        self.project()
+        text = "\n".join(self.out("status", "shop"))
+        for heading in ("Earlier today", "Decided today", "Needs you"):
+            self.assertNotIn(heading, text)
+
+    def test_needs_you_comes_last_before_the_hint(self):
+        self.project(failing=True)
+        lines = self.out("status", "shop")
+        at = self.heading_at(lines, "Needs you")
+        self.assertTrue(lines[at + 2].startswith("1. Tests failed on "), lines[at + 2])
+        self.assertTrue(lines[at + 2].endswith("Run them again."), lines[at + 2])
+        self.assertEqual(lines[at + 3], "")
+        self.assertEqual(len(lines) - at, 5, lines[at:])
+        self.assertIn("state     needs you", lines)
+
+    def test_a_long_point_wraps_under_its_first_letter(self):
+        words = " ".join(f"word{n}" for n in range(30))
+        self.project(state=("Short answer", f"Earlier {words}"))
+        lines = self.out("status", "shop", columns=40)
+        first = next(i for i, line in enumerate(lines) if line.startswith("1. Earlier"))
+        end = first
+        while lines[end + 1] != "":
+            end += 1
+        self.assertGreater(end, first)
+        for line in lines[first + 1 : end + 1]:
+            self.assertTrue(line.startswith("   ") and line[3] != " ", repr(line))
+        for line in lines:
+            self.assertLessEqual(len(line), 40, line)
+
+    def test_a_long_header_fact_wraps_under_its_text(self):
+        folder = self.project()
+        import subprocess
+
+        branch = "feature/" + "-".join(["a-very-long-branch-name"] * 3)
+        subprocess.run(["git", "-C", str(folder), "switch", "-q", "-c", branch], check=True)
+        lines = self.out("status", "shop", columns=50)
+        at = next(i for i, line in enumerate(lines) if line.startswith("branch    "))
+        self.assertTrue(lines[at + 1].startswith(" " * 10), lines[at : at + 2])
+        self.assertFalse(lines[at + 1].startswith(" " * 11))
+
+    def test_the_width_is_80_when_nothing_says_otherwise(self):
+        self.project(state=("Short", " ".join(["longer"] * 40)))
+        self.env.pop("COLUMNS", None)
+        done = self.run_tabstop("status", "shop", tty=False)
+        lines = done.stdout.splitlines()
+        self.assertTrue(all(len(line) <= 80 for line in lines))
+        self.assertTrue(any(len(line) > 70 for line in lines))
+
+    def test_all_lists_every_decision(self):
+        self.project(decided=[f"Decision number {n}, because" for n in range(7)])
+        lines = self.out("status", "shop", "--all")
+        self.heading_at(lines, "Decided")
+        self.assertEqual(sum("Decision number" in line for line in lines), 7)
+
+
+class Colour(Format):
+    def run_colour(self, *arguments, columns=80, **env):
+        self.env.pop("NO_COLOR", None)
+        self.env.pop("COLORTERM", None)
+        return self.run_tty(*arguments, columns=columns, **env)
+
+    def setUp(self):
+        super().setUp()
+        self.project(
+            state=("Cart totals are fixed", "Checkout page works and tests pass"),
+            decided=("Payments go through one gateway",),
+            failing=True,
+        )
+
+    def test_truecolor_headings(self):
+        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
+        self.assertIn(f"{TRUE}Earlier today{ESC}0m", raw)
+        self.assertEqual(
+            self.run_colour("status", "shop", COLORTERM="24bit").count(TRUE), raw.count(TRUE)
+        )
+
+    def test_256_colour_headings(self):
+        raw = self.run_colour("status", "shop", TERM="xterm-256color")
+        self.assertIn(f"{C256}Earlier today{ESC}0m", raw)
+        self.assertNotIn("38;2;", raw)
+
+    def test_sixteen_colour_headings_are_bold_with_no_colour(self):
+        raw = self.run_colour("status", "shop", TERM="xterm")
+        self.assertIn(f"{BOLD}Earlier today{ESC}0m", raw)
+        self.assertNotIn("38;", raw)
+
+    def test_needs_you_and_failures_are_red(self):
+        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
+        self.assertIn(f"{RED}Needs you{ESC}0m", raw)
+        self.assertIn(f"{RED}Tests failed{ESC}0m on ", raw)
+
+    def test_name_is_bold_and_labels_are_grey(self):
+        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
+        self.assertTrue(raw.startswith(f"{BOLD}shop{ESC}0m\n"), repr(raw[:40]))
+        self.assertIn(f"{DIM}stopped   {ESC}0m", raw)
+        self.assertIn(f"{DIM}Every decision", raw)
+
+    def test_no_escapes_with_no_color_dumb_terminal_or_a_pipe(self):
+        self.assertNotIn("\x1b", self.run_colour("status", "shop", NO_COLOR="1"))
+        self.assertNotIn("\x1b", self.run_colour("status", "shop", TERM="dumb"))
+        piped = self.run_tabstop("status", "shop", tty=False)
+        self.assertNotIn("\x1b", piped.stdout)
+
+    def test_search_still_marks_the_match(self):
+        raw = self.run_colour("search", "cart", COLORTERM="truecolor")
+        self.assertIn(f"{ESC}1;33mCart{ESC}0m", raw)
+
+
+class Overview(Format):
+    def test_overview_lists_each_project_as_one_point(self):
+        self.project()
+        lines = self.out()
+        self.assertEqual(lines[0], "Tabstop")
+        self.assertTrue(re.match(r"^date      \w{3} \d+ \w{3}$", lines[1]), lines[1])
+        self.assertIn("projects  1", lines)
+        at = self.heading_at(lines, "Where each project stopped")
+        self.assertEqual(lines[at + 2], "1. shop  today")
+        self.assertEqual(lines[at + 3], "   Checkout page works and tests pass.")
+        self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
+
+    def test_a_project_that_needs_you_is_counted_and_listed_last(self):
+        self.project(failing=True)
+        lines = self.out()
+        self.assertIn("projects  1, and 1 needs you", lines)
+        at = self.heading_at(lines, "Needs you")
+        self.assertEqual(lines[at + 2], "1. shop")
+        self.assertTrue(lines[at + 3].startswith("   Tests failed on "), lines[at + 3])
+        self.assertTrue(lines[at + 3].endswith("Run them again."))
+        self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
+
+    def test_passing_tests_are_not_repeated(self):
+        self.project()
+        self.assertNotIn("tests", "\n".join(self.out()).lower().replace("tests pass", ""))
+
+
+class Check(Format):
+    def test_a_failure_is_a_header_and_one_instruction(self):
+        self.project(failing=True)
+        done = self.run_tabstop("check", "shop", tty=False)
+        self.assertEqual(done.returncode, 1)
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[0], "shop")
+        self.assertTrue(lines[1].startswith("tests     failed on "), lines[1])
+        self.assertTrue(lines[2].startswith("test      "), lines[2])
+        self.assertEqual(lines[3], "state     needs you")
+        at = self.heading_at(lines, "Needs you")
+        self.assertEqual(
+            lines[at + 2], "1. Run the tests again before saying the work is done."
+        )
+
+    def test_a_pass_has_no_needs_you_section(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file.tool_edit("Edit", f"{folder}/f.py")
+        from test_runs import PYTEST_OK
+
+        call(file, "pytest -q", "t1")
+        result(file, "t1", PYTEST_OK)
+        lines = self.out("check", "shop")
+        self.assertEqual(lines[0], "shop")
+        self.assertTrue(lines[1].startswith("tests     passed after the last edit"), lines[1])
+        self.assertIn("state     ok", lines)
+        self.assertNotIn("Needs you", lines)
+
+
+class AgentList(Agents):
+    def out(self, *arguments, columns=80):
+        self.env["COLUMNS"] = str(columns)
+        done = self.run_tabstop(*arguments, tty=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_agents_are_sections_of_points_with_facts_under_each(self):
+        main = self.main()
+        run = self.agent(main, steps=[("edit", "a.py"), ("test", True)])
+        lines = self.out("agents", "alpha")
+        self.assertEqual(lines[0], "alpha agents")
+        self.assertEqual(lines[1], "date      today")
+        self.assertEqual(lines[2], "runs      1, with 1 done")
+        at = lines.index("Done")
+        self.assertEqual(lines[at - 1], "")
+        self.assertEqual(lines[at + 1], "")
+        self.assertEqual(lines[at + 2], f'1. Worker, "split the module"  {run.id}')
+        self.assertEqual(lines[at + 3], "   edits     1 in this project")
+        self.assertTrue(any(line.startswith("   tests     ") for line in lines))
+        self.assertTrue(lines[-1].startswith("To carry one on, run tabstop resume"))
+
+    def test_an_agent_with_no_edits_says_none_in_this_project(self):
+        main = self.main()
+        self.agent(main)
+        text = "\n".join(self.out("agents", "alpha"))
+        self.assertIn("edits     none in this project", text)
+        self.assertNotIn("no edits", text)
+
+    def test_times_use_the_24_hour_clock(self):
+        main = self.main()
+        self.agent(main, steps=[("edit", "a.py")], result_kind=None)
+        text = "\n".join(self.out("agents", "alpha"))
+        self.assertNotRegex(text, r"\b[AP]M\b|\b\d{1,2}:\d{2} ?[ap]m\b")
+        self.assertRegex(text, r"active +\d{2}:\d{2}")
+
+    def test_running_comes_before_done(self):
+        main = self.main()
+        self.agent(main, task="finished job")
+        self.agent(main, task="still going", result_kind=None, steps=[("edit", "a.py")])
+        lines = self.out("agents", "alpha")
+        self.assertLess(lines.index("Running"), lines.index("Done"))
+
+
+class Resume(Trace):
+    def out(self, *arguments, columns=80):
+        self.env["COLUMNS"] = str(columns)
+        done = self.run_tabstop(*arguments, tty=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_resume_is_a_header_saved_work_and_a_brief(self):
+        main, run = self.world()
+        self.write(self.snap(main.session, run.agent))
+        lines = self.out("resume", run.id)
+        self.assertEqual(lines[0], f"Worker {run.id}")
+        self.assertEqual(lines[1], "project   alpha")
+        self.assertEqual(lines[2], "asked     split the module")
+        self.assertTrue(lines[3].startswith("status    done, "), lines[3])
+        self.assertTrue(lines[4].startswith("stopped   today "), lines[4])
+        at = lines.index("Saved work")
+        self.assertEqual(lines[at + 1], "")
+        self.assertTrue(lines[at + 2].startswith("1. alpha on main, today "), lines[at + 2])
+        self.assertIn("Brief for a new agent", lines)
+        self.assertEqual(
+            lines[-1], "Each command brings back one repo into a new folder. Nothing is overwritten."
+        )
+
+    def test_a_command_is_never_wrapped(self):
+        main, run = self.world()
+        self.write(self.snap(main.session, run.agent))
+        command = f"agent-snapshot restore {main.session}/{run.agent} /work/alpha-{run.id}"
+        for columns in (80, 40):
+            lines = self.out("resume", run.id, columns=columns)
+            whole = [line for line in lines if line.strip() == command]
+            self.assertTrue(whole, columns)
+            self.assertTrue(whole[0].startswith("   "), whole[0])
+            self.assertGreaterEqual(len(whole), 2, "the brief repeats the command whole")
+
+
+class Search(Format):
+    def seed(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file.typed("please fix the cart totals")
+        file.ai("tabstop decided: Cart totals use whole cents, because floats drift")
+        file.ai("tabstop now: Cart totals are fixed")
+        return file
+
+    def test_search_is_sections_by_kind_with_ids_at_the_end(self):
+        self.seed()
+        lines = self.out("search", "cart")
+        self.assertEqual(lines[0], 'Search "cart"')
+        self.assertTrue(lines[1].startswith("project   "), lines[1])
+        self.assertTrue(lines[2].startswith("found     2 notes and 1 message"), lines[2])
+        for heading in ("Where it stopped", "Decided", "Messages"):
+            self.heading_at(lines, heading)
+        at = self.heading_at(lines, "Messages")
+        self.assertRegex(lines[at + 2], r"^1\. You · please fix the cart totals\.?  today · \S+$")
+        self.assertRegex(
+            lines[self.heading_at(lines, "Decided") + 2],
+            r"^1\. Cart totals use whole cents, because floats drift\.  today · \S+$",
+        )
+        self.assertRegex(lines[-1], r"^To read a whole turn, run tabstop show \S+\.$")
+
+    def test_a_message_that_wraps_hangs_under_its_text(self):
+        file = self.seed()
+        file.typed("cart " + " ".join(f"word{n}" for n in range(30)))
+        lines = self.out("search", "cart", columns=40)
+        at = self.heading_at(lines, "Messages")
+        point = [line for line in lines[at + 2 :] if line.startswith("1. ")]
+        self.assertTrue(point)
+        follow = lines[lines.index(point[0]) + 1]
+        self.assertTrue(follow.startswith("   ") and follow[3] != " ", repr(follow))
+
+    def test_nothing_found_stays_one_sentence(self):
+        self.seed()
+        lines = self.out("search", "zebra")
+        self.assertTrue(lines[0].startswith('Nothing matches "zebra"'))
+
+
+class Show(Format):
+    def test_show_a_note_has_facts_then_the_text_then_the_turn(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "sess-one", cwd=str(folder), at=RECENT)
+        file.typed("please decide the gateway")
+        file.ai("tabstop decided: Payments go through one gateway, because it is simpler")
+        ref = self.note_id_of("Payments go through one gateway, because it is simpler")
+        lines = self.out("show", ref)
+        self.assertRegex(lines[0], r"^Note \S+$")
+        self.assertEqual(lines[1], "type      decided")
+        self.assertRegex(lines[2], r"^written   today \d{2}:\d{2} in shop$")
+        self.assertEqual(lines[3], "current   yes")
+        self.assertIn("Payments go through one gateway, because it is simpler.", lines)
+        self.heading_at(lines, "You asked")
+        self.assertIn("please decide the gateway", lines)
+        self.assertEqual(lines[-1], "claude --resume sess-one")
+        self.assertEqual(lines[-2], "To open that session again, run this.")
+
+    def note_id_of(self, text):
+        self.run_tabstop("status", "shop")
+        from tabstop.store import connection
+
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        row = db.execute("SELECT ref FROM notes WHERE text LIKE ?", (text + "%",)).fetchone()
+        return row["ref"]
+
+    def test_the_resume_command_is_never_wrapped(self):
+        folder = self.repo(commits=1)
+        session = "sess-" + "x" * 40
+        file = FakeSession(self.root, session, cwd=str(folder), at=RECENT)
+        file.typed("please decide the gateway")
+        file.ai("tabstop decided: Payments go through one gateway, because it is simpler")
+        ref = self.note_id_of("Payments go through one gateway, because it is simpler")
+        lines = self.out("show", ref, columns=40)
+        hit = [line for line in lines if session in line]
+        self.assertEqual(len(hit), 1, hit)
+        self.assertEqual(hit[0], f"claude --resume {session}")
+        self.assertEqual(lines[lines.index(hit[0]) - 1], "To open that session again, run this.")
+
+
+class JsonUnchanged(Format):
+    """`--json` is the 0.3.2 output, byte for byte, for a fixed store."""
+
+    DOCS = (
+        ("overview", ()),
+        ("status", ("status", "shop")),
+        ("check", ("check", "shop")),
+        ("search", ("search", "cart")),
+        ("agents", ("agents", "shop")),
+    )
+
+    def build(self):
+        folder = self.repo(commits=0)  # no commit, so no hash or time changes between runs
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file.typed("please fix the cart totals")
+        file.ai("tabstop decided: Cart totals use whole cents, because floats drift")
+        file.ai("tabstop rule: Never store money as floats")
+        file.ai("tabstop now: Cart totals are fixed")
+        file.tool_edit("Edit", f"{folder}/cart.py")
+        call(file, "pytest -q", "t1")
+        result(file, "t1", PYTEST_BAD, error=True)
+
+    def test_json_matches_the_033_golden_files(self):
+        self.build()
+        for name, arguments in self.DOCS:
+            done = self.run_tabstop(*arguments, "--json", tty=False)
+            shown = done.stdout.replace(str(self.dir), "<dir>")
+            shown = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)", "<time>", shown)
+            path = GOLDEN / f"{name}.json"
+            if os.environ.get("TABSTOP_WRITE_GOLDEN"):
+                GOLDEN.mkdir(parents=True, exist_ok=True)
+                path.write_text(shown)
+            self.assertEqual(shown, path.read_text(), name)
+            json.loads(done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
