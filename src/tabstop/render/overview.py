@@ -183,7 +183,8 @@ def overview(
     """
     seen = view(db, now)
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
-    if not entries:
+    only = todo.only_todos(db, {e["key"] for e in entries}, now)  # folders with to-dos alone
+    if not entries and not only:
         return INSTALLED_NOTHING if _some_folder_on(db) else NOTHING
     hidden, listed, capped = _split_entries(entries, most, everything)
     attach_commits(db, seen, listed)
@@ -191,7 +192,7 @@ def overview(
     today = day
     doc = Doc(width or DEFAULT_WIDTH, style)
     needing = sum(entry["needs"] for entry in listed)
-    count = str(len(entries))
+    count = str(len(entries) + len(only))
     facts = [Fact("date", f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}")]
     if needing:
         word = "needs" if needing == 1 else "need"
@@ -203,6 +204,10 @@ def overview(
     doc.header("Tabstop", facts)
     order = {id(entry): number for number, entry in enumerate(entries)}
     points = [_point(db, entry, today, now) for entry in sorted(listed, key=lambda e: order[id(e)])]
+    points += [
+        Point(f"{printable(name)} has no session notes yet.", facts=[Fact("to do", str(len(i)))])
+        for _, name, i in only
+    ]
     doc.section("Where each project stopped", points)
     needs = []
     for entry in listed:

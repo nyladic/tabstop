@@ -186,6 +186,14 @@ def read_status(db, ctx, name, now, as_json: bool, options: tuple, outcome: dict
     if project and not as_json and refs.has_project(db, project):  # the screen reads one closure
         outcome["text"] = status_screen(db, project, now, options, ctx)
         return readtypes.Rendered(outcome["text"])
+    if on and not as_json and (held := todo_view.only_todos(db, set(), now)):
+        # an installed folder that holds only to-do items still has something to show
+        mine = [h for h in held if h[0] == projects.project_id(on["folder"])]
+        if mine:
+            outcome["text"] = todo_view.only_screen(
+                mine[0][1], mine[0][2], now, prose_width(), styler(emit.stdout()), options[0]
+            )
+            return readtypes.Rendered(outcome["text"])
     # JSON, and the diagnostics for an unknown or ambiguous name, use the full view
     seen = views.view(db, now)
     matches: list = []

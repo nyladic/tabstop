@@ -97,3 +97,35 @@ def status_json(db, project: str, now: datetime) -> dict:
     """The keys status --json gains. The older items are only counted."""
     recent, older = split(todos.listing(db, project), now)
     return {"todo": [item_data(i) for i in recent], "todo_older": len(older)}
+
+
+def only_todos(db, known: set[str], now: datetime) -> list[tuple[str, str, list[Todo]]]:
+    """The folders Tabstop is on for that hold open items and no session notes, as (project,
+    name, open items). A folder that is ignored is left out. `known` is every project the caller
+    already lists."""
+    from tabstop.core import projects
+    from tabstop.core.viewprojects import shut_out
+    from tabstop.store.scope import ignored_paths, scope_folders
+
+    scope, ignored = scope_folders(db), ignored_paths(db)
+    found = []
+    for folder in scope:
+        key = projects.project_id(folder) if folder != projects.EVERYTHING else ""
+        if not key or key in known or shut_out(folder, ignored, scope, projects.snapshot_facts(db), db=db):
+            continue
+        if recent := split(todos.listing(db, key), now)[0]:
+            found.append((key, projects.base_name(folder), recent))
+    return found
+
+
+def only_screen(
+    name: str, items: list[Todo], now: datetime, width: int, style=text.plain, full=False
+) -> str:
+    """Status for a folder that is on and holds to-do items but no session notes yet."""
+    today = now.astimezone().date()
+    points, more = status_points(items, now, today, None if full else 3)
+    doc = Doc(width, style)
+    doc.header(text.printable(name), [Fact("open", str(len(items)))])
+    doc.section("To do", points)
+    doc.hint(*([more] if more else []))
+    return doc.render()
