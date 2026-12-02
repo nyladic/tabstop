@@ -350,5 +350,126 @@ class Store(TodoTest):
         self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 15)
 
 
+class Review(TodoTest):
+    """The findings of the 0.5.0 review, each with the reviewer's own scenario."""
+
+    def folder(self, name, parent=None):
+        folder = (parent or self.dir) / name
+        folder.mkdir(parents=True, exist_ok=True)
+        done = self.run_tabstop("install", "--here", tty=True, cwd=folder)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return folder
+
+    def test_f1_notes_added_in_two_projects_stay_apart(self):
+        first = self.run_tabstop("add", "Shop fact", cwd=self.shop)
+        second = self.run_tabstop("add", "Other fact", cwd=self.other)
+        shown = self.run_tabstop("show", first.stdout.split()[2], cwd=self.dir)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("Shop fact", shown.stdout)
+        self.assertNotIn("Other fact", shown.stdout)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        turns = [r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")]
+        self.assertEqual(len(set(turns)), 2)
+
+    def test_f2_an_ignored_project_is_shut_out_of_todo_and_add(self):
+        inst = self.folder("inst")
+        self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
+        self.assertEqual(self.run_tabstop("ignore", str(inst), tty=True).returncode, 0)
+        for command in (
+            ("todo", "--project", "inst"),
+            ("todo", "add", "Second", "--project", "inst"),
+            ("add", "A fact", "--project", "inst"),
+        ):
+            done = self.run_tabstop(*command, cwd=self.dir)
+            self.assertEqual(done.returncode, 2, command)
+            self.assertNotIn("Call the bank", done.stdout)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
+
+    def test_f3_a_rebuild_keeps_what_status_shows_for_an_added_note(self):
+        from tabstop.store import reader
+
+        self.folder("inst")
+        self.assertEqual(self.run_tabstop("add", "Kept after rebuild", "--project", "inst").returncode, 0)
+        self.assertIn("Kept after rebuild", self.run_tabstop("status", "inst").stdout)
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        reader.rebuild(db, self.root, force=True)
+        shown = self.run_tabstop("status", "inst")
+        self.assertIn("Kept after rebuild", shown.stdout)
+        self.assertNotIn("nothing recorded", shown.stdout.lower() + shown.stderr.lower())
+
+    def test_f4_a_project_with_only_tasks_is_in_status_and_overview(self):
+        self.folder("inst")
+        self.assertEqual(self.run_tabstop("todo", "add", "Call the bank", "--project", "inst").returncode, 0)
+        status = self.run_tabstop("status", "inst")
+        self.assertIn("To do", status.stdout.splitlines())
+        self.assertIn("Call the bank", status.stdout)
+        every = self.run_tabstop("--all")
+        self.assertIn("inst", every.stdout)
+        self.assertNotIn("nothing recorded", status.stdout.lower())
+
+    def test_f5_a_name_two_installed_folders_share_is_refused(self):
+        first = self.folder("twin", self.dir / "a")
+        second = self.folder("twin", self.dir / "b")
+        for command in (("todo", "add", "Check invoice"), ("add", "A fact")):
+            done = self.run_tabstop(*command, "--project", "twin", cwd=self.dir)
+            self.assertEqual(done.returncode, 2, command)
+            self.assertIn("2 folders are named twin", done.stderr)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
+        done = self.run_tabstop("todo", "add", "Check invoice", "--project", str(second), cwd=self.dir)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(first.is_dir())
+
+    def test_f6_a_marker_in_the_text_does_not_hide_a_secret(self):
+        text = "Keep [redacted] and password=" + "hunter2hunter2xx"
+        for command in (("todo", "add"), ("add",)):
+            done = self.run_tabstop(*command, text, cwd=self.shop)
+            self.assertEqual(done.returncode, 2, command)
+            self.assertNotIn("hunter2", done.stdout + done.stderr)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
+        self.assertEqual(self.todo("add", "Keep [redacted] as a word").returncode, 0)
+
+    def test_f7_remove_json_is_one_document_for_yes_and_no(self):
+        for answer, removed in (("n\n", False), ("y\n", True)):
+            ident = self.add(f"Item {answer.strip()}")
+            done = self.todo("remove", ident, "--json", stdin=answer, tty=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            data = json.loads(done.stdout)
+            self.assertEqual(data["item"]["id"], ident)
+            self.assertEqual(data["removed"], removed)
+            self.assertEqual(bool([r for r in self.rows() if r["id"] == ident]), not removed)
+
+    def test_f8_contract_output_is_the_same_with_tasks(self):
+        stamp = re.compile(r'"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"')
+        calls = (("status", "--json"), ("status", "shop", "--json"), ("search", "Started", "--json"))
+
+        def contract():
+            return [stamp.sub("0", self.run_tabstop(*call).stdout) for call in calls]
+
+        self.run_tabstop()
+        before = contract()
+        self.assertTrue(all(json.loads(doc)["contract"] == 2 for doc in before))
+        self.add("One task")
+        self.add("Two task", "--project", "other")
+        self.assertEqual(contract(), before)
+
+    def test_an_upgraded_store_answers_contract_reads_before_a_plain_command(self):
+        self.run_tabstop()
+        db = connection.connect(self.db_path)
+        db.execute("DROP TABLE todos")
+        db.execute("PRAGMA user_version = 14")
+        db.commit()
+        db.close()
+        done = self.run_tabstop("status", "--json")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(json.loads(done.stdout)["contract"], 2)
+        again = connection.connect(self.db_path)
+        self.addCleanup(again.close)
+        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 14)  # still read-only
+
+
 if __name__ == "__main__":
     unittest.main()
