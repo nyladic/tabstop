@@ -83,6 +83,7 @@ Each screen is short sentences under headings, with the name in bold, headings i
 - `tabstop check` says whether a passing test run came after the last edit Claude Code made (exit 0 or 1, evidence rather than proof, and Codex edits are not seen).
 - `tabstop agents` shows what each agent did today, and `tabstop resume <id>` shows where one stopped and how to carry it on.
 - `tabstop search <words>` finds anything said.
+- `tabstop todo` keeps a small to-do list for a project, and `tabstop add "text"` records a status note, both by command with no model call.
 
 `tabstop --help` lists every command, and the [reference](docs/reference.md) shows each one with a sample.
 

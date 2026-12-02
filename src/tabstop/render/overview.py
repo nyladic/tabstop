@@ -10,6 +10,7 @@ from tabstop.core.view import active_projects, view
 from tabstop.core.viewtypes import View
 from tabstop.store.refs import last_typed, script_projects
 
+from . import todo
 from .facts import is_active, needs_you, problem_text, verdict
 from .git import LAST_COMMIT_BUDGET, last_commit_of
 from .notes import current_findings, last_active, latest_states, session_ends
@@ -201,7 +202,7 @@ def overview(
         facts.append(Fact("projects", count))
     doc.header("Tabstop", facts)
     order = {id(entry): number for number, entry in enumerate(entries)}
-    points = [_point(entry, today) for entry in sorted(listed, key=lambda e: order[id(e)])]
+    points = [_point(db, entry, today, now) for entry in sorted(listed, key=lambda e: order[id(e)])]
     doc.section("Where each project stopped", points)
     needs = []
     for entry in listed:
@@ -223,8 +224,16 @@ def overview(
     return doc.render()
 
 
-def _point(entry: dict, today) -> Point:
-    """One project's point: its name and day, then where it stopped in the note's own words."""
+def _point(db: sqlite3.Connection, entry: dict, today, now: datetime) -> Point:
+    """One project's point: its name and day, then where it stopped in the note's own words, and
+    the count of its open to-dos when it has any."""
+    point = _stopped(entry, today)
+    if row := todo.overview_row(db, entry["key"], now):
+        point.facts.append(Fact(*row))
+    return point
+
+
+def _stopped(entry: dict, today) -> Point:
     name = printable(entry["project"])
     if commit := entry["last_commit"]:
         subject = textclean.clean(commit["subject"], "COMMIT")

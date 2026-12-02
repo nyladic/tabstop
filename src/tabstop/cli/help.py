@@ -22,6 +22,8 @@ JSON_COMMANDS = (
     "resume",
     "folders",
     "whats-new",
+    "todo",
+    "add",
 )
 
 
@@ -78,6 +80,19 @@ COMMANDS = {
         "command that resumes its session.",
         "tabstop show d1a2b3c4d",
     ),
+    "todo": (
+        "a small to-do list for a project",
+        "Keep a short list of things to do for a project, with no model call. Run it alone to "
+        "see the open items, or give add, done, reopen, edit or remove with an ID or text.",
+        'tabstop todo add "Ask the bank about the invoice"\n  tabstop todo done t4a1c09e2\n'
+        "  tabstop todo --done --project shop",
+    ),
+    "add": (
+        "record a now, decided or rule note by command",
+        "Record a status note the way a session does, for a fact no session wrote down. The type "
+        "is now, decided or rule, and the note follows the rules of a session's notes.",
+        'tabstop add "The export works"\n  tabstop add rule "Never push on Friday"',
+    ),
     "install": (
         "turn on for one project folder",
         "Add Tabstop's hooks to Claude Code for one project folder. From then on Tabstop copies "
@@ -124,6 +139,8 @@ SECTIONS = {
     "uninstall": "turn-it-off-and-uninstall",
     "folders": "install",
     "whats-new": "json-contract-2",
+    "todo": "todo-and-add",
+    "add": "todo-and-add",
 }
 
 
@@ -152,6 +169,13 @@ GUIDE = (
             ("resume", "where an agent stopped, and how to carry on"),
             ("search", "find anything said"),
             ("show", "read the whole turn of a message"),
+        ],
+    ),
+    (
+        "Keep notes and a to-do list (no model call)",
+        [
+            ("todo", "a small to-do list for a project"),
+            ("add", "record a now, decided or rule note"),
         ],
     ),
     (

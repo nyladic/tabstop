@@ -431,7 +431,7 @@ class SourcesBySession(Case):
         again = self.E.store_connection.connect(path)
         self.addCleanup(again.close)
         self.assertTrue(set(names) <= have(again), "a store made before them gets them on connect")
-        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 14)
+        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 15)
 
 
 class Slim(Case):

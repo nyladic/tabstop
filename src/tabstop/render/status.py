@@ -8,8 +8,10 @@ from pathlib import Path
 from tabstop.core import agentproof, proof, textclean
 from tabstop.core.clock import at_stamp
 from tabstop.core.viewtypes import Status, View
+from tabstop.store import todos
 from tabstop.store.refs import allowed_loaded
 
+from . import todo
 from .facts import needs_you, problem_text, proof_item, verdict
 from .git import changes_of, last_commit_of, latest_commits, repo_since
 from .messages import recent_messages
@@ -382,6 +384,13 @@ class _Screen:
         )
         return more + with_stop(count_sentence(every, self.with_unclear))
 
+    def todo_section(self) -> str:
+        """The To do section, the newest 3 unless --all. Returns the hint for the rest."""
+        items = todos.listing(self.db, self.project)
+        points, more = todo.status_points(items, self.now, self.today, None if self.full() else 3)
+        self.doc.section("To do", points)
+        return more
+
     def problems_section(self) -> str:
         found = self.problems()
         shown_ = found if self.full() else found[:NOTES_SHOWN]
@@ -453,6 +462,7 @@ class _Screen:
             hints.append(self.problems_section())
             hints.append(self.proof_hint())
             hints.append(codex_line(self.db, self.project))
+        hints.append(self.todo_section())
         self.needs_section(problems=bool(self.problems()) and self.short())
         if agentproof.disclose(self.db, self.project, self.found):
             hints.append("Edits made by subagents are not counted here.")

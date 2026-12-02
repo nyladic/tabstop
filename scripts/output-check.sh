@@ -1,6 +1,6 @@
 #!/bin/sh
-# Print the seven reading commands for one project and one agent from a store, so the output can
-# be read line by line against format D. Usage: scripts/output-check.sh <store> <folder> [project]
+# Print the reading commands and the to-do list for one project and one agent from a store, so the
+# output can be read line by line against format D. Usage: scripts/output-check.sh <store> <folder> [project]
 # [agent id] [search words] [show id]. Give a COPY of a store as <store>, never your real one.
 # Each command runs three ways at 80 columns, piped, with colour forced (a pseudo terminal at
 # truecolor), and with NO_COLOR, and each output is saved in <folder> as <name>.<way>.txt.
@@ -41,6 +41,8 @@ if [ -n "$project" ]; then
   run check check "$project"
   run agents agents "$project"
   run search search --all $words
+  run todo todo --project "$project"
+  run todo-done todo --done --project "$project"
 fi
 if [ -n "$agent" ]; then
   run resume resume "$agent"

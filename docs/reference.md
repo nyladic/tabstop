@@ -138,7 +138,7 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 
    The AI writes each note as one short plain sentence of about 12 words at most, with no colons or semicolons inside it. A note never starts with You. Tabstop tells the session when a note breaks these rules and never rewrites the note. `now:` says where the work stands now. `stopped:` is still read as `now:`, with the same meaning, and the older tag `state:` is read as `now:` too. Screens label the note now when it is from today and stopped at when it is older.
 
-   Notes in older stores or older transcripts may also hold the retired tags `todo:`, `ask:`, `idea:`, `done:` and `dropped:`. Tabstop still reads and stores them, so nothing is lost, but it no longer asks for them and no screen, count or JSON document lists them.
+   Notes in older stores or older transcripts may also hold the retired tags `todo:`, `ask:`, `idea:`, `done:` and `dropped:`. Tabstop still reads and stores them, so nothing is lost, but it no longer asks for them and no screen, count or JSON document lists them. The to-do list is a separate table made only by `tabstop todo`.
 2. Python reads those lines from the transcript into SQLite. No model is involved and nothing is copied by hand.
 3. Code gives every note its ID, made from the message it came from, so the same note always has the same ID.
 4. Code works out what still stands. A note that names an older one with `was:` replaces it.
@@ -172,6 +172,8 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop search <words>`: find messages with every word, with their IDs. It searches only this project inside a project's folder, `--all` covers every project, `--full` lists every result instead of the first 3 of each kind, `--scripts` adds sessions run by scripts
 - `tabstop show <id>`: read the whole turn a message belongs to, and how to resume its session, with its history first for a note's ID
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
+- `tabstop todo [add|done|reopen|edit|remove]`: a small to-do list for a project, kept by commands only (see [todo and add](#todo-and-add))
+- `tabstop add [now|decided|rule] "text"`: record a status note by command, for a fact no session wrote down
 - `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
@@ -526,6 +528,48 @@ Exit 0 is an answer. Exit 2 is a request problem, with the code `unknown_project
 All free text goes through the credential filter every `--json` document uses, and a match becomes `[redacted]`. Outside message text, an absolute path becomes `[path]`. In message text and in every plain `--json` field, a path under a home folder (yours, or another account's under `/home` or `/Users`) starts with `~` instead. A path ends at the first whitespace, so the words after it stay, and a home folder or a user name never shows, even one with a space in it. [privacy.md](privacy.md#what-leaves-your-computer) has the whole rule. Only folders Tabstop is on for appear, and never an ignored, forgotten or erased item. A call reads only what the store already holds, which the hooks and every other command keep current. It writes nothing, starts no model and asks no question. A message ID is printed in lowercase letters and digits only.
 
 `whats-new` has no text form. The first call has no `--since` and gets the latest 50 events and a cursor, with `dropped` counting only stored entries that could not be shown (0 when every one could). A later call lists at most 50 events after its cursor, oldest first, and when more came it lists the newest 50 and says in `dropped` how many older ones were left out. Its cursor is opaque and kept by the caller. A cursor Tabstop cannot read starts over with `"reset": true`. It lists notes and test runs, not commits. A note event's text starts with its kind, which is `state`, `decided` or `rule`. [json-contract.md](json-contract.md) lists every choice and the test that holds it.
+
+### todo and add
+
+`tabstop todo` is a small list of things to do for a project, kept by commands only. You or an agent run a command and it is written. No model is called, and nothing is read out of transcripts. It is separate from the notes a session writes at the end of a reply, and the retired `todo:` and `open:` note lines never appear in it.
+
+```console
+$ tabstop todo
+shop to do
+open      3, and 1 older
+
+To do
+1. Ask the bank about the GST invoice.  today · you · t4a1c09e2
+2. Record the demo again after 0.4.0.  yesterday · Claude · t81d0b3f7
+3. Rename the backup folder.  29 Nov · you · t0c55e1a4
+
+Older
+1. Try the Hetzner volume snapshots.  14 Nov · you · t9e2f6610
+
+Close one with tabstop todo done <id>. Add one with tabstop todo add "text".
+```
+
+- `tabstop todo` lists the open items, newest first, and `--done` lists the closed ones too.
+- `tabstop todo add "text"` adds one and prints its ID.
+- `tabstop todo done <id>` closes one, and `tabstop todo reopen <id>` undoes it.
+- `tabstop todo edit <id> "text"` changes the text and keeps the ID.
+- `tabstop todo remove <id>` deletes one for good after a question, and `--yes` skips the question.
+- Every command takes `--project <name>`, which names the project from any folder, and `--json`.
+
+The text is one line of at most 200 characters. Text that looks like a key or a password is refused, as notes are, with exit 2 and nothing stored. A home path in the text is written as `~`. IDs start with `t`, so they never clash with a note's ID.
+
+Each item records who added it. It is `you` in a plain terminal, `Claude` when the command runs inside Claude Code (which sets `CLAUDECODE=1`), and `Codex` when it runs inside Codex CLI (which sets `CODEX_THREAD_ID` and `CODEX_CI`). Codex is checked first, because a Codex run started from inside Claude Code carries both.
+
+An item that is not touched for 14 days moves to Older, and a change to it brings it back. Status shows the 3 newest open items in a To do section after the decisions and before what needs you, and counts the rest. The overview shows how many are open in each project's block. `status --json --rich` gains `todo`, the open items from the last 14 days, and `todo_older`, a count. JSON contract 2 is unchanged.
+
+`tabstop add [type] "text"` records a status note the way a session does. The type is `now`, `decided` or `rule`, and `now` is the default. The same rules apply as for a session's note, which are one plain sentence of at most 20 words with no secret, and a note that breaks them is refused with the reason and nothing is written. The note shows in status like any other and is hidden with `tabstop forget <id>`. It records who added it in a session named `add-you`, `add-claude` or `add-codex`, and a rebuild of the store keeps these notes, since no transcript holds them.
+
+```console
+$ tabstop add "Billing export works"
+Added now s2b81f0c4 to shop.
+```
+
+Both commands work for an agent, so neither asks for a terminal. Only `todo remove` asks, and with no terminal it changes nothing unless `--yes` is given.
 
 ### forget, unforget, erase
 

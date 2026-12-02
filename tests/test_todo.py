@@ -13,10 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
+from tabstop.store import connection
 from test_cli import RECENT
 from test_output import Screen, plain
-
-from tabstop.store import connection
 
 ID = r"t[0-9a-f]{8}"
 AGENT_VARIABLES = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_CI", "CODEX_THREAD_ID")
@@ -103,7 +102,10 @@ class Basics(TodoTest):
         done = self.todo("done", ident)
         self.assertEqual(
             done.stdout.splitlines(),
-            [f"Closed {ident}, Ask the bank about the invoice.", f"Undo with tabstop todo reopen {ident}."],
+            [
+                f"Closed {ident}, Ask the bank about the invoice.",
+                f"Undo with tabstop todo reopen {ident}.",
+            ],
         )
         self.assertNotIn(ident, self.todo().stdout)
         shown = self.todo("--done").stdout
@@ -163,9 +165,11 @@ class Basics(TodoTest):
         db.commit()
         db.close()
         lines = self.todo().stdout.splitlines()
-        self.assertEqual(lines[1], "open      2, and 1 older")
+        self.assertEqual(lines[1], "open      1, and 1 older")
         self.assertEqual(lines.index("Older") - lines.index("To do"), 3)
-        self.assertRegex(lines[lines.index("Older") + 1], rf"^1\. Try the volume snapshots\.  .* · you · {old}$")
+        self.assertRegex(
+            lines[lines.index("Older") + 1], rf"^1\. Try the volume snapshots\.  .* · you · {old}$"
+        )
         json_ = json.loads(self.todo("--json").stdout)
         self.assertEqual(len(json_["todo"]), 1)
         self.assertEqual([i["id"] for i in json_["older"]], [old])
@@ -186,10 +190,9 @@ class Basics(TodoTest):
         self.assertIn("--wrap", refused.stderr)
         words = " ".join(f"word{n:02d}" for n in range(1, 25))
         self.todo("add", words)
-        shown = plain(self.run_tty("todo", columns=60)).splitlines() if False else None
-        self.assertIsNone(shown)
-        leader = self.run_tabstop("todo", cwd=self.shop, tty=True).stdout
-        self.assertEqual(len(re.findall(r"word\d\d", leader)), 24)
+        narrow = plain(self.run_tty("todo", "--project", "shop", columns=40)).splitlines()
+        self.assertEqual(len(re.findall(r"word\d\d", "\n".join(narrow))), 24)
+        self.assertTrue(all(len(line) <= 40 for line in narrow), narrow)
 
     def test_retired_open_not_in_todo(self):
         FakeSession(self.root, "s-open", cwd=str(self.shop), at=RECENT).ai(
@@ -219,10 +222,12 @@ class Notes(TodoTest):
         self.assertEqual(added.returncode, 0, added.stderr)
         self.assertRegex(added.stdout, r"^Added now s[0-9a-f]{8} to shop\.\n$")
         self.assertEqual(
-            self.run_tabstop("add", "rule", "Never touch the real store", cwd=self.shop).returncode, 0
+            self.run_tabstop("add", "rule", "Never touch the real store", cwd=self.shop).returncode,
+            0,
         )
         self.assertEqual(
-            self.run_tabstop("add", "decided", "We keep one store", "--project", "shop").returncode, 0
+            self.run_tabstop("add", "decided", "We keep one store", "--project", "shop").returncode,
+            0,
         )
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertEqual([n["text"] for n in data["state"]][-1:], ["The export works"])
@@ -233,7 +238,10 @@ class Notes(TodoTest):
     def test_add_records_who(self):
         self.env["CLAUDECODE"] = "1"
         self.assertEqual(self.run_tabstop("add", "Claude wrote this", cwd=self.shop).returncode, 0)
-        sessions = {r[0] for r in self.rows("SELECT session FROM note_rows WHERE text = 'Claude wrote this'")}
+        sessions = {
+            r[0]
+            for r in self.rows("SELECT session FROM note_rows WHERE text = 'Claude wrote this'")
+        }
         self.assertEqual(sessions, {"add-claude"})
 
     def test_add_refuses_what_a_note_refuses(self):
@@ -280,7 +288,10 @@ class Status(TodoTest):
         self.add()
         after = self.run_tabstop("status", "shop").stdout
         self.assertIn("To do", after.splitlines())
-        stripped = re.sub(r"\nTo do\n.*?\n\n", "\n", after, flags=re.S)
+        lines = after.splitlines()
+        at = lines.index("To do")
+        end = lines.index("", at) if "" in lines[at:] else len(lines)
+        stripped = "\n".join(lines[: at - 1] + lines[end:])
         self.assertEqual(plain(stripped).strip(), plain(before).strip())
 
     def test_status_section_is_capped_at_three(self):
@@ -288,7 +299,7 @@ class Status(TodoTest):
             self.add(f"Item number {n}")
         lines = self.run_tabstop("status", "shop").stdout.splitlines()
         at = lines.index("To do")
-        self.assertEqual(sum(1 for l in lines[at:] if re.match(r"\d\. Item number", l)), 3)
+        self.assertEqual(sum(1 for line in lines[at:] if re.match(r"\d\. Item number", line)), 3)
         self.assertIn("2 more with tabstop todo", "\n".join(lines))
 
     def test_status_leaves_out_older_items_but_counts_them(self):
@@ -308,10 +319,22 @@ class Status(TodoTest):
     def test_overview_counts_open_items(self):
         self.add("a")
         self.add("b")
-        self.assertRegex(self.run_tabstop().stdout, r"(?m)^ *to do +2$")
+        self.assertRegex(self.run_tabstop("--all").stdout, r"(?m)^ *to do +2$")
 
 
 class Store(TodoTest):
+    def test_the_session_card_is_the_same_with_a_todo(self):
+        from tabstop.render import card
+
+        self.run_tabstop("status", "shop")
+        now = datetime.now(timezone.utc)
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        project = db.execute("SELECT project FROM note_rows LIMIT 1").fetchone()["project"]
+        before = card.card(db, project, now, card.CARD_CHARS)
+        self.add("Something to do")
+        self.assertEqual(card.card(db, project, now, card.CARD_CHARS), before)
+
     def test_old_store_upgrades_and_matches_a_fresh_one(self):
         fresh = connection.connect(self.db_path)
         self.addCleanup(fresh.close)

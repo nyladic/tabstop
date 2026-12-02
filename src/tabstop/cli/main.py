@@ -161,7 +161,26 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
         )
     add_reading_arguments(subs)
     add_action_arguments(subs)
+    add_todo_arguments(subs)
     return parser, subs
+
+
+def add_todo_arguments(subs: dict[str, Parser]) -> None:
+    """Add the options of todo and add. Both name their project the same way."""
+    for name in ("todo", "add"):
+        subs[name].add_argument(
+            "--project", help="the project's name, instead of the current folder's"
+        )
+    subs["todo"].add_argument(
+        "words",
+        nargs="*",
+        help='add, done, reopen, edit or remove, then an ID or "text"',
+    )
+    subs["todo"].add_argument("--done", action="store_true", help="also list the closed items")
+    subs["todo"].add_argument(
+        "--yes", action="store_true", help="with remove, skip the question, for scripts"
+    )
+    subs["add"].add_argument("words", nargs="+", help='now, decided or rule, then "text"')
 
 
 def add_reading_arguments(subs: dict[str, Parser]) -> None:
@@ -432,7 +451,13 @@ def refuse_while_off(db, command: str) -> None:
 
     if contract_mode():
         contract_error("not_ready", "Tabstop is not installed in any folder")
-    if command in ("check", "agents", "resume"):  # nothing was read, so nothing can be said
+    if command in (
+        "check",
+        "agents",
+        "resume",
+        "todo",
+        "add",
+    ):  # nothing was read, so nothing can be said
         if holds_notes(db):
             fail(KEPT, TURN_ON_AGAIN, code=2)
         fail(
@@ -591,6 +616,10 @@ def run_command(db, command: str, options, as_json: bool) -> None:
             tuple(getattr(options, "sections", None) or ()),
             getattr(options, "with_unclear", False),
         )
+    elif command in ("todo", "add"):
+        from tabstop.cli.commands import todo as todo_commands
+
+        getattr(todo_commands, command)(db, options, as_json)
     elif command == "check":
         from tabstop.cli.commands.check import check
 

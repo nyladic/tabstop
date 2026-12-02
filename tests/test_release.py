@@ -93,11 +93,15 @@ class Version(unittest.TestCase):
         version = re.escape(tabstop.__version__)
         self.assertRegex(headings[0], rf"^\[{version}\] - 20\d\d-[01]\d-[0-3]\d$")
         self.assertNotRegex(changelog, r"(?i)unreleased")
-        # 0.3.2 is a separate release, so its items stay under their own heading, right below this
-        # version, and are never folded into it
-        if "[0.3.2]" in headings:
-            self.assertEqual(headings[1], "[0.3.2]")
-            self.assertNotIn("[0.3.2]", changelog.split("## [0.3.2]")[0])
+        # each release keeps its own heading, newest first, and a later one never absorbs an
+        # earlier one's items. 0.3.2 and 0.4.0 were built apart, so they stay separate headings.
+        order = [
+            h for h in ("[0.5.0]", "[0.4.0]", "[0.3.2]") if any(x.startswith(h) for x in headings)
+        ]
+        found = [h for h in headings if any(h.startswith(o) for o in order)]
+        self.assertEqual([h.split(" ")[0] for h in found], order)
+        for heading in order[1:]:
+            self.assertEqual(changelog.count(f"## {heading}"), 1)
 
 
 class Workflows(unittest.TestCase):

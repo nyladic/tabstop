@@ -254,6 +254,22 @@ ROUTES = (
         stdin="{stop}",
         why=COUNTS,
     ),
+    # last, since an added note becomes the newest one and moves what the hook shows
+    Route("todo", ("todo", "--project", "cnryproj"), why=COUNTS),
+    Route("todo done", ("todo", "--done", "--project", "cnryproj"), why=COUNTS),
+    Route("todo json", ("todo", "--json", "--project", "cnryproj"), json=True, why=JSON),
+    # an add that is refused, since a stored item has a new random ID on every run
+    Route("todo add", ("todo", "add", "", "--project", "cnryproj"), why=ERROR),
+    Route("todo close", ("todo", "done", "t00000000", "--project", "cnryproj"), why=ERROR),
+    Route("todo reopen", ("todo", "reopen", "t00000000", "--project", "cnryproj"), why=ERROR),
+    Route("todo edit", ("todo", "edit", "t00000000", "New words"), why=ERROR),
+    Route("todo remove", ("todo", "remove", "t00000000", "--yes"), why=ERROR),
+    Route("add", ("add", "now", "Has a colon: here", "--project", "cnryproj"), why=ERROR),
+    Route(
+        "add rule",
+        ("add", "rule", "Has a colon: here", "--json", "--project", "cnryproj"),
+        why=ERROR,
+    ),
 )
 HOOK_EVENTS = ("hook", "prompt", "stop")
 

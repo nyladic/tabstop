@@ -55,5 +55,13 @@
  "decisions[].project name",
  "decisions[].status enum",
  "decisions[].from_init flag",
- "decisions[].replacement_version count"
+ "decisions[].replacement_version count",
+ "todo[].id id",
+ "todo[].text prose",
+ "todo[].who enum",
+ "todo[].done flag",
+ "todo[].added time",
+ "todo[].touched time",
+ "todo[].closed time?",
+ "todo_older count"
 ]

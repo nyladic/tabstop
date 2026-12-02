@@ -21,6 +21,7 @@ from tabstop.hooks.catchup import transcripts_root
 from tabstop.render import notes as render_notes
 from tabstop.render import overview, text
 from tabstop.render import status as render_status
+from tabstop.render import todo as todo_view
 from tabstop.store import connection, refs
 
 
@@ -110,6 +111,7 @@ def status_json(db, seen, project: str, now: datetime) -> dict:
             key: [render_notes.note_data(n, data["project"]) for n in group]
             for _, key, group in data["sections"]
         },
+        **todo_view.status_json(db, project, now),
     }
 
 

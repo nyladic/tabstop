@@ -19,6 +19,16 @@ SOURCES = {
         "the user's own option value, echoed only through printable",
         frozenset({"cli/main.py"}),
     ),
+    ("argument", "--project"): Source(
+        "LABEL",
+        "the user's own option value, echoed only through printable",
+        frozenset({"cli/main.py"}),
+    ),
+    ("sql", "todos.text"): Source(
+        "NOTE",
+        "a to-do item's words, cleaned once when it is stored",
+        frozenset({"store/todos.py"}),
+    ),
     ("argument", "--since"): Source(
         "LABEL",
         "the user's own option value, echoed only through printable",
