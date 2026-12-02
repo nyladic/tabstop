@@ -4,8 +4,6 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tabstop.core.viewtypes import View
-
 from .text import counted, printable
 
 LOG_FORMAT = "--format=%h%x1f%ct%x1f%s"
@@ -126,33 +124,6 @@ def last_commit_of(db, root: str, deadline: float | None = None) -> dict | None:
     return last_commit(root, deadline)
 
 
-def commit_rows(folder: str, since: str, until: str = "") -> list[dict]:
-    """Return the commits on the checkout's branch from `since` up to, not including, `until`."""
-    if not folder or not Path(folder).is_dir():
-        return []
-    log = git_output(
-        folder,
-        "log",
-        "-z",
-        "--first-parent",
-        LOG_FORMAT,
-        f"--since={since}",
-        *([f"--until={until}"] if until else []),
-    )
-    before = datetime.fromisoformat(until).timestamp() if until else None
-    rows = []
-    for record in (log or "").split("\0"):
-        fields = record.split("\x1f", 2)
-        if (
-            len(fields) == 3
-            and SHA.fullmatch(fields[0])
-            and fields[1].isdigit()
-            and (before is None or int(fields[1]) < before)
-        ):
-            rows.append({"sha": fields[0], "subject": printable(" ".join(fields[2].split()))})
-    return rows
-
-
 def latest_commits(folder: str, most: int | None) -> tuple[list[dict], int]:
     """Return the newest commits and how many there are in all.
 
@@ -225,18 +196,6 @@ def repo_since(folder: str, since: str) -> tuple[int, int, str]:
     return len(log.splitlines()), files, why
 
 
-def commits_after(seen: View, project: str, since: str) -> int | None:
-    """Count the commits after a moment, or None when there is no checkout with a commit."""
-    root = seen.roots.get(project, "")
-    if (
-        root
-        and Path(root).is_dir()
-        and git_output(root, "rev-parse", "--verify", "-q", "HEAD") is not None
-    ):
-        return len(commit_rows(root, since))
-    return None
-
-
 def branch_of(root: str) -> str | None:
     """Give the checked-out branch as git reports it now, or None when there is no checkout."""
     if not root or not Path(root).is_dir():
@@ -245,18 +204,6 @@ def branch_of(root: str) -> str | None:
     if branch is None:  # a branch with no commit yet still has a name
         branch = git_output(root, "symbolic-ref", "--short", "-q", "HEAD")
     return printable(branch.strip()) if branch is not None and branch.strip() else None
-
-
-def changed_text(root: str) -> str:
-    """Say how many files are uncommitted and on which branch, or nothing without a checkout."""
-    branch = branch_of(root)
-    dirty = git_output(root, "status", "--porcelain") if branch else None
-    if dirty is None:
-        return ""
-    files = (
-        counted(len(dirty.splitlines()), "uncommitted file") if dirty else "no uncommitted files"
-    )
-    return f"{files} on {branch}"
 
 
 def changes_of(root: str) -> tuple[str, str]:

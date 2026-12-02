@@ -474,6 +474,7 @@ class JsonUnchanged(Format):
         for name, arguments in self.DOCS:
             done = self.run_tabstop(*arguments, "--json", tty=False)
             shown = done.stdout.replace(str(self.dir), "<dir>")
+            shown = re.sub(r"\b[sdr][0-9a-f]{8}\b|\b[0-9a-f]{32}\b", "<id>", shown)
             shown = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)", "<time>", shown)
             path = GOLDEN / f"{name}.json"
             if os.environ.get("TABSTOP_WRITE_GOLDEN"):

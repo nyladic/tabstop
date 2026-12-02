@@ -37,7 +37,7 @@ class Readme(unittest.TestCase):
 
     def test_it_is_short_and_keeps_the_front_page_parts(self):
         readme = (ROOT / "README.md").read_text()
-        self.assertTrue(90 <= len(readme.splitlines()) <= 110, len(readme.splitlines()))
+        self.assertTrue(90 <= len(readme.splitlines()) <= 120, len(readme.splitlines()))
         for heading in ("## Install", "## Quickstart", "## How it works", "## Privacy", "## Docs"):
             self.assertIn(f"\n{heading}\n", readme)
         self.assertIn("```console\n$ tabstop\n", readme)

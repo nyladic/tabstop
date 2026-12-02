@@ -473,13 +473,13 @@ def show_facts(text):
 class Normaliser(unittest.TestCase):
     SCREEN = (
         "Tabstop \u00b7 status \u00b7 p1a\n\n"
-        "stopped at  nothing noted yet{pad}today\n"
-        "tests       pytest -q{pad}passed      today\n"
+        "stopped at  nothing noted yet{pad}today"
+        "tests       pytest -q{pad}passed      today"
         "problem     conflict: two notes disagree\n"
-        "to do       {a}{pad}o11111111      today\n"
-        "            {b}{pad}o22222222      today\n"
+        "to do       {a}{pad}o11111111      today"
+        "            {b}{pad}o22222222      today"
         "changed     3 files{extra}\n"
-        "commits     first commit{pad}abc1234      today\n"
+        "commits     first commit{pad}abc1234      today"
     )
 
     def screen(self, first="first", second="second", extra=""):
@@ -638,12 +638,7 @@ class DeclaredShapes(Equiv):
             + MESSAGES
             + f"\n- {prefix}a step 0 ({prefix}a-1)\n- {prefix}c step 0 ({prefix}c-1)"
         )
-        status = screen(
-            "p1a",
-            srow("stopped at", "nothing noted yet"),
-            NOTHING_NEWEST,
-            srow("decided", "next1", NEXT),
-        )
+        status = "p1a\nstopped   today\n\nNothing noted yet.\n\nDecided\n1. next1.  today"
         want = {
             "statuses": [
                 self.note("decided", f"{shape}1-next", "next1", f"{prefix}c", a, "standing", 2),
@@ -694,7 +689,7 @@ class DeclaredShapes(Equiv):
             + "\nnow s00000001 2026-11-01 imported1\nnothing new since this note (commits "
             "unknown)"
         )
-        status = screen("p1a", srow("stopped at", "imported1"), NOTHING)
+        status = "p1a\nstopped   today\n\nimported1."
         stored = self.sql(
             "SELECT n.at, n.seq, e.turn FROM note_rows n JOIN event_rows e ON e.session = "
             "n.session AND e.ref = n.event_ref WHERE n.ref = 's00000001'"
@@ -745,7 +740,7 @@ class DeclaredShapes(Equiv):
             + MESSAGES
             + "\n- ct1x step 0 (ct1x-1)"
         )
-        status = screen("p1a", srow("stopped at", "same1"), NOTHING)
+        status = "p1a\nstopped   today\n\nsame1."
         self.check(
             {
                 "statuses": [self.note("state", "copy-r1", "same1", "ct1x", a, "standing", 1)],

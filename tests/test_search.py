@@ -18,12 +18,9 @@ from tabstop.cli.commands import search
 from tabstop.store import connection, refs, scope
 from test_cli import ROOT, Polish
 from test_output import Screen
-from v2kit import RESET, YELLOW, header
+from v2kit import RESET, YELLOW
 
-ROW = (
-    r"(?m)^(?:\w+ +)?(?:asked|answered|script) +.*  +(\S+) +"
-    r"(?:today|yesterday|\d+ \w{3}(?: \d{4})?)$"
-)
+ROW = r"(?m)(?:today|yesterday|\d+ \w{3}(?: \d{4})?) · (\S+)$"
 
 
 def refs_of(output):
@@ -47,9 +44,10 @@ class Search(Screen):
         for number in range(3):
             self.session(f"s{number + 1}").typed(f"kiwi short {number}")
         lines = self.run_tabstop("search", "kiwi", "--all").stdout.splitlines()
-        rows = [line for line in lines if line.startswith("alpha")]
+        rows = [line for line in lines if re.match(r"\d\. ", line)]
         self.assertEqual(len(rows), 3, lines)
-        self.assertTrue(all(line.startswith("alpha    asked") for line in rows), rows)
+        self.assertNotIn("averyverylongprojectname", "\n".join(lines))
+        self.assertTrue(all("You · kiwi short" in line for line in rows), rows)
 
     on_terminals = Polish.on_terminals
 
@@ -68,7 +66,8 @@ class Search(Screen):
         self.assertNotIn("launch only", out)
         self.assertNotIn("readme only", out)
         self.assertEqual(
-            out.splitlines()[0], header("search", '"launch readme"', "all projects", "1 message")
+            out.splitlines()[:3],
+            ["Search " + '"launch readme"', "project   all projects", "found     1 message"],
         )
 
     def test_newest_first(self):
@@ -78,7 +77,7 @@ class Search(Screen):
         lines = [
             line
             for line in self.run_tabstop("search", "pineapple").stdout.splitlines()
-            if "pineapple" in line and not line.startswith(("Tabstop ·", "⇥"))
+            if re.match(r"\d+\. ", line)
         ]
         self.assertIn("pineapple new", lines[0])
 
@@ -86,10 +85,10 @@ class Search(Screen):
         s = self.session()
         s.typed("apple one")
         s.typed("cherry two")
-        first = self.run_tabstop("search", "apple", "cherry").stdout.splitlines()[0]
+        first = self.run_tabstop("search", "apple", "cherry").stdout.splitlines()[2]
         self.assertIn("2 word matches", first)
         self.session("s2", cwd="/work/beta").typed("plum only")
-        one = self.run_tabstop("search", "plum", "kiwi").stdout.splitlines()[0]
+        one = self.run_tabstop("search", "plum", "kiwi").stdout.splitlines()[2]
         self.assertIn("1 word match", one)
         self.assertNotIn("1 word matches", one)
 
@@ -99,14 +98,15 @@ class Search(Screen):
             s.typed(f"apple message {number}")
         out = self.run_tabstop("search", "apple", "cherry").stdout
         self.assertEqual(sum("apple message" in line for line in out.splitlines()), 3)
-        self.assertIn("and 1 more in tabstop search apple cherry --full", out)
+        self.assertRegex(out, r"1 more .*with tabstop search apple cherry --full\.")
 
     def test_outside_a_project_it_says_all_projects(self):
         self.session().typed("pineapple one")
         self.session("s2", cwd="/work/beta").typed("pineapple two")
         out = self.run_tabstop("search", "pineapple").stdout
         self.assertEqual(
-            out.splitlines()[0], header("search", '"pineapple"', "all projects", "2 messages")
+            out.splitlines()[:3],
+            ["Search " + '"pineapple"', "project   all projects", "found     2 messages"],
         )
         self.assertIn("alpha", out)
         self.assertIn("beta", out)
@@ -116,7 +116,10 @@ class Search(Screen):
         self.session("s1", cwd=str(shop)).typed("pineapple here")
         self.session("s2", cwd="/work/beta").typed("pineapple elsewhere")
         out = self.run_tabstop("search", "pineapple", cwd=shop).stdout
-        self.assertEqual(out.splitlines()[0], header("search", '"pineapple"', "shop", "1 message"))
+        self.assertEqual(
+            out.splitlines()[:3],
+            ["Search " + '"pineapple"', "project   shop", "found     1 message"],
+        )
         self.assertIn("pineapple here", out)
         self.assertNotIn("elsewhere", out)
 
@@ -126,22 +129,22 @@ class Search(Screen):
         self.session("s2", cwd="/work/beta").typed("pineapple elsewhere")
         out = self.run_tabstop("search", "pineapple", "--all", cwd=shop).stdout
         self.assertEqual(
-            out.splitlines()[0], header("search", '"pineapple"', "all projects", "2 messages")
+            out.splitlines()[:3],
+            ["Search " + '"pineapple"', "project   all projects", "found     2 messages"],
         )
         self.assertIn("elsewhere", out)
 
     def test_the_project_column_is_left_out_for_one_project(self):
         shop = self.folder()
         self.session("s1", cwd=str(shop)).typed("pineapple here")
-        row = self.run_tabstop("search", "pineapple", cwd=shop).stdout.splitlines()[2]
-        self.assertRegex(row, r"^asked {7}pineapple here {2,}\S+ {2,}today$")  # no project column
-        self.assertEqual(len(row), 96)
+        out = self.run_tabstop("search", "pineapple", cwd=shop).stdout
+        self.assertRegex(out, r"(?m)^1\. You · pineapple here +today · \S+$")
+        self.assertNotIn("   project   ", out)  # the header names the project once
 
     def test_columns_are_id_date_project_who_text(self):
         self.session().typed("pineapple one")
-        row = self.run_tabstop("search", "pineapple").stdout.splitlines()[2]
-        self.assertRegex(row, r"^alpha {4}asked {7}pineapple one {2,}\S+ {2,}today$")
-        self.assertEqual(len(row), 96)
+        out = self.run_tabstop("search", "pineapple").stdout
+        self.assertRegex(out, r"(?m)^1\. You · pineapple one +today · \S+$")
 
     def test_ids_show_without_sources_and_sources_is_accepted(self):
         self.session().typed("pineapple one")
@@ -155,17 +158,16 @@ class Search(Screen):
     def test_the_snippet_starts_at_the_match_not_the_message(self):
         self.session().typed("filler " * 60 + "the zebra crossing " + "more " * 60)
         out = self.run_tabstop("search", "zebra").stdout
-        row = out.splitlines()[2]
-        self.assertIn("…", row)
-        self.assertRegex(row, r"\S {2,}\S+ {2,}today$")  # the ID and day stay on the first line
+        self.assertIn("…", out)
+        self.assertRegex(out, r"(?m)today · \S+$")  # the day and ID close the last line of the row
         self.assertIn("zebra", " ".join(out.split()))  # the window wraps under the text column
-        self.assertTrue(all(len(line) <= 96 for line in out.splitlines()))
+        self.assertTrue(all(len(line) <= 80 for line in out.splitlines()))
 
     def test_a_cut_start_gets_a_leading_ellipsis(self):
         self.session().typed("filler " * 60 + "the zebra crossing " + "more " * 60)
-        row = self.run_tabstop("search", "zebra").stdout.splitlines()[2]
-        found = re.match(r"^alpha {4}asked {7}(\S.*?) {2,}\S+ {2,}today$", row)
-        self.assertTrue(found and found.group(1).startswith("…"), row)
+        out = self.run_tabstop("search", "zebra").stdout
+        row = next(line for line in out.splitlines() if "You ·" in line)
+        self.assertTrue(row.startswith("1. You · …"), row)
 
     def test_matches_are_highlighted_only_on_a_terminal(self):
         self.session().typed("the zebra crossing")
@@ -178,8 +180,8 @@ class Search(Screen):
         s.typed("pineapple typed")
         s.typed("pineapple scripted", origin="sdk")
         out = self.run_tabstop("search", "pineapple", "--scripts").stdout
-        self.assertRegex(out, r"(?m)^alpha +script +pineapple scripted")
-        self.assertRegex(out, r"(?m)^alpha +asked +pineapple typed")
+        self.assertRegex(out, r"(?m)^\d\. Script · pineapple scripted")
+        self.assertRegex(out, r"(?m)^\d\. You · pineapple typed")
 
     def test_script_sessions_are_left_out_unless_asked(self):
         bench = self.session("bench")
@@ -220,10 +222,10 @@ class Search(Screen):
         self.assertEqual(data["more"], 2)
         out = self.run_tabstop("search", "pineapple").stdout
         lines = out.splitlines()
-        shown = [x for x in lines if x.startswith("alpha")]
+        shown = [x for x in lines if re.match(r"\d+\. ", x)]
         self.assertEqual(len(shown), 3)  # the screen shows 3 per group, not the JSON cap
-        self.assertIn(" " * 21 + "and 19 more in tabstop search pineapple --full", lines)
-        self.assertEqual(lines[-2], "")
+        self.assertIn("19 more messages with tabstop search pineapple --full.", lines)
+        self.assertEqual(lines[-3], "")
         first = data["results"][0]["short_id"]
         self.assertEqual(lines[-1], f"To read a whole turn, run tabstop show {first}.")
         self.assertEqual(refs_of(out)[0], first)
@@ -274,28 +276,25 @@ class Show(Screen):
         s.ai("an answer to another turn")
         out = self.run_tabstop("show", self.first_id("pineapple")).stdout
         lines = out.splitlines()
+        self.assertRegex(lines[0], r"^Message \S+$")
         self.assertRegex(
-            lines[0],
-            r"^Tabstop · show · alpha · (today|yesterday|\d{1,2} \w{3}( \d{4})?) \d\d:\d\d$",
+            lines[1], r"^written   (today|yesterday|\d{1,2} \w{3}( \d{4})?) \d\d:\d\d in alpha$"
         )
-        self.assertEqual(lines[1], "")
-        self.assertEqual(lines[2], "asked       first question about pineapple")
         self.assertIn("first question about pineapple", out)
         self.assertIn("the first answer", out)
         self.assertIn("the second answer", out)
         self.assertNotIn("secret tool output", out)
         self.assertNotIn("another turn entirely", out)
         self.assertEqual(
-            lines[-3:], ["", "To resume it, run this command.", "  claude --resume sess1"]
+            lines[-3:], ["", "To open that session again, run this.", "claude --resume sess1"]
         )
-        self.assertIn("answered    the first answer", lines)
 
     def test_show_works_from_a_reply_id_and_labels_a_script_prompt(self):
         s = self.session("sess1")
         s.typed("run the job", origin="sdk")
         s.ai("job finished with zebra")
         out = self.run_tabstop("show", self.first_id("zebra", "--scripts")).stdout
-        self.assertRegex(out, r"(?m)^script {6}run the job$")
+        self.assertRegex(out, r"(?m)^Script$")
         self.assertIn("run the job", out)
         self.assertIn("job finished with zebra", out)
 
@@ -407,7 +406,7 @@ class Overview(Screen):
         self.session("real").ai("tabstop state: building")
         out = self.run_tabstop().stdout
         self.assertNotIn("bench", out)
-        self.assertRegex(out, r"(?m)^and 1 more in tabstop --all$")
+        self.assertRegex(out, r"(?m)^1 more project with tabstop --all\.$")
         self.assertIn("bench", self.run_tabstop("--all").stdout)
 
     def test_a_project_with_a_typed_session_still_shows(self):

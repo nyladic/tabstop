@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_output import Screen
-from test_proof import BAD, FINE, Proof, stale
+from test_proof import BAD, Proof, stale
 
 ESCAPE = "\x1b["
 UNRUN = "tests not run since 1 file changed (f.py)"
@@ -23,17 +23,17 @@ COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 class OverviewProof(Proof, Screen):
     def row_text(self, text: str) -> str:
-        """The overview's proof sentence: its "!" or tests row, its wrapped lines joined."""
+        """The overview's proof sentence: its Needs you item, the lines joined, lower case."""
         lines = text.splitlines()
-        found = [i for i, x in enumerate(lines) if re.match(r"^ {9}(!|tests) {2,}\S", x)]
-        self.assertTrue(found, "no proof row in:\n" + text)
-        at = found[0]
-        rows = [re.sub(r"^ {9}(!|tests) +", "", lines[at])]
-        for line in lines[at + 1 :]:
-            if not line.startswith(" " * 21) or not line.strip():
+        found = [i for i, x in enumerate(lines) if re.match(r"^   Tests ", x)]
+        self.assertTrue(found, "no proof sentence in:\n" + text)
+        rows = [lines[found[0]].strip()]
+        for line in lines[found[0] + 1 :]:
+            if not line.startswith("   ") or not line.strip():
                 break
             rows.append(line.strip())
-        return " ".join(rows)
+        item = re.sub(r" Run (the tests|them again)\.$", "", " ".join(rows)).rstrip(".")
+        return item[0].lower() + item[1:]
 
     def edited_then(self, outcome):
         s = self.make()
@@ -44,9 +44,11 @@ class OverviewProof(Proof, Screen):
             return s, None
         return s, self.run_tests(s, ok=outcome != "failed")
 
-    def test_ok_project_shows_the_proof_line(self):
-        _, (shown, _) = self.edited_then("ok")
-        self.assertEqual(self.row_text(self.run_tabstop().stdout), FINE.format(shown))
+    def test_ok_project_says_nothing_about_proof(self):
+        self.edited_then("ok")
+        out = self.run_tabstop().stdout
+        self.assertNotIn("Needs you", out)
+        self.assertNotIn("Tests ", out)
 
     def test_stale_project_shows_the_stale_line(self):
         s, (shown, _) = self.edited_then("ok")
@@ -64,7 +66,7 @@ class OverviewProof(Proof, Screen):
     def test_overview_row_equals_the_status_row(self):
         s, _ = self.edited_then("ok")
         self.edit(s, "g.py")
-        self.assertEqual(self.row_text(self.run_tabstop().stdout), self.proof_rows()[0].rstrip())
+        self.assertEqual(self.row_text(self.run_tabstop().stdout), self.proof_rows()[0])
 
     def test_a_project_without_edits_keeps_its_last_run_row(self):
         s = self.make()
@@ -73,8 +75,8 @@ class OverviewProof(Proof, Screen):
         self.run_tests(s)
         self.assertEqual(self.proof_rows(), [])
         out = self.run_tabstop().stdout
-        self.assertNotRegex(out, r"(?m)^ {9}(!|tests) ")
-        self.assertIn("now         - ", out)
+        self.assertNotIn("Needs you", out)
+        self.assertIn("1. alpha  today\n   building the reader.", out)
 
     def test_proof_row_fits_80_and_100_and_pipes(self):
         s, _ = self.edited_then("ok")
@@ -84,19 +86,19 @@ class OverviewProof(Proof, Screen):
             out = self.run_tty(columns=columns)
             for line in out.splitlines():
                 self.assertLessEqual(len(COLOUR.sub("", line)), columns, line)
-            self.assertIn("tests not run since", " ".join(COLOUR.sub("", out).split()))
+            self.assertIn("Tests not run since", " ".join(COLOUR.sub("", out).split()))
         piped = self.run_tabstop().stdout
         self.assertNotIn("\x1b", piped)
         self.assertTrue(all(len(line) <= 100 for line in piped.splitlines()))
-        self.assertIn("tests not run since", " ".join(piped.split()))
+        self.assertIn("Tests not run since", " ".join(piped.split()))
 
-    def test_proof_rows_carry_no_colour(self):
+    def test_the_proof_sentence_reads_whole_once_the_colour_is_stripped(self):
         s, _ = self.edited_then("ok")
         self.edit(s, "g.py")
         for arguments in ((), ("status", "alpha")):
             out = self.run_tty(*arguments)
-            self.assertIn("tests not run since 1 file changed (g.py)", " ".join(out.split()))
-            self.assertIsNone(re.search(r"\x1b\[(?:[0-9;]*;)?(?:3[0-7]|9[0-7]|38)[0-9;]*m", out))
+            plain = " ".join(COLOUR.sub("", out).split())
+            self.assertIn("Tests not run since 1 file changed (g.py). Run the tests.", plain)
 
     def test_overview_json_carries_the_proof(self):
         s, _ = self.edited_then("ok")

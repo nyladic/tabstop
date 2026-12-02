@@ -68,10 +68,10 @@ class Signature(Screen):
         )
         out = plain(self.run_tty("status", "alpha", columns=40))
         lines = out.splitlines()
-        at = next(i for i, x in enumerate(lines) if x.startswith("now         - the reader"))
         self.assertTrue(all(len(x) <= 40 for x in lines), lines)
-        self.assertRegex(lines[at + 1], r"^ {14}\S")
-        self.assertNotIn("today", lines[at])  # the date column is dropped under 80 columns
+        said = "the reader works and the long sentence needs more than one line here."
+        self.assertIn(said, " ".join(" ".join(lines[3:]).split()))  # wrapped whole, never cut
+        self.assertGreater(len(lines), 5)  # it took more than one line
 
     def test_status_tests_summarise_the_runs_and_the_flag_lists_each(self):
         self.shop()
@@ -86,10 +86,10 @@ class Signature(Screen):
             ]
         )
         out = self.run_tabstop("status", "shop", "--tests").stdout
-        self.assertRegex(out, r"(?m)^tests {7}5 runs with a result of 6$")
+        self.assertRegex(out, r"(?m)^5 runs with a result of 6\.$")
         self.assertNotIn("make build", out)  # an unclear run says nothing
         every = self.run_tabstop("status", "shop", "--tests").stdout
-        rows = [line for line in every.splitlines() if re.search(r"(passed|failed) +today$", line)]
+        rows = [line for line in every.splitlines() if re.search(r"(passed|failed) · today$", line)]
         self.assertRegex(rows[0], r"make test\s+passed")  # newest first, one row per run
         self.assertRegex(rows[1], r"make lint\s+passed")
         self.assertEqual(len(rows), 5)
@@ -132,17 +132,12 @@ class Signature(Screen):
         talk.typed("launch readme one")
         talk.typed("launch readme two")
         out = self.run_tabstop("search", "launch", "readme").stdout
-        rows = [
-            line
-            for line in out.splitlines()
-            if "launch readme" in line and not line.startswith("Tabstop")
-        ]
+        rows = [line for line in out.splitlines() if re.match(r"^\d\. You · launch readme", line)]
         self.assertEqual(len(rows), 2)
         for row in rows:  # each row carries its own day
-            self.assertRegex(row, r"^beta {5}asked {7}launch readme \w+ +s2-\d +(today|\d+ \w{3})$")
-        self.assertEqual(
-            out.splitlines()[0], 'Tabstop · search · "launch readme" · all projects · 2 messages'
-        )
+            self.assertRegex(row, r"^\d\. You · launch readme \w+  (today|\d+ \w{3}) · s2-\d$")
+        self.assertEqual(out.splitlines()[0], 'Search "launch readme"')
+        self.assertIn("found     2 messages", out.splitlines())
 
     def test_show_keeps_the_text_as_written_on_a_terminal_and_piped(self):
         talk = self.session()
@@ -158,12 +153,12 @@ class Signature(Screen):
         self.assertIn("## Plan", piped)
         self.assertIn("**first**", piped)
         out = plain(self.run_tty("show", ref[:9]))
-        self.assertRegex(out, r"(?m)^asked {7}explain$")
-        self.assertRegex(out, r"(?m)^answered {4}## Plan$")
+        self.assertRegex(out, r"(?m)^You asked\nexplain$")
+        self.assertRegex(out, r"(?m)^Claude answered\n## Plan$")
         self.assertIn("- **first** step with `code`", out)  # text is kept as written
-        self.assertIn("raw line", out)  # runs of spaces collapse in a wrapped row
+        self.assertIn("raw  line", out)  # the turn is shown as written, spaces and all
         self.assertIn("see [docs](http://x.y)", out)
-        self.assertRegex(out, r"(?m)^To resume it, run this command\.\n  claude --resume s1$")
+        self.assertRegex(out, r"(?m)^To open that session again, run this\.\nclaude --resume s1$")
 
 
 class ReportTests(Screen):

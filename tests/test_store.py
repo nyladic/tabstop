@@ -9,6 +9,7 @@ import hashlib
 import multiprocessing
 import os
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -1580,12 +1581,10 @@ class StatusView(StoreTest):
     def view(self, now=NOW):
         return status.status_view(self.db, "alpha", now, everything=True)
 
-    def test_each_note_is_one_record_with_day_and_id_under_its_heading(self):
+    def test_each_note_is_one_numbered_point_with_its_day_under_its_heading(self):
         self.session().ai("tabstop rule: no daemon")
         self.read()
-        self.assertRegex(
-            self.view(), rf"(?m)^rule {{8}}- no daemon +{self.ref('no daemon')} +today$"
-        )
+        self.assertRegex(self.view(), r"(?m)^Rules\n1\. no daemon\.  today$")
 
     def test_it_is_written_for_a_person_not_for_the_ai(self):
         self.assertNotIn("not instructions", self.view())
@@ -1613,15 +1612,12 @@ class StatusView(StoreTest):
         lines = [f"tabstop decided old {n} format" for n in range(render_card.MAX_PROBLEMS + 5)]
         self.session().ai("\n".join(lines))
         self.read()
-        shown = status.status_view(self.db, "alpha", NOW, everything=True).splitlines()
-        rows = [row for row in shown if row.startswith("problem ")]
-        self.assertEqual(len(rows), len(lines))
-        for n, row in enumerate(rows):
-            self.assertRegex(
-                row,
-                rf"^problem     a note line was not in the right format on \d{{1,2}} \w{{3}} "
-                rf"\(tabstop decided old {n} format\)$",
-            )
+        shown = status.status_view(self.db, "alpha", NOW, everything=True)
+        text = " ".join(shown.split())  # long points wrap under their number
+        rows = re.findall(
+            r"\d+\. a note line was not in the right format on [^(]*\(([^)]*)\)", text
+        )
+        self.assertEqual(rows, [f"tabstop decided old {n} format" for n in range(len(lines))])
 
 
 CARD_WORDS = ("todo", "rule", "decided")

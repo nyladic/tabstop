@@ -66,7 +66,9 @@ except SystemExit:
     pass
 sys.stderr.write('@@' + json.dumps(sorted(m for m in sys.modules if m in HEAVY)))
 """
-NO_EDITS = "No edits recorded for {0}, so no test run is needed. To see it, run tabstop status {0}."
+NO_EDITS = (
+    "No edits are recorded for {0}, so no test run is needed.\n\nTo see it, run tabstop status {0}."
+)
 FINE = "passed after the last edit at {}"
 BAD = "tests failed at {} in a"
 UNRUN = "tests not run since 1 file changed (f.py)"
@@ -112,13 +114,15 @@ class Proof(CliTest):
         return found
 
     def proof_rows(self, *arguments):
+        """The proof sentences `status` puts under Needs you, in the lower case of `check`'s line.
+
+        A passed run adds none: status says nothing about proof that is fine."""
         out = self.run_tabstop("status", "alpha", *(arguments or ("--all",))).stdout
-        found = [re.match(r"^(?:!|tests) {2,}(\S.*)$", line) for line in out.splitlines()]
-        # the history rows (command, result) stay under `tests` even with no edits; they are not
-        # the proof sentence
-        return [
-            row.group(1) for row in found if row and re.match(r"tests |passed after", row.group(1))
-        ]
+        rows = []
+        for item in re.findall(r"^\d+\. (Tests .*)$", out, re.M):
+            said = re.sub(r" Run (the tests|them again)\.$", "", item).rstrip(".")
+            rows.append(said[0].lower() + said[1:])
+        return rows
 
     def check(self, *arguments):
         return self.run_tabstop("check", *arguments)
@@ -133,11 +137,18 @@ class Proof(CliTest):
         )
         if text == NO_EDITS:
             want = NO_EDITS.format(project) + "\n"
-        elif code:
-            want = f"Tabstop · check · {project} · needs you\n\n!{' ' * 11}{text}\n"
-        else:
-            want = f"Tabstop · check · {project} · ok\n\ntests{' ' * 7}{text}\n"
-        self.assertEqual((out.returncode, out.stdout, quiet), (code, want, ""))
+            self.assertEqual((out.returncode, out.stdout, quiet), (code, want, ""))
+            return
+        head = out.stdout.split("\n\n")[0].splitlines()
+        rows = {line[:10].strip(): line[10:] for line in head[1:]}
+        tests = rows.get("tests", "")
+        if "test" in rows:  # a failed run names its test file on its own row
+            tests += f" in {rows['test']}"
+        state = "needs you" if code else "ok"
+        self.assertEqual(
+            (out.returncode, head[0], f"tests {tests}", rows.get("state"), quiet),
+            (code, project, text if text.startswith("tests ") else f"tests {text}", state, ""),
+        )
 
     def object(self, project="alpha"):
         out = self.check(project, "--json")
@@ -219,7 +230,7 @@ class Pairing(Proof):
         s.typed("go")
         self.edit(s)
         when, _ = self.run_tests(s)
-        self.assertEqual(self.proof_rows(), [FINE.format(when)])
+        self.assertEqual(self.proof_rows(), [])
         self.verdict(0, FINE.format(when))
         self.assertEqual(self.object()[0]["state"], "ok")
 
@@ -246,7 +257,7 @@ class Pairing(Proof):
         self.run_tests(s, ok=False)
         self.edit(s)
         when, _ = self.run_tests(s)
-        self.assertEqual(self.proof_rows(), [FINE.format(when)])
+        self.assertEqual(self.proof_rows(), [])
         self.verdict(0, FINE.format(when))
 
     def test_pass_edit_fail_is_failed(self):
@@ -722,8 +733,8 @@ class Privacy(Proof):
             (here.returncode, here.stdout),
             (
                 1,
-                "Tabstop · check · later · needs you\n\n"
-                f"!{' ' * 11}tests not run since 1 file changed (key.py)\n",
+                "later\ntests     not run since 1 file changed (key.py)\nstate     needs you\n\n"
+                "Needs you\n1. Run the tests before saying the work is done.\n",
             ),
         )
         self.run_tabstop("ignore", str(secret))
@@ -757,7 +768,10 @@ class Privacy(Proof):
         self.entry(
             s, "ev-3", "editing", self.tool(1, "/work/alpha/a.py"), self.tool(2, "/work/alpha/b.py")
         )
-        two = f"Tabstop · check · alpha · needs you\n\n!{' ' * 11}{stale('a.py, b.py', '')}\n"
+        two = (
+            f"alpha\ntests     {stale('a.py, b.py', '')[6:]}\nstate     needs you\n\n"
+            "Needs you\n1. Run the tests before saying the work is done.\n"
+        )
         self.assertEqual(self.check("alpha").stdout, two)
         db = self.db()
         actions.erase(db, "ev-3")
@@ -1633,7 +1647,9 @@ class Hooks(Proof):
 
 
 DOCS_FINE = "passed after the last code edit at {}, only docs changed since"
-DOCS_ONLY = "Only docs edited in {0}, so no test run is needed. To see it, run tabstop status {0}."
+DOCS_ONLY = (
+    "Only docs were edited in {0}, so no test run is needed.\n\nTo see it, run tabstop status {0}."
+)
 
 
 class DocsEdits(Proof):
@@ -1663,7 +1679,7 @@ class DocsEdits(Proof):
         edited = self.edit(s)
         when, ran = self.run_tests(s)
         self.edit(s, "README.md", tool="Write")
-        self.assertEqual(self.proof_rows(), [DOCS_FINE.format(when)])
+        self.assertEqual(self.proof_rows(), [])
         self.verdict(0, DOCS_FINE.format(when))
         self.no_warning()
         want = {

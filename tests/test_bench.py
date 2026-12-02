@@ -854,7 +854,7 @@ class ScenarioRegressions(Case):
             self.assertEqual(since.from_codex(self.db, project, ""), " (1 from Codex)")
             self.assertIn(
                 "1 message from Codex sessions",
-                " ".join(text for _label, text in render_status.codex_item(self.db, project)),
+                render_status.codex_line(self.db, project),
             )
         finally:
             ctx.close()

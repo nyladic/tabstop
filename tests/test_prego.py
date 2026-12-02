@@ -249,8 +249,8 @@ class Problems(Screen):
         out = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
         self.assertRegex(
             out,
-            r"problem a note was not at the end of a reply on \d{1,2} \w{3} "
-            r"\(tabstop decided: a thing\)$",
+            r"Problems 1\. a note was not at the end of a reply on \d{1,2} \w{3} "
+            r"\(tabstop decided: a thing\)\.$",
         )
 
     def test_the_status_page_does_not_point_at_itself(self):
@@ -258,8 +258,8 @@ class Problems(Screen):
         out = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertRegex(
             out,
-            r"(?m)^ *problem +a note was not at the end of a reply on \d{1,2} \w{3} "
-            r"\(tabstop decided: a thing\)$",
+            r"(?m)^Problems\n1\. a note was not at the end of a reply on \d{1,2} \w{3} "
+            r"\(tabstop decided: a thing\)\.$",
         )
         self.assertNotIn("see tabstop status", out)
 
@@ -304,7 +304,7 @@ class Spans(Agents):
 
     def test_a_quiet_run_labels_its_last_activity(self):
         run = self.agent(self.main(), result_kind=None, finished=False)
-        self.assertRegex(self.line(run), r"last active \d\d:\d\d$")
+        self.assertRegex(self.line(run), r"active \d\d:\d\d$")
 
 
 ENTRY = {

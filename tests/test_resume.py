@@ -263,7 +263,7 @@ class Resume(Trace):
         want = "Split the module in ~/proj"
         asked = next(line for line in out.splitlines() if line.startswith("asked"))
         self.assertIn(want, asked)
-        self.assertIn(want, out[out.index("Brief to paste into a new agent.") :])
+        self.assertIn(want, out[out.index("Brief for a new agent") :])
         self.assertNotIn("**the**", out)
         data = json.loads(self.run_tabstop("resume", run.id, "--json").stdout)
         self.assertIn(want, json.dumps(data))
@@ -274,23 +274,24 @@ class Resume(Trace):
         self.write(self.snap(main.session, run.agent))
         out = self.resume(run.id).stdout
         lines = out.splitlines()
-        self.assertTrue(lines[0].startswith("Tabstop · resume · " + run.id), lines[0])
+        self.assertEqual(lines[0], "Worker " + run.id)
         labels = [line.split()[0] for line in lines if line[:1].isalpha()]
-        for label in ("asked", "status", "stopped", "restore"):
+        for label in ("project", "asked", "status", "stopped"):
             self.assertIn(label, labels, out)
+        self.assertIn("Saved work", lines)
         stopped = next(line for line in lines if line.startswith("stopped"))
-        self.assertIn("branch main", stopped)
-        self.assertIn(f"commit {HEAD[:7]}", stopped)
-        self.assertIn(f"snapshot {SNAP_A[:7]}", stopped)
+        self.assertIn("on main", stopped)
+        self.assertIn(f"at {HEAD[:7]}", stopped)
         self.assertIn("a.py", out)
         self.assertIn("passed after its last edit", out)
         command = f"agent-snapshot restore {main.session}/{run.agent} /work/alpha-{run.id}"
-        self.assertIn(f"restore     {command}", lines)
-        brief = out[out.index("Brief to paste into a new agent.") :]
+        self.assertIn(f"   {command}", lines)
+        brief = out[out.index("Brief for a new agent") :]
         self.assertIn("split the module", brief)
+        self.assertIn(f"Its last snapshot {SNAP_A[:7]}", brief)
         self.assertIn(command, brief)
         self.assertIn("abc1234", brief)
-        self.assertIn("when the repo was on branch main at commit 3333333", brief)
+        self.assertIn("when the repo was on branch main at commit 3333333", " ".join(brief.split()))
 
     def test_a_terminal_keeps_the_restore_command_whole(self):
         # Found in the 0.3.0 hand test. On a real terminal the last wrap split the restore
@@ -323,7 +324,8 @@ class Resume(Trace):
             lines = (
                 regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode()).replace("\r\n", "\n").splitlines()
             )
-            self.assertIn(f"restore     {command}", lines, arguments)
+            shown = f"restore     {command}" if arguments[0] == "agents" else f"   {command}"
+            self.assertIn(shown, lines, arguments)
 
     def test_resume_json(self):
         main, run = self.world()
@@ -340,7 +342,7 @@ class Resume(Trace):
         self.assertEqual(len(data["restore"]), 1)
         self.assertIn(data["restore"][0], data["brief"])
         text = self.resume(run.id).stdout
-        self.assertIn(data["brief"], text)
+        self.assertIn(" ".join(data["brief"].split()), " ".join(text.split()))
 
     def test_resume_with_no_trace_file_says_it_cannot_tell(self):
         _main, run = self.world()
@@ -354,7 +356,7 @@ class Resume(Trace):
         out = self.resume(run.id).stdout
         flat = " ".join(out.split())  # the stopped line may wrap
         self.assertIn("no snapshot recorded", flat)
-        self.assertIn("commit " + COMMIT, flat)
+        self.assertIn("at " + COMMIT, flat)
         data = json.loads(self.resume(run.id, "--json").stdout)
         self.assertEqual((data["restore"], data["stopped"]["snapshot"]), ([], None))
         self.assertEqual(data["stopped"]["last_commit"], "abc1234")
@@ -363,8 +365,8 @@ class Resume(Trace):
         main = self.main()
         one = self.agent(main, agent_id="zz12cd34ef56aa0001")
         self.agent(main, agent_id="zz12cd34ef56bb0002")
-        self.assertIn("Tabstop · resume · " + one.id, self.resume("zz12cd34ef56aa").stdout)
-        self.assertIn("Tabstop · resume · " + one.id, self.resume(one.id).stdout)
+        self.assertIn("Worker " + one.id, self.resume("zz12cd34ef56aa").stdout)
+        self.assertIn("Worker " + one.id, self.resume(one.id).stdout)
         out = self.resume("zz12cd34", code=2)
         self.assertEqual(out.stdout, "")
         self.assertIn("matches 2 agents", out.stderr)
@@ -394,9 +396,9 @@ class Resume(Trace):
         self.write(self.snap(main.session, run.agent, head=""))  # an unborn repo has no HEAD
         out = self.resume(run.id).stdout
         stopped = next(line for line in out.splitlines() if line.startswith("stopped"))
-        self.assertNotIn("commit", stopped)
-        self.assertIn("branch main", stopped)
-        brief = out[out.index("Brief to paste into a new agent.") :]
+        self.assertNotIn(" at ", stopped)
+        self.assertIn("on main", stopped)
+        brief = out[out.index("Brief for a new agent") :]
         self.assertNotIn("at commit", brief)
         self.assertNotIn("last recorded commit", brief)
         data = json.loads(self.resume(run.id, "--json").stdout)

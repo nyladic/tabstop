@@ -2114,7 +2114,8 @@ class Cli(CliTest):
         self.assertIn("use zebras", status.stdout)
         self.assertIn("from Codex", status.stdout)
         self.assertIn(
-            "tests and file changes come from Claude sessions only", " ".join(status.stdout.split())
+            "tests and file changes come from claude sessions only",
+            " ".join(status.stdout.split()).lower(),
         )
         search = self.run_tabstop("search", "zebra")
         self.assertIn("codex zebra question", search.stdout)

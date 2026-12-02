@@ -82,7 +82,10 @@ def print_check(name: str, found, note: str) -> None:
             else f"No edits are recorded for {shown}"
         )
         doc.paragraph(f"{lead}, so no test run is needed.")
-        doc.hint(f"To see it, run tabstop status {shown}.")
+        doc.hint(
+            f"To see it, run tabstop status {shown}.",
+            *(["Edits made by subagents are not counted here."] if note else []),
+        )
         emit.line(doc.render())
         return
     needs = row[0] == "!"

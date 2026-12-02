@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from tabstop.core import proof, textclean
+from tabstop.core import agentproof, proof, textclean
 from tabstop.core.viewtypes import Status, View
 from tabstop.store.refs import allowed_loaded
 
@@ -394,6 +394,8 @@ class _Screen:
             self.problems_section()
             hints.append(codex_line(self.db, self.project))
         self.needs_section(problems=bool(self.problems()) and self.short())
+        if agentproof.disclose(self.db, self.project, self.found):
+            hints.append("Edits made by subagents are not counted here.")
         self.doc.hint(*[h for h in hints if h])
         return self.doc.render()
 

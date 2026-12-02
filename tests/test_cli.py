@@ -803,7 +803,7 @@ class Overview(CliTest):
         self.session().typed("x")
         self.pin_path(False)
         output = self.run_tabstop().stdout
-        self.assertIn("and 1 more in tabstop --all", output)
+        self.assertIn("1 more project with tabstop --all.", output)
         self.assertNotIn("you said", output)
         self.assertEqual("Next, run tabstop --all.", output.splitlines()[-1])
 
@@ -819,11 +819,8 @@ class Overview(CliTest):
         day = f"{today.day} {today.strftime('%b')}"
         self.assertNotIn("problem", self.run_tabstop().stdout)  # problems live in status and review
         shown = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
-        self.assertIn(
-            f"problem a note line was not in the right format on {day} "
-            "(tabstop decided broken format)",
-            shown,
-        )
+        self.assertIn("Problems 1. a note line was not in the right format on " + day, shown)
+        self.assertIn("(tabstop decided broken format).", shown)
 
     def test_a_replaced_state_is_not_shown(self):
         fake = self.session()
@@ -859,12 +856,12 @@ class Overview(CliTest):
             FakeSession(self.root, f"s{number}", cwd=f"/work/p{number}", at=RECENT).ai(
                 "tabstop state: x"
             )
-        self.assertRegex(self.run_tabstop().stdout, r"(?m)^and 2 more in .*--all")
+        self.assertRegex(self.run_tabstop().stdout, r"(?m)^2 more projects with tabstop --all\.$")
 
     def test_one_older_project_reads_as_one(self):
         for number in range(overview.MAX_OVERVIEW + 1):
             self.session(f"s{number}", cwd=f"/work/p{number}").ai("tabstop state: x")
-        self.assertRegex(self.run_tabstop().stdout, r"\nand 1 more in .*--all")
+        self.assertRegex(self.run_tabstop().stdout, r"(?m)^1 more project with tabstop --all\.$")
 
     def test_empty_store_says_so(self):
         self.assertIn("Nothing recorded yet", self.run_tabstop().stdout)
@@ -876,7 +873,7 @@ class Overview(CliTest):
         self.assertIn("alpha", output)
         self.assertIn("building the reader", output)
         self.assertIn("beta", output)
-        self.assertIn("nothing noted yet", output)
+        self.assertIn("Nothing noted yet.", output)
         self.assertNotIn("hello", output)
 
 
@@ -1105,7 +1102,7 @@ class Commands(CliTest):
     def test_status_leaves_the_store_to_json(self):
         self.session().ai("tabstop decided: a")
         result = self.run_tabstop("status", "alpha", "--all")
-        self.assertRegex(result.stdout, r"(?m)^decided +- a +\S+ +\w")  # the decision still shows
+        self.assertRegex(result.stdout, r"(?m)^Decided\n1\. a\.  \w")  # the decision still shows
         self.assertNotIn(str(self.db_path), result.stdout)
         self.assertEqual(
             json.loads(self.run_tabstop("status", "alpha", "--json", "--rich").stdout)["store"],
@@ -1130,14 +1127,14 @@ class Commands(CliTest):
             "status", "alpha", "--decisions"
         ).stdout  # the newest 5, then the way to the rest
         self.assertEqual(bare.count("item "), 5)
-        self.assertIn("and 95 more in tabstop status alpha --decisions", bare)
+        self.assertIn("95 more notes with tabstop status alpha --decisions --all.", bare)
 
     def test_status_shows_every_problem_past_the_card_cap(self):
         lines = [f"tabstop decided old {n} format" for n in range(card.MAX_PROBLEMS + 5)]
         self.session().ai("\n".join(lines))
         output = self.run_tabstop("status", "alpha", "--all").stdout
         found = re.findall(
-            r"(?m)^problem +a note line was not in the right format on \d{1,2} \w{3} "
+            r"(?m)^\d+\. a note line was not in the right format on \d{1,2} \w{3} "
             r"\(tabstop decided old ",
             output,
         )
@@ -1149,7 +1146,7 @@ class Commands(CliTest):
         fake.ai("tabstop decided: long ago")
         output = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("Quiet", output)
-        self.assertRegex(output, r"(?m)^decided +- long ago")
+        self.assertRegex(output, r"(?m)^Decided\n1\. long ago\.  ")
         self.assertIn("long ago", output)
 
     def test_forget_then_unforget(self):
@@ -1351,27 +1348,16 @@ class Polish(CliTest):
         self.assertNotIn(str(ROOT / "tabstop.py"), output)
         self.assertNotIn("Next, run", output)
 
-    def test_overview_columns_line_up(self):
-        self.session("s1", cwd="/work/a").ai("tabstop state: one")
-        self.session("s2", cwd="/work/longername").ai("tabstop state: two\ntabstop open: more")
-        lines = self.run_tabstop().stdout.splitlines()
-        rows = [line for line in lines if "now         " in line]
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(
-            {line.index("now         ") for line in rows}, {12}
-        )  # the name column widens
-        self.assertEqual({line.index("one") for line in rows if "one" in line}, {26})
-
-    def test_search_columns_line_up_and_say_what_was_left_out(self):
+    def test_search_says_what_was_left_out(self):
         fake = self.session()
         other = self.session("s2", cwd="/work/longername")
         for number in range(search.MAX_SEARCH_RESULTS + 2):
             (fake if number % 2 else other).typed(f"pineapple {number}")
         lines = self.run_tabstop("search", "pineapple").stdout.splitlines()
-        table = lines[2:5]  # three rows, then the "and N more" line
-        self.assertEqual(len(table), 3)
-        self.assertEqual(len({line.index("pineapple") for line in table}), 1)
-        self.assertIn("and 19 more in tabstop search pineapple", lines[5])
+        rows = [line for line in lines if re.match(r"\d+\. ", line)]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all("pineapple" in line for line in rows))
+        self.assertIn("19 more messages with tabstop search pineapple --full.", lines)
 
     def test_corrections_say_what_happened(self):
         self.session().ai("tabstop decided: wrong note\ntabstop decided: other note")
@@ -1409,16 +1395,6 @@ class Polish(CliTest):
         self.assertNotIn("\033", results["stderr"])
         results = self.on_terminals("status", "alpha", out=False, err=True)
         self.assertNotIn("\033", results["stdout"])
-
-    def test_alignment_ignores_colour(self):
-        self.session("s1", cwd="/work/a").ai("tabstop state: one")
-        self.session("s2", cwd="/work/longername").ai("tabstop state: two")
-        output = self.on_terminals()["stdout"]
-        heads = [re_strip(line) for line in output.splitlines() if "now     " in re_strip(line)]
-        self.assertEqual(len(heads), 2)
-        self.assertEqual({line.index("now     ") for line in heads}, {12})
-        self.assertEqual({line.index("one") for line in heads if "one" in line}, {26})
-        # the columns start at the same tab stop, whatever the colour
 
     def test_hooks_never_carry_terminal_codes(self):
         fake = self.session()

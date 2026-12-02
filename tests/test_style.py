@@ -56,24 +56,23 @@ class Emphasis(Screen):
             self.assertEqual(SGR.sub("", on), off)
             self.assertLessEqual(max(len(line) for line in off.splitlines()), columns)
 
-    def test_the_label_and_the_id_are_dim_and_the_text_is_plain(self):
+    def test_the_label_is_dim_and_the_text_is_plain(self):
         out = self.run_tty("status", "alpha", "--all")
         line = next(line for line in out.splitlines() if "write the launch notes" in line)
-        self.assertTrue(line.startswith(f"{DIM}decided{END} "), line)
+        self.assertTrue(line.startswith("1. write the launch notes."), line)
         self.assertNotIn(BOLD, line)
-        self.assertRegex(line, re.escape(DIM) + r"d[0-9a-f]{8}" + re.escape(END))
+        head = next(line for line in out.splitlines() if "stopped" in line)
+        self.assertEqual(head, f"{DIM}stopped   {END}today")
 
-    def test_labels_are_dim_with_the_padding_outside_the_escape(self):
+    def test_the_header_labels_are_dim_with_their_padding_inside_the_escape(self):
         out = self.run_tty("status", "alpha", "--all")
-        for label in ("decided", "now"):
-            self.assertRegex(out, r"(?m)^" + re.escape(f"{DIM}{label}{END}") + r" +\S")
+        self.assertRegex(out, r"(?m)^" + re.escape(DIM) + r"stopped {3}" + re.escape(END) + r"\S")
 
-    def test_ids_and_days_are_dim(self):
+    def test_days_are_dim(self):
         out = self.run_tty("status", "alpha", "--all")
         line = next(line for line in out.splitlines() if "write the launch notes" in line)
         pieces = re.findall(re.escape(DIM) + r"([^\x1b]+)" + re.escape(END), line)
-        self.assertEqual(len(pieces), 3, line)  # label, id, day
-        self.assertRegex(pieces[1], r"^d[0-9a-f]+\s*$")
+        self.assertEqual(pieces, ["today"], line)  # the day is the only grey tail
 
 
 class NoEscapes(Screen):

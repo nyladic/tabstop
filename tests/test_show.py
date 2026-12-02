@@ -86,7 +86,7 @@ class ResumeCommand(CodexCase):
             timeout=60,
         )
         lines = done.stdout.rstrip("\n").split("\n")
-        self.assertEqual(lines[-2], "To resume it, run this command.")
+        self.assertEqual(lines[-2], "To open that session again, run this.")
         offered = [[f"CODEX_HOME={one}", "codex", "resume", uid] for one, uid in homes.items()]
         self.assertIn(shlex.split(lines[-1].strip()), offered)
 
@@ -132,8 +132,8 @@ class ExcerptsOpen(textcanary.TextCase):
         first = f"cnry{CANARIES['typed'][0]:02d}"
         found = {}
         search = self.run_route(["search", first, "--full"])
-        row = next(line for line in search.splitlines() if re.search(rf"asked\s+{first}", line))
-        found["search"] = re.search(r"\bcnry-s1-\d+\b", row).group(0)
+        self.assertRegex(search, rf"\d+\. You · {first}")
+        found["search"] = re.search(r"· (cnry-s1-\d+)\n", search).group(1)
         return found
 
     def test_status_and_card_quotes_open_their_message(self):

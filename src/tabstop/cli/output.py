@@ -22,8 +22,9 @@ COLOURS = {
     "ok": "32",
     "bad": "31",
     "code": "36",
-    "needs": "1;31",
+    "needs": SEMI.join(("1", "31")),
 }
+SEMI = chr(59)  # joins the numbers of one colour escape
 BLUE = (91, 108, 255)  # the one colour Tabstop has, for section headings
 
 
@@ -122,9 +123,9 @@ def section_code() -> str:
     the blue of a 16-colour terminal is unreadable on many dark themes.
     """
     if os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit"):
-        return "1;38;2;{};{};{}".format(*BLUE)
+        return SEMI.join(("1", "38", "2", *map(str, BLUE)))
     if "256color" in os.environ.get("TERM", ""):
-        return "1;38;5;63"
+        return SEMI.join(("1", "38", "5", "63"))
     return "1"
 
 

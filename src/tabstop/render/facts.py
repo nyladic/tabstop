@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from tabstop.core import agentproof, proof, textclean
+from tabstop.core import proof, textclean
 from tabstop.core.viewtypes import parse_time
 
 from . import text
@@ -26,22 +26,6 @@ CHECKING = proof.CHECKING
 def checking(db, project: str) -> bool:  # noqa: ARG001 -- every project waits alike
     """Whether any older run still waits for its check (see proof.waiting)."""
     return proof.waiting(db)
-
-
-def has_tests_or_edits(db, project: str) -> bool:
-    """Whether a project has any edit or test run stored, shown or not, so a tests line is due."""
-    return any(
-        db.execute(f"SELECT 1 FROM {table} WHERE project = ? LIMIT 1", (project,)).fetchone()
-        for table in ("work", "test_runs")
-    )
-
-
-def proof_item(db, project: str) -> tuple | None:
-    """The tests row of a project that has edits."""
-    if checking(db, project) and has_tests_or_edits(db, project):
-        return ("tests", CHECKING)
-    found = proof.read(db, project)
-    return proof_text(found, agentproof.disclose(db, project, found))
 
 
 def is_active(last: str, now: datetime) -> bool:
@@ -87,22 +71,6 @@ def problem_text(finding) -> str:
         return detail
     day = text.short_day(finding.at, datetime.now().astimezone().date()) if finding.at else ""
     return f"{reason}{f' on {day}' if day else ''} ({detail})"
-
-
-def problem_items(
-    details: list[str],
-    name: str,
-    listed: int | None = LISTED,
-    hint=lambda text: text,
-    point: bool = True,
-) -> list[tuple]:
-    """Problem rows: a plain label (a malformed note is not a "!"), each ending with the way on,
-    unless the reader is already on the page the way leads to."""
-    way = f" (see {hint(f'tabstop status {name}')})" if point else ""
-    items = [("problem", f"{detail}{way}") for detail in details[:listed]]
-    if listed is not None and len(details) > listed:
-        items.append(("", f"and {len(details) - listed} more in tabstop status {name}"))
-    return items
 
 
 def verdict(found) -> tuple[str, str]:

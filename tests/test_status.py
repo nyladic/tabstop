@@ -17,7 +17,7 @@ from tabstop.render import status
 from tabstop.render import text as render_text
 from tabstop.store import connection
 from test_output import Screen
-from v2kit import plain, row
+from v2kit import plain
 
 
 class StatusScreen(Screen):
@@ -45,20 +45,18 @@ class Header(StatusScreen):
         lines = self.lines("--all")
         self.assertEqual(
             lines[:3],
-            [
-                "Tabstop · status · shop",
-                "",
-                row(None, "now", "- here", date_="today", named=False)[0],
-            ],
+            ["shop", "stopped   today", "branch    main"],
         )
-        self.assertIn("changed     1 uncommitted file on main", lines)
+        self.assertIn("changes   1 file not committed", lines)
         self.assertNotIn(str(folder), "\n".join(lines))
         self.assertNotIn(str(self.db_path), "\n".join(lines))
 
-    def test_a_clean_checkout_says_so_on_the_changed_row(self):
+    def test_a_clean_checkout_has_no_changes_line(self):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop state: here")
-        self.assertIn("changed     no uncommitted files on main", self.lines("--all"))
+        lines = self.lines("--all")
+        self.assertIn("branch    main", lines)
+        self.assertFalse([line for line in lines if line.startswith("changes ")])
 
     def test_the_store_line_is_gone_even_for_a_moved_store(self):
         folder = self.repo()
@@ -91,8 +89,8 @@ class Limits(StatusScreen):
             ),
             (0, 5, 5, 5),
         )
-        self.assertIn("and 3 more in tabstop status shop --decisions", out)
-        self.assertIn("and 2 more in tabstop status shop --rules", out)
+        self.assertIn("3 more notes with tabstop status shop --decisions --all.", out)
+        self.assertIn("2 more notes with tabstop status shop --rules --all.", out)
 
     def test_decisions_and_rules_list_newest_first(self):
         self.busy(decisions=6, rules=6)
@@ -144,17 +142,17 @@ class SectionFlags(StatusScreen):
     def test_a_flag_shows_the_header_and_only_that_section_in_full(self):
         self.busy()
         out = "\n".join(self.lines("--decisions", "--all"))
-        self.assertTrue(out.startswith("Tabstop · status · shop"))
-        self.assertIn("decided     ", out)
+        self.assertTrue(out.startswith("shop\nstopped   today\n"))
+        self.assertIn("\nDecided\n1. ", out)
         self.assertEqual(out.count("decision number"), 6)
-        for other in ("stopped at", "to do", "rule ", "commits", "more"):
+        for other in ("Rules", "Commits", "more"):
             self.assertNotIn(other, out)
 
     def test_a_flag_works_without_the_project_name(self):
         folder = self.busy()
         out = self.run_tabstop("status", "--rules", cwd=folder).stdout
-        self.assertIn("rule        ", out)
-        self.assertNotIn("to do", out)
+        self.assertIn("\nRules\n1. ", out)
+        self.assertNotIn("Decided", out)
 
     def test_json_is_unchanged_by_flags(self):
         self.busy()

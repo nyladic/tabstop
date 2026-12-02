@@ -4,7 +4,7 @@ import sqlite3
 import time
 from datetime import datetime
 
-from tabstop.core import proof, textclean
+from tabstop.core import agentproof, proof, textclean
 from tabstop.core.projects import EVERYTHING, is_throwaway
 from tabstop.core.view import active_projects, view
 from tabstop.core.viewtypes import View
@@ -213,6 +213,8 @@ def overview(
     fold = len(hidden) + len(capped)
     if fold:
         hints.append(f"{counted(fold, 'more project')} with tabstop --all.")
+    if any(agentproof.disclose(db, e["key"], proof.read(db, e["key"])) for e in listed):
+        hints.append("Edits made by subagents are not counted here.")
     if not listed:
         hints.append("Next, run tabstop --all.")
     else:

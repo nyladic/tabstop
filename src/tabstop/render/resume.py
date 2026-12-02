@@ -158,7 +158,7 @@ def start_lines(found: dict, where: str) -> list[str]:
 
 
 def stopped_words(found: dict, today) -> str:
-    """When and where the run stopped, as "today 09:44 on main at f587a5f"."""
+    """When and where the run stopped, as "today 09:44 on main at a commit"."""
     stop, newest = found["stopped"], found["stopped"]["snapshot"]
     words = (
         shown.when_of(stop["last_active_at"], today)

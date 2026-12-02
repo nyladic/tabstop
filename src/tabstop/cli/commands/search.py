@@ -10,8 +10,8 @@ from tabstop.cli import emit
 from tabstop.cli.output import match_style, prose_width, show_json, styler
 from tabstop.cli.snapshot import capture, here_project, in_view, who_of
 from tabstop.core import projects, secrets, textclean, viewprojects
+from tabstop.render import phrase, text
 from tabstop.render import search as render_search
-from tabstop.render import text
 from tabstop.render.prose import Doc, Fact, Point, with_stop
 from tabstop.store import refs
 from tabstop.store import scope as store_scope
@@ -403,6 +403,7 @@ def full_command(searched: str, everywhere: bool, scripts: bool, hidden: bool = 
 
 
 NOTE_HEADINGS = {"state": "Where it stopped", "decided": "Decided", "rule": "Rules"}
+DOT = " \u00b7 "
 WHO = {"you": "You \u00b7", "ai": "Claude \u00b7", "script": "Script \u00b7"}
 
 
@@ -422,7 +423,7 @@ def note_points(hits: Hits, today) -> dict[str, list[Point]]:
         outdated = "out of date \u00b7 " if note.status != "standing" else ""
         point = Point(
             with_stop(text.note_text(note.text, note.session)),
-            tail=f"{text.day_word(note.at, today)} \u00b7 {outdated}{note.ref}",
+            tail=f"{text.day_word(note.at, today)} \u00b7 {outdated}{text.printable(note.ref)}",
         )
         if hits.notes_mode == "partial":
             point.facts.append(Fact("matched", f"{len(held)} of {hits.distinct}"))
@@ -436,16 +437,19 @@ def note_points(hits: Hits, today) -> dict[str, list[Point]]:
 
 def message_point(row: dict, today, pattern, hits: Hits, held=None) -> Point:
     who = "Codex \u00b7" if row["who"] == "ai" and row["codex"] else WHO[row["who"]]
+    parts = [text.day_word(row["at"], today), *(["codex"] if row["codex"] else [])]
+    parts.append(text.printable(refs.short_ref(row["ref"])))
     point = Point(
         render_search.search_excerpt(row["text"], pattern),
         lead=who,
-        tail=f"{text.day_word(row['at'], today)} \u00b7 {refs.short_ref(row['ref'])}",
+        tail=DOT.join(parts),
     )
     if held is not None:
         words = ", ".join(hits.term_labels(held))
-        point.facts.append(
-            Fact("matched", f"{len(held)} of {hits.distinct}" + (f" ({words})" if words else ""))
+        said = " ".join(
+            part for part in (f"{len(held)} of {hits.distinct}", phrase.aside(words)) if part
         )
+        point.facts.append(Fact("matched", said))
     if many_projects(hits):
         point.facts.insert(0, Fact("project", text.printable(row["project"])))
     return point

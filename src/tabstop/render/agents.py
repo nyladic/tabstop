@@ -8,7 +8,7 @@ from tabstop.core.clock import at_stamp, stamp
 from tabstop.core.viewtypes import parse_known, parse_time
 from tabstop.render import text
 from tabstop.render.prose import Doc, Fact, Point
-from tabstop.render.text import SGR, cells, counted, pad, printable, wrap_cells
+from tabstop.render.text import counted, pad, printable, wrap_cells
 
 WIDTH = 96
 ROWS = 3
@@ -56,23 +56,6 @@ def heading(listing, since: str, name: str | None, today: bool, style) -> str:
         f"{listing.counts[key]} {label}" for key, label in labels.items() if listing.counts[key]
     ]
     return style("heading", "Tabstop") + style("dim", "".join(f" · {part}" for part in parts))
-
-
-def wrap_heading(top: str, room: int) -> list[str]:
-    """The header split at its separators when it is wider than the screen, never inside a
-    fact such as "14 no result"."""
-    plain_ = SGR.sub("", top)
-    if cells(plain_) <= room:
-        return [top]
-    parts = plain_.split(" · ")
-    lines, current = [], parts[0]
-    for part in parts[1:]:
-        if cells(current) + 3 + cells(part) > room:
-            lines.append(current)
-            current = part
-        else:
-            current += " · " + part
-    return [*lines, current]
 
 
 def duration(millis: int | None) -> str:
@@ -133,89 +116,6 @@ def changes_facts(entry: dict) -> list[str]:
     return facts
 
 
-def tests_fact(entry: dict) -> list[str]:
-    words = {
-        "ok": "tests passed",
-        "failed": "tests failed",
-        "stale": "tests older than the last edit",
-        "unrun": "tests not run",
-    }
-    return [words[entry["tests"]["state"]]] if entry["tests"]["state"] in words else []
-
-
-def edit_words(inside: int, away: int) -> str:
-    """A run's edits, with those outside the project named apart, since its files and tests
-    count only the edits inside it."""
-    if not away:
-        return counted(inside, "edit") if inside else "no edits"
-    if not inside:
-        return f"{counted(away, 'edit')} outside the project"
-    return f"{counted(inside, 'edit')}, plus {away} outside the project"
-
-
-def facts_of(entry: dict) -> str:
-    """A row's facts, in a fixed order, joined by a dot."""
-    parts = []
-    if entry["tool"] == "claude":
-        away = entry["edits"].get("outside") or 0
-        inside = entry["edits"]["count"] - away
-        parts.append(edit_words(inside, away))
-        if inside or entry["recorded_commits"]:
-            parts += changes_facts(entry) + tests_fact(entry)
-    today = datetime.now().astimezone().date()
-    if entry.get("active_ms") is None and spread(entry):
-        parts.append(span_words(entry, today))
-    elif entry["state"] in ("running", "no-result"):
-        parts.append(f"last active {stamp(entry['last_active_at'] or '', today)}")
-    elif entry["duration_ms"] is not None:
-        parts.append(f"ran {duration(entry['duration_ms'])}")
-    return " · ".join(parts)
-
-
-def mark_width(widths: dict) -> int:
-    """The "!" column: the shared label column beside a project column, else just wide enough."""
-    return LABEL_WIDTH if widths["multi"] else widths["mark"]
-
-
-def row_lines(entry: dict, project: str, widths: dict, room: int | None, style) -> list[str]:
-    """One run's row, with a type wider than its column stacked on a line above it."""
-    kind = printable(entry["type"])
-    if room is None or cells(kind) <= widths["type"]:
-        return _row_lines(entry, project, widths, room, style, kind)
-    lead = (PROJECT_WIDTH if widths["multi"] else 0) + mark_width(widths)
-    lead += widths["state"] + widths["id"]
-    above = [" " * lead + style("name", part) for part in wrap_cells(kind, max(room - lead, 1))]
-    return [*above, *_row_lines(entry, project, widths, room, style, "")]
-
-
-def _row_lines(
-    entry: dict, project: str, widths: dict, room: int | None, style, kind: str
-) -> list[str]:
-    """One run's row: project, "!", status, id, type and task, the task wrapping under itself,
-    then its facts on the lines below, indented under the task."""
-    mark = "!" if entry["marked"] else ""
-    state = " " * widths["indent"] + entry["state"].replace("-", " ")
-    lead = pad(project, PROJECT_WIDTH if widths["multi"] else 0) + pad(mark, mark_width(widths))
-    lead += pad(state, widths["state"]) + pad(entry["id"], widths["id"])
-    column = cells(SGR.sub("", lead)) + widths["type"] + GAP
-    facts, task = facts_of(entry), textclean.clean(entry["task"], "NOTE")
-    head = f"{lead}{style('name', pad(kind, widths['type']))}{' ' * GAP}"
-    if room is None:
-        lines = [f"{head}{task}".rstrip()]
-        lines += [" " * column + facts] if facts else []
-        return [*lines, *_note(entry, column)]
-    if room - column < NARROW:
-        base = (PROJECT_WIDTH if widths["multi"] else 0) + mark_width(widths) + GAP
-        body = [" " * base + part for part in wrap_cells(task, max(room - base, 1))]
-        body += [" " * base + part for part in wrap_cells(facts, max(room - base, 1))] * bool(facts)
-        return [f"{lead}{style('name', kind)}".rstrip(), *body, *_note(entry, base)]
-    space = room - column
-    parts = wrap_cells(task, space)
-    lines = [f"{head}{parts[0]}".rstrip(), *(" " * column + part for part in parts[1:])]
-    lines += [" " * column + part for part in wrap_cells(facts, space)] if facts else []
-    return [*lines, *_note(entry, column)]
-
-
 def _note(entry: dict, column: int) -> list[str]:
     return [" " * column + NOT_READ] if entry["tool"] == "codex" else []
 
@@ -227,62 +127,6 @@ def command_for(name: str, options: dict) -> str:
     if options.get("everywhere"):
         parts.append("--everywhere")
     return " ".join(parts)
-
-
-def groups_of(listing) -> list[tuple[str, list]]:
-    """Runs grouped by project, in the order of their first row."""
-    found: dict[str, list] = {}
-    for entry in listing.runs:
-        found.setdefault(entry["project"], []).append(entry)
-    return list(found.items())
-
-
-def column_widths(shown: list[tuple[dict, int]], multi: bool, room: int | None) -> dict:
-    """Widths every row shares: status, id and type, with at least two spaces after each.
-
-    On a narrow terminal nesting indent goes first, then the type column shrinks to its minimum.
-    """
-    alone = MARK_ALONE if any(e["marked"] for e, _ in shown) else 0
-    lead = (PROJECT_WIDTH if multi else 0) + (LABEL_WIDTH if multi else alone)
-    words = max(cells(e["state"]) for e, _ in shown) + GAP
-    ids = max(cells(e["id"]) for e, _ in shown) + GAP
-    cap = None if room is None else max(room - lead - words - ids - MIN_TYPE - GAP, 0)
-    deepest = max(2 * level for _, level in shown)
-    state = words + (deepest if cap is None else min(deepest, cap))
-    kind = min(max(cells(printable(e["type"])) for e, _ in shown), TYPE_MAX)
-    if room is not None:
-        kind = max(min(kind, room - lead - state - ids - MIN_TASK - GAP), MIN_TYPE)
-    mark = MARK_ALONE if any(e["marked"] for e, _ in shown) else 0
-    return {
-        "state": state,
-        "id": ids,
-        "type": kind,
-        "multi": multi,
-        "indent": 0,
-        "cap": cap,
-        "mark": mark,
-    }
-
-
-def _indent(widths: dict, level: int) -> int:
-    return 2 * level if widths["cap"] is None else min(2 * level, widths["cap"])
-
-
-def project_cell(name: str, style) -> str:
-    """The project column's cell; a name too wide for it is stacked above the rows instead."""
-    text = printable(name or "(no project)")
-    if cells(text) > PROJECT_WIDTH - GAP:
-        return " " * PROJECT_WIDTH
-    return style("name", text) + " " * (PROJECT_WIDTH - cells(text))
-
-
-def outside_line(count: int) -> str:
-    """The footer for subagents that ran in folders Tabstop is not on for, with the way on."""
-    ran = "agent ran" if count == 1 else "agents ran"
-    return (
-        f"{count} {ran} outside your installed folders, so only their count is shown. "
-        "To read them, install their folder with tabstop install <folder>."
-    )
 
 
 STATES = ("running", "failed", "stopped", "no-result", "done")
@@ -321,14 +165,13 @@ def edit_fact(entry: dict) -> str:
 
 def run_facts(entry: dict, today) -> list[Fact]:
     """The facts under one run, in a fixed order."""
-    if entry["tool"] == "codex":
-        return [Fact("edits", "not read for Codex")]
+    codex = entry["tool"] == "codex"
     away = entry["edits"].get("outside") or 0
-    inside = entry["edits"]["count"] - away
-    facts = [Fact("edits", edit_fact(entry))]
-    if entry["recorded_commits"]:
+    inside = 0 if codex else entry["edits"]["count"] - away
+    facts = [Fact("edits", "not read for Codex" if codex else edit_fact(entry))]
+    if not codex and entry["recorded_commits"]:
         facts.append(Fact("commits", f"{len(entry['recorded_commits'])} recorded"))
-    if inside or entry["recorded_commits"]:
+    if not codex and (inside or entry["recorded_commits"]):
         later = [f for f in changes_facts(entry) if not f.startswith("recorded")]
         if later:
             facts.append(Fact("changes", ", ".join(later)))

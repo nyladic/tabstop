@@ -30,7 +30,6 @@ from test_output import drain_terminal
 from test_proof import KEYS, iso_z
 from v2kit import (
     BOLD,
-    COLOUR,
     ESCAPE,
     FAILED,
     RESET,
@@ -44,7 +43,6 @@ from v2kit import (
     header,
     line,
     plain,
-    row,
     rows,
     wrap,
 )
@@ -73,67 +71,39 @@ class Fake:
 
 
 class Overview(World):
-    def overview(self, name_width=9, extra=(), count=6, width=96):
-        d, nw = TODAY, name_width
-        width = max(min(width, 96), 40)
-
-        def r(name, label, text, date_=""):
-            return row(name, label, text, date_=date_, width=width, name_width=nw)
-
-        def flat(*groups):
-            return [x for g in groups for x in g]
-
-        groups = [
-            flat(
-                r("web", "now", "- layout helpers renamed", d),
-                r(None, "!", UNTESTED_10),
-            ),
-            flat(
-                r("api", "now", "- rate limiting half done, tests failing", d),
-                r(None, "!", self.sentence_failed()),
-            ),
-            flat(
-                r("ledger", "stopped at", "nothing noted yet", d),
-                r(None, "!", UNTESTED_1),
-            ),
-            flat(
-                r("notes", "now", "- talk outline tidied", d),
-            ),
-            flat(
-                r("blog", "now", "- database chosen, migration next", d),
-            ),
-            flat(
-                r("shop", "now", "- delivery fee added to the total", d),
-                r(None, "tests", self.sentence_passed()),
-            ),
-        ]
-        groups += [list(group) for group in extra]
-        top = head(
-            [
-                "Tabstop",
-                "overview",
-                day_word(date.today()),
-                f"{count} projects",
-                "3 need you",
-            ],
-            width,
+    def overview(self, count=6, tail=""):
+        """The overview in format D, as it is written when piped: wraps at 80 columns."""
+        return (
+            f"Tabstop\ndate      {day_word(date.today())}\nprojects  {count}, and 3 need you\n\n"
+            "Where each project stopped\n"
+            "1. web  today\n   layout helpers renamed.\n"
+            "2. api  today\n   rate limiting half done, tests failing.\n"
+            "3. ledger  today\n   Nothing noted yet.\n"
+            "4. notes  today\n   talk outline tidied.\n"
+            "5. blog  today\n   database chosen, migration next.\n"
+            "6. shop  today\n   delivery fee added to the total.\n\n"
+            "Needs you\n"
+            "1. web\n"
+            "   Tests not run since 10 files changed (m0.py, m1.py and 8 more). Run the\n"
+            "   tests.\n"
+            "2. api\n   Tests failed at HH:MM in test_limit. Run them again.\n"
+            "3. ledger\n   Tests not run since 1 file changed (a.py). Run the tests.\n\n"
+            f"{tail}See one project with tabstop status <name>.\n"
         )
-        top[0] = top[0].replace("Tabstop · overview", "Tabstop · overview", 1)
-        return blocks(top, *groups)
 
     def test_main_screen_matches_the_mockup(self):
         self.build()
         got = self.out()
-        self.assertEqual(got, self.overview())
+        self.assertEqual(clocked(got), self.overview())
 
     def test_terminal_adds_only_bold_and_dim(self):
         self.build()
-        got = self.run_tty(columns=100)
-        self.assertEqual(plain(got), self.overview())
+        got = self.run_tty(columns=80)
+        self.assertEqual(clocked(plain(got)), self.overview())
         self.assertTrue(got.startswith(f"{BOLD}Tabstop{RESET}"), repr(got[:40]))
         self.assertIn("\x1b[2m", got)
         self.assertIn(f"{BOLD}web", got)
-        self.assertIsNone(COLOUR.search(got))
+        self.assertNotIn("\x1b[32m", got)  # nothing is green
 
     def test_empty_store_is_one_sentence(self):
         self.assertEqual(
@@ -146,67 +116,30 @@ class Overview(World):
         self.make("quiet", cwd="/work/quiet", at=self.at(70)).typed("hello")
         self.run_tabstop("read")
         got = self.out()
-        self.assertEqual(got, self.overview(count=7, extra=[["and 1 more in tabstop --all"]]))
+        self.assertEqual(
+            clocked(got),
+            self.overview(count=7, tail="1 more project with tabstop --all.\n"),
+        )
 
     def test_no_color_and_dumb_terminal_have_no_escapes(self):
         self.build()
         for env in ({"NO_COLOR": "1"}, {"TERM": "dumb"}):
-            got = self.run_tty(columns=100, **env)
+            got = self.run_tty(columns=80, **env)
             self.assertNotIn("\x1b", got, env)
-            self.assertEqual(got, self.overview(), env)
-
-    def test_wide_terminal_is_capped_at_96(self):
-        self.build()
-        got = plain(self.run_tty(columns=200))
-        self.assertEqual(got, self.overview())
-        self.assertLessEqual(max(len(x) for x in got.splitlines()), 96)
-
-    def test_every_supported_width_matches_the_layout(self):
-        self.build()
-        for width in (40, 50, 60, 70, 79, 80, 100, 200):
-            got = plain(self.run_tty(columns=width))
-            shown = max(min(width, 96), 40)
-            self.assertEqual(got, self.overview(width=width), width)
-            self.assertLessEqual(max(len(x) for x in got.splitlines()), shown, width)
-            self.assertEqual(TODAY in got, shown >= 80, width)
-
-    def test_below_the_minimum_width_uses_forty(self):
-        self.build()
-        self.assertEqual(plain(self.run_tty(columns=30)), self.overview(width=40))
+            self.assertEqual(clocked(got), self.overview(), env)
 
     def test_a_problem_is_a_plain_row_and_does_not_need_you(self):
         self.make("alpha", cwd="/work/alpha").ai(
             "tabstop state: here\ntabstop decided broken format"
         )
         self.run_tabstop("read")
-        want = blocks(
-            [header("overview", day_word(date.today()), "1 project")],
-            [
-                *row("alpha", "now", "- here", date_=TODAY),
-            ],
+        want = (
+            f"Tabstop\ndate      {day_word(date.today())}\nprojects  1\n\n"
+            "Where each project stopped\n1. alpha  today\n   here.\n\n"
+            "See one project with tabstop status <name>.\n"
         )
         self.assertEqual(self.out(), want)
-        self.assertNotIn("!", want.split("\n\n", 1)[1])
-
-    def test_long_project_name_widens_the_name_column(self):
-        self.build()
-        store = self.make("storefront", cwd="/work/storefront", at=self.at(60))
-        store.typed("start")
-        store.ai("tabstop state: new theme live")
-        self.run_tabstop("read")
-        got = self.out()
-        want = self.overview(
-            name_width=12,
-            count=7,
-            extra=[[line("storefront", "now", "- new theme live", date_=TODAY, name_width=12)]],
-        )
-        self.assertIn(
-            line("web", "now", "- layout helpers renamed", date_=TODAY, name_width=12), got
-        )
-        self.assertIn(
-            line("storefront", "now", "- new theme live", date_=TODAY, name_width=12), got
-        )
-        self.assertEqual(got.count("\n\n"), want.count("\n\n"))
+        self.assertNotIn("Needs you", want)
 
     def test_json_keeps_its_keys(self):
         self.build()
@@ -228,23 +161,14 @@ class Overview(World):
 
 
 class Status(World):
-    def status_api(self, width=96):
-        width = max(min(width, 96), 40)
-
-        def r(label, text, ident="", date_=""):
-            return row(None, label, text, ident, date_, width=width, named=False)
-
-        stopped = [
-            *r("now", "- rate limiting half done, tests failing", date_=TODAY),
-            *r("", "nothing new since this note"),
-        ]
-        proof = [
-            *r("!", self.sentence_failed()),
-            *r("", "1 run, 1 with a result"),
-            *r("", "pytest -q", "failed", TODAY),
-        ]
-        top = head(["Tabstop", "status", "api", "needs you"], width)
-        return blocks(top, stopped, proof)
+    def status_api(self):
+        return (
+            "api\nstopped   today\nstate     needs you\n\n"
+            "rate limiting half done, tests failing.\n\n"
+            "Test runs\n1. pytest -q  failed · today\n\n"
+            "Needs you\n1. Tests failed at HH:MM in test_limit. Run them again.\n\n"
+            "1 run, 1 with a result.\n"
+        )
 
     def test_failing_project_matches_the_mockup(self):
         self.build()
@@ -252,16 +176,11 @@ class Status(World):
 
     def test_untested_project_matches_the_mockup(self):
         self.build()
-        groups = [
-            [
-                line(None, "now", "- layout helpers renamed", date_=TODAY, named=False),
-                line(None, "", "nothing new since this note", named=False),
-            ],
-            [line(None, "!", UNTESTED_10, named=False)],
-        ]
         self.assertEqual(
             self.out("status", "web", "--all"),
-            blocks([header("status", "web", "needs you")], *groups),
+            "web\nstopped   today\nstate     needs you\n\nlayout helpers renamed.\n\n"
+            "Needs you\n1. Tests not run since 10 files changed (m0.py, m1.py and 8 more). "
+            "Run the\n   tests.\n",
         )
 
     def test_history_rows_show_without_edits_but_the_sentence_does_not(self):
@@ -273,19 +192,10 @@ class Status(World):
         call(s, "pytest -q", "h1")
         result(s, "h1", PYTEST_OK)
         self.run_tabstop("read")
-        groups = [
-            [
-                line(None, "now", "- history only", date_=TODAY, named=False),
-                line(None, "", "nothing new since this note", named=False),
-            ],
-            [
-                line(None, "tests", "1 run, 1 with a result", named=False),
-                line(None, "", "pytest -q", "passed", TODAY, named=False),
-            ],
-        ]
         self.assertEqual(
             clocked(self.out("status", "hist", "--all")),
-            blocks([header("status", "hist")], *groups),
+            "hist\nstopped   today\n\nhistory only.\n\n"
+            "Test runs\n1. pytest -q  passed · today\n\n1 run, 1 with a result.\n",
         )
 
     def test_empty_project_is_one_sentence(self):
@@ -312,11 +222,10 @@ class Status(World):
         result(s, "wide1", PYTEST_OK)
         self.run_tabstop("read")
         got = self.out("status", "wide", "--tests")
-        want = line(None, "", command, "passed", TODAY, named=False)
-        self.assertIn(want, got)
-        self.assertGreater(len(want.splitlines()), 1)
+        self.assertIn(command, " ".join(got.split()))  # the whole command, wrapped, never cut
         self.assertNotIn("…", got)
-        self.assertLessEqual(max(len(x) for x in got.splitlines()), 96)
+        self.assertTrue(all(len(x) <= 80 for x in got.splitlines()), got)
+        self.assertRegex(got, r"(?m)^ {3}\S.*passed · today$")  # the tail follows the last word
 
     def test_folder_and_store_lines_are_gone_from_text(self):
         self.build()
@@ -329,12 +238,9 @@ class Status(World):
         self.build()
         for width in (40, 60, 80, 100):
             got = plain(self.run_tty("status", "api", "--all", columns=width))
-            self.assertEqual(clocked(got), clocked(self.status_api(width)), width)
             self.assertLessEqual(max(len(x) for x in got.splitlines()), width, width)
-            self.assertEqual(
-                TODAY in got.replace("run today", "").replace("runs today", ""), width >= 80, width
-            )
-            self.assertIn(self.sentence_failed(), " ".join(got.split()), width)
+            self.assertIn("Tests failed at", " ".join(got.split()), width)
+            self.assertIn("Run them again.", " ".join(got.split()), width)
 
     def test_commits_sit_in_the_id_column(self):
         folder = self.git_repo("shop2", commits=3)
@@ -343,15 +249,13 @@ class Status(World):
         s.ai(self.note("state", "git project"))
         self.run_tabstop("read")
         got = self.out("status", "shop2", "--all").splitlines()
-        commits = [x for x in got if re.match(r"(commits|\s{12})\s*- commit number", x)]
+        commits = [x for x in got if "commit number" in x]
         self.assertEqual(len(commits), 3, got)
         for found in commits:
             self.assertRegex(
                 found,
-                r"^(commits {5}| {12})- commit number \d {2,}[0-9a-f]{7} {4,}"
-                r"(today|yesterday|\d+ \w{3})$",
+                r"^\d\. commit number \d\.  (today|yesterday|\d+ \w{3}) · [0-9a-f]{7}$",
             )
-            self.assertEqual(len(found), 96)
 
     def test_commits_past_ten_say_how_many_more_and_the_flag_lists_them(self):
         folder = self.git_repo("shop3", commits=12)
@@ -361,7 +265,7 @@ class Status(World):
         self.run_tabstop("read")
         got = self.out("status", "shop3", "--commits")
         self.assertEqual(len(re.findall(r"commit number", got)), 5)
-        self.assertIn("and 7 more in tabstop status shop3 --commits", got)
+        self.assertIn("7 more commits with tabstop status shop3 --commits --all.", got)
         every = self.out("status", "shop3", "--commits", "--all")
         self.assertEqual(len(re.findall(r"commit number", every)), 12)
         self.assertNotIn("more:", every)
@@ -377,7 +281,7 @@ class Status(World):
             result(s, name, PYTEST_OK)
         self.run_tabstop("read")
         got = self.out("status", "twice", "--all")
-        self.assertRegex(got, r"(?m)^tests {7}4 runs, 4 with a result$")
+        self.assertIn("4 runs, 4 with a result", got)
         every = self.out("status", "twice", "--tests")
         self.assertEqual(every.count("pytest -q"), 4)
         self.assertNotIn("more:", every)
@@ -387,12 +291,8 @@ class Status(World):
         s.typed("go")
         s.ai("tabstop state: s\ntabstop decided: t\ntabstop decided: d\ntabstop rule: r")
         self.run_tabstop("read")
-        labels = [
-            x[:12].strip()
-            for x in self.out("status", "ordr", "--all").splitlines()[2:]
-            if x[:12].strip()
-        ]
-        self.assertEqual(labels, ["now", "decided", "rule"])
+        labels = [x for x in self.out("status", "ordr", "--all").splitlines() if x[:1].isupper()]
+        self.assertEqual(labels, ["Decided", "Rules"])
 
 
 class Todo(World):
@@ -448,37 +348,33 @@ class Check(World):
         result = self.run_tabstop("check", "web")
         self.assertEqual(
             result.stdout,
-            blocks(
-                [header("check", "web", "needs you")], [line(None, "!", UNTESTED_10, named=False)]
-            ),
+            "web\ntests     not run since 10 files changed (m0.py, m1.py and 8 more)\n"
+            "state     needs you\n\nNeeds you\n1. Run the tests before saying the work is done.\n",
         )
         self.assertEqual(result.returncode, 1)
 
     def test_failed_tests_need_you(self):
         self.build()
         result = self.run_tabstop("check", "api")
-        want = blocks(
-            [header("check", "api", "needs you")],
-            [line(None, "!", self.sentence_failed(), named=False)],
+        want = (
+            "api\ntests     failed at HH:MM\ntest      test_limit\nstate     needs you\n\n"
+            "Needs you\n1. Run the tests again before saying the work is done.\n"
         )
-        self.assertEqual((result.stdout, result.returncode), (want, 1))
+        self.assertEqual((clocked(result.stdout), result.returncode), (want, 1))
 
     def test_passed_is_ok(self):
         self.build()
         result = self.run_tabstop("check", "shop")
-        want = blocks(
-            [header("check", "shop", "ok")],
-            [line(None, "tests", self.sentence_passed(), named=False)],
-        )
-        self.assertEqual((result.stdout, result.returncode), (want, 0))
+        want = "shop\ntests     passed after the last edit at HH:MM\nstate     ok\n"
+        self.assertEqual((clocked(result.stdout), result.returncode), (want, 0))
 
     def test_no_edits_is_one_sentence(self):
         self.build()
         result = self.run_tabstop("check", "notes")
         self.assertEqual(
-            result.stdout,
-            "No edits recorded for notes, so no test run is needed. "
-            "To see it, run tabstop status notes.\n",
+            " ".join(result.stdout.split()),
+            "No edits are recorded for notes, so no test run is needed. "
+            "To see it, run tabstop status notes.",
         )
         self.assertEqual(result.returncode, 0)
 
@@ -530,51 +426,34 @@ class Search(World):
             next(row for row in self.blog_reply if "sqlite" in row.lower()).strip()[:-1] + "\u2026"
         )
 
-    def hit(self, marker=BOLD, width=96, plain_text=False):
-        note = line(
-            "blog",
-            "decided",
-            "- use SQLite, not Postgres, because it is one file",
-            self.ref("use SQLite, not Postgres, because it is one file"),
-            TODAY,
-            mark="SQLite",
-            marker=marker,
-            width=width,
-        )
-        said = line(
-            "blog",
-            "answered",
-            self.message(),
-            "blog-2",
-            TODAY,
-            mark="SQLite",
-            marker=marker,
-            width=width,
-        )
-        top = header("search", '"SQLite"', "all projects", "1 note, 1 message")
+    def hit(self):
         first = self.ref("use SQLite, not Postgres, because it is one file")
-        text = blocks([top], [note, said], [f"To read a whole turn, run tabstop show {first}."])
-        return plain(text) if plain_text else text
+        return (
+            'Search "SQLite"\nproject   all projects\nfound     1 note and 1 message\n\n'
+            f"Decided\n1. use SQLite, not Postgres, because it is one file.  today · {first}\n\n"
+            f"Messages\n1. Claude · {self.message().split(' fits')[0]} fits…  today · blog-2\n\n"
+            f"To read a whole turn, run tabstop show {first}.\n"
+        )
 
     def test_hit_matches_the_mockup(self):
         self.build()
         got = self.out("search", "SQLite")
         self.assertNotIn("\x1b", got)
-        self.assertEqual(got, self.hit(plain_text=True))
+        self.assertEqual(got, self.hit())
 
     def test_terminal_match_is_yellow_and_bold(self):
         self.build()
         got = self.run_tty("search", "SQLite", columns=120)
-        self.assertEqual(plain(got), plain(self.hit()))
+        self.assertEqual(plain(got), self.hit())
         self.assertEqual(got.count(f"{YELLOW}SQLite{RESET}"), 2)
-        self.assertIsNone(COLOUR.search(got.replace(YELLOW, "")))
 
     def test_no_color_match_is_bold_only(self):
         self.build()
         for env in ({"NO_COLOR": "1"}, {"TERM": "dumb"}):
             got = self.run_tty("search", "SQLite", columns=120, **env)
-            self.assertEqual(got, self.hit(), env)
+            self.assertEqual(plain(got), self.hit(), env)
             self.assertEqual(set(ESCAPE.findall(got)), {BOLD, RESET})
+            self.assertEqual(got.count(f"{BOLD}SQLite{RESET}"), 2, env)
 
     def test_empty_no_color_counts_as_unset(self):
         self.build()
@@ -585,7 +464,7 @@ class Search(World):
         self.build()
         self.env.pop("NO_COLOR", None)
         self.assertNotIn("\x1b", self.out("search", "SQLite"))
-        self.assertEqual(self.out("search", "SQLite"), self.hit(plain_text=True))
+        self.assertEqual(self.out("search", "SQLite"), self.hit())
 
     def test_message_overflow_has_its_own_count(self):
         s = self.make("chat", cwd="/work/chat", at=self.at(5))
@@ -593,9 +472,10 @@ class Search(World):
             s.ai(f"widget talk number {n}")
         self.run_tabstop("read")
         got = plain(self.out("search", "widget")).splitlines()
-        self.assertEqual(got[0], header("search", '"widget"', "all projects", "5 messages"))
-        self.assertEqual(len([x for x in got if "answered" in x]), 3)
-        self.assertIn(" " * 21 + "and 2 more in tabstop search widget --full", got)
+        self.assertEqual(got[0], 'Search "widget"')
+        self.assertIn("found     5 messages", got)
+        self.assertEqual(len([x for x in got if "Claude · widget talk" in x]), 3)
+        self.assertIn("2 more messages with tabstop search widget --full.", got)
 
     def test_no_hit_is_one_sentence(self):
         self.build()
@@ -610,17 +490,18 @@ class Search(World):
         s.ai("\n".join(f"tabstop decided: gadget number {n}" for n in range(5)))
         self.run_tabstop("read")
         got = plain(self.out("search", "gadget")).splitlines()
-        self.assertEqual(got[0], header("search", '"gadget"', "all projects", "5 notes, 1 message"))
-        notes = [x for x in got if x[9:21].strip() == "decided"]
+        self.assertEqual(got[0], 'Search "gadget"')
+        self.assertIn("found     5 notes and 1 message", got)
+        notes = [x for x in got if re.match(r"^\d\. gadget number \d\.", x)]
         self.assertEqual(len(notes), 3)
-        self.assertIn(" " * 21 + "and 2 more in tabstop search gadget --full", got)
+        self.assertIn("2 more notes with tabstop search gadget --full.", got)
 
     def test_a_long_message_wraps_whole_under_its_column(self):
         self.build()
         out = plain(self.out("search", "SQLite"))
-        row = self.find(out.splitlines(), "answered")
-        self.assertRegex(row, r"\S {2,}blog-2 {2,}today$")
-        self.assertEqual(len(row), 96)
+        row = self.find(out.splitlines(), "Claude ·")
+        self.assertRegex(row, r"^1\. Claude · .*…  today · blog-2$")
+        self.assertLessEqual(len(row), 80)
 
     def test_json_is_unchanged(self):
         """Guard: already holds on the old code; protects compatibility."""
@@ -637,17 +518,16 @@ class Show(World):
     def test_turn_matches_the_mockup(self):
         self.build()
         at = self.local(self.data("show", "blog-1")["at"])
-        lines = [line(None, "asked", "which database should the blog use?", named=False)]
-        lines += [
-            line(None, "answered" if n == 0 else "", t, named=False)
-            for n, t in enumerate(self.blog_reply)
-        ]
-        want = blocks(
-            [header("show", "blog", f"today {at:%H:%M}")],
-            lines,
-            ["To resume it, run this command.", "  claude --resume blog"],
+        got = self.out("show", "blog-1").splitlines()
+        self.assertEqual(got[:2], ["Message blog-1", f"written   today {at:%H:%M} in blog"])
+        self.assertIn("You asked", got)
+        self.assertIn("which database should the blog use?", got)
+        self.assertIn("Claude answered", got)
+        for reply_line in self.blog_reply:
+            self.assertIn(reply_line, got)
+        self.assertEqual(
+            got[-2:], ["To open that session again, run this.", "claude --resume blog"]
         )
-        self.assertEqual(self.out("show", "blog-1"), want)
 
     def test_unknown_id_is_an_error_line(self):
         """Guard: already holds on the old code; protects compatibility."""
@@ -662,8 +542,8 @@ class Show(World):
         s.ai("Done.\ntabstop stopped: wrote it\ntabstop decided: test it")
         self.run_tabstop("read")
         got = self.out("show", "n-1")
-        self.assertIn(line(None, "", "tabstop stopped: wrote it", named=False), got.splitlines())
-        self.assertIn(line(None, "", "tabstop decided: test it", named=False), got.splitlines())
+        self.assertIn("tabstop stopped: wrote it", got.splitlines())
+        self.assertIn("tabstop decided: test it", got.splitlines())
 
 
 class Report(World):
@@ -1188,14 +1068,17 @@ class ProofStates(World):
         for name, (sentence, label) in self.states().items():
             result = self.run_tabstop("check", name)
             state = "ok" if label == "tests" else "needs you"
-            want = blocks(
-                [header("check", name, state)], [line(None, label, sentence, named=False)]
-            )
-            self.assertEqual((result.stdout, result.returncode), (want, int(label == "!")), name)
+            head_, _, names = sentence.removeprefix("tests ").partition(" in ")
+            lines = clocked(result.stdout).splitlines()
+            self.assertEqual(result.returncode, int(label == "!"), name)
+            self.assertIn(f"tests     {clocked(head_)}", lines, name)
+            self.assertIn(f"state     {state}", lines, name)
+            if names:
+                self.assertIn(f"test      {names}", lines, name)
         self.assertEqual(
-            self.out("check", "noedit"),
-            "No edits recorded for noedit, so no test run is needed. "
-            "To see it, run tabstop status noedit.\n",
+            " ".join(self.out("check", "noedit").split()),
+            "No edits are recorded for noedit, so no test run is needed. "
+            "To see it, run tabstop status noedit.",
         )
 
     @staticmethod
@@ -1248,8 +1131,9 @@ class FailedNames(World):
         )
         shown, _ = self.failing(text)
         self.assertEqual(self.failed(), ["test_a", "test_b", "test_c"])
-        want = f"tests failed at {shown} in test_a and 2 more"
-        self.assertEqual(self.out("check", "alpha").splitlines()[2].split(None, 1)[1], want)
+        lines = self.out("check", "alpha").splitlines()
+        self.assertIn(f"tests     failed at {shown}", lines)
+        self.assertIn("test      test_a and 2 more", lines)
 
     def test_unittest_names(self):
         text = (
@@ -1267,7 +1151,8 @@ class FailedNames(World):
         shown, _ = self.failing("=== 1 failed, 2 passed in 0.12s ===\n")
         self.assertEqual(self.failed(), [])
         out = self.out("check", "alpha")
-        self.assertIn(f"!{' ' * 11}tests failed at {shown}\n", out)
+        self.assertIn(f"tests     failed at {shown}\n", out)
+        self.assertNotIn("test      ", out)
 
     def test_reading_again_changes_nothing(self):
         self.failing(FAILED)
@@ -1450,7 +1335,8 @@ class SearchFooter(World, Fake):
     def test_the_footer_names_a_message_when_only_messages_match(self):
         self.build()
         lines = plain(self.out("search", "blog")).splitlines()
-        self.assertEqual(lines[0], header("search", '"blog"', "all projects", "1 message"))
+        self.assertEqual(lines[0], 'Search "blog"')
+        self.assertIn("found     1 message", lines)
         self.assertEqual(lines[-1], "To read a whole turn, run tabstop show blog-1.")
 
 
@@ -1713,12 +1599,12 @@ class CrossSetup(InstallKit):
         self.assertTrue(text[:1].isupper(), text)
         self.assertEqual(len(text.splitlines()), 1)
 
-    def test_continuation_rows_align_under_their_column(self):
+    def test_continuation_lines_hang_under_their_text(self):
         self.build()
         got = plain(self.run_tty("status", "api", columns=40)).splitlines()
         wrapped = [x for x in got if x.startswith(" ") and x.strip()]
         self.assertTrue(wrapped)
-        self.assertTrue(all(len(x) - len(x.lstrip()) in (12, 14) for x in wrapped), wrapped)
+        self.assertTrue(all(len(x) - len(x.lstrip()) == 3 for x in wrapped), wrapped)
 
 
 if __name__ == "__main__":

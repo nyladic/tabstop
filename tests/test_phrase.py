@@ -34,8 +34,7 @@ ALLOWED = {
     "core/proof.py": 1,
     "core/viewnotes.py": 3,
     "render/agents.py": 2,
-    "render/facts.py": 2,
-    "render/search.py": 2,
+    "render/facts.py": 1,
 }
 
 
