@@ -2,6 +2,18 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's.
+- `tabstop todo` and `tabstop add` with `--project` refuse an ignored folder, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
+- A rebuild keeps the folders of notes added by command, so their project still shows in status. Why: the rebuild deleted the folder records and nothing restored them.
+- Status and `tabstop --all` list a folder that holds only to-do items and show its To do section. Why: they reported nothing recorded for it.
+- `todo add` and `add` refuse text that holds a secret even when it also holds the word `[redacted]`. Why: the check looked for the marker, so a text that already had one passed.
+- `tabstop todo remove --json` prints one JSON document for yes and for no, with the question on stderr, and the document says `removed`. Why: the question went to stdout, so the output was not JSON.
+- Contract `--json` reads of a store from 0.4.0 answer instead of `not_ready`. Why: the to-do table raised the schema number, and a read that may not write refused until a plain command had upgraded the store. The to-do table is the only change, and no contract call reads it.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

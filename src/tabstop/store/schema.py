@@ -1,6 +1,9 @@
 """Table definitions and schema constants."""
 
 SCHEMA_VERSION = 15
+# The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
+# which no contract call reads, so a contract read need not wait for a plain command to upgrade.
+READABLE_FROM = 14
 
 
 CODEX_TABLES = (

@@ -6,6 +6,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
 import re
+import sqlite3
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -466,9 +467,9 @@ class Review(TodoTest):
         done = self.run_tabstop("status", "--json")
         self.assertEqual(done.returncode, 0, done.stdout)
         self.assertEqual(json.loads(done.stdout)["contract"], 2)
-        again = connection.connect(self.db_path)
-        self.addCleanup(again.close)
-        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 14)  # still read-only
+        raw = sqlite3.connect(self.db_path)  # connect() would upgrade it, so look without it
+        self.addCleanup(raw.close)
+        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 14)  # read-only still
 
 
 if __name__ == "__main__":
