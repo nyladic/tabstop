@@ -19,6 +19,7 @@ HEX = re.compile(r"(?<![\w-])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(
 # Ids that are synthetic fixtures, example output in the docs, or content digests of test data; any
 # other long hex string is a leak.
 HEX_OK = {
+    "d53edcf18",
     "aaaa1111",
     "abc123def",
     "bbbb2222",

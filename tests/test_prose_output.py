@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +31,22 @@ FAILED = PYTEST_BAD.replace("FAILED t.py::a", "FAILED tests/test_limit.py::test_
 SHA = "abc" + "1234"
 ESC = "\x1b["
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "prose_json"
+FIXED = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)  # a store whose times never move
+
+
+def exact_json(shown: str, folder) -> str:
+    """The JSON as printed, with only what a run cannot repeat changed: the temporary folder and
+    the clock time of the run itself (as_of, until). Every ID and recorded time stays as printed."""
+    shown = shown.replace(str(folder), "<dir>")
+    return re.sub(r'"(as_of|until)": "[^"]*"', r'"\1": "<run time>"', shown)
+
+
+def golden_check(case, name: str, shown: str) -> None:
+    path = GOLDEN / f"{name}.json"
+    if os.environ.get("TABSTOP_WRITE_GOLDEN"):
+        GOLDEN.mkdir(parents=True, exist_ok=True)
+        path.write_text(shown)
+    case.assertEqual(shown, path.read_text(), name)
 TRUE = f"{ESC}1;38;2;91;108;255m"
 C256 = f"{ESC}1;38;5;63m"
 BOLD = f"{ESC}1m"
@@ -424,19 +440,19 @@ class Search(Format):
             "ref"
         ]
 
-    def now_notes(self):
+    def now_notes(self, start=RECENT):
         """Three now notes in one project. The second replaces the first through was:, and the
         third is the newest, so the first is out of date and the second is an earlier note."""
         folder = self.repo(commits=1)
-        FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).ai("tabstop now: Cart one drafted")
-        FakeSession(self.root, "s2", cwd=str(folder), at=RECENT + timedelta(hours=1)).ai(
+        FakeSession(self.root, "s1", cwd=str(folder), at=start).ai("tabstop now: Cart one drafted")
+        FakeSession(self.root, "s2", cwd=str(folder), at=start + timedelta(hours=1)).ai(
             "tabstop now: Cart two drafted"
         )
         first = self.ref_of("Cart one drafted")
-        FakeSession(self.root, "s3", cwd=str(folder), at=RECENT + timedelta(hours=2)).ai(
+        FakeSession(self.root, "s3", cwd=str(folder), at=start + timedelta(hours=2)).ai(
             f"tabstop now: Cart three drafted, was: {first}"
         )
-        FakeSession(self.root, "s4", cwd=str(folder), at=RECENT + timedelta(hours=3)).ai(
+        FakeSession(self.root, "s4", cwd=str(folder), at=start + timedelta(hours=3)).ai(
             "tabstop now: Cart four drafted"
         )
 
@@ -448,6 +464,8 @@ class Search(Format):
             if not line.strip():
                 break
             word = re.search(r"Cart (\w+) drafted", line)
+            if not word:  # a fact line under a point, such as its project
+                continue
             found[word.group(1)] = re.search(r"  (today · .*)$", line).group(1)
         return found
 
@@ -495,11 +513,10 @@ class Search(Format):
         self.assertNotIn("out of date", tails["snew"])
 
     def test_earlier_is_only_for_now_notes_and_json_is_unchanged(self):
-        self.now_notes()
+        self.now_notes(FIXED)
         json_out = self.run_tabstop("search", "cart", "--json").stdout
         self.assertNotIn("earlier", json_out)
-        again = self.run_tabstop("search", "cart", "--json").stdout
-        self.assertEqual(json_out, again)
+        golden_check(self, "search_earlier", exact_json(json_out, self.dir))
 
     def test_a_hint_wraps_before_its_command_never_inside_it(self):
         self.seed()
@@ -567,6 +584,41 @@ class Show(Format):
         self.assertEqual(lines[-1], "claude --resume sess-one")
         self.assertEqual(lines[-2], "To open that session again, run this.")
 
+    def test_show_keeps_a_notes_forget_and_unforget_history(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "sess-one", cwd=str(folder), at=RECENT)
+        file.typed("please decide the gateway")
+        file.ai("tabstop decided: Payments go through one gateway, because it is simpler")
+        ref = self.note_id_of("Payments go through one gateway, because it is simpler")
+        self.run_tabstop("forget", ref, "--yes")
+        self.run_tabstop("unforget", ref, "--yes")
+        text = "\n".join(self.out("show", ref))
+        self.assertIn("History", text)
+        self.assertRegex(text, r"(?m)^ +then +forgotten today$")
+        self.assertRegex(text, r"(?m)^ +then +brought back today$")
+
+    def test_show_names_what_a_replacement_replaces_and_what_replaced_it(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "sess-one", cwd=str(folder), at=RECENT)
+        file.ai("tabstop decided: use A")
+        old = self.note_id_of("use A")
+        file.ai(f"tabstop decided: use B, was: {old}")
+        new = self.note_id_of("use B")
+        text = "\n".join(self.out("show", new))
+        self.assertRegex(text, rf"(?m)^ +replaces +{old}$")
+        self.assertRegex(text, rf"(?m)^ +then +replaced by {new}")
+        self.assertRegex(text, r"(?m)^current   yes$")
+
+    def test_a_replaced_note_is_current_no_and_not_red(self):
+        folder = self.repo(commits=1)
+        file = FakeSession(self.root, "sess-one", cwd=str(folder), at=RECENT)
+        file.ai("tabstop decided: use A")
+        old = self.note_id_of("use A")
+        file.ai(f"tabstop decided: use B, was: {old}")
+        shown = self.run_tty("show", old, columns=80, COLORTERM="truecolor")
+        line = next(x for x in shown.splitlines() if "current" in x)
+        self.assertNotIn("\x1b[31m", line)
+
     def note_id_of(self, text):
         self.run_tabstop("status", "shop")
         from tabstop.store import connection
@@ -603,7 +655,7 @@ class JsonUnchanged(Format):
 
     def build(self):
         folder = self.repo(commits=0)  # no commit, so no hash or time changes between runs
-        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=FIXED)
         file.typed("please fix the cart totals")
         file.ai("tabstop decided: Cart totals use whole cents, because floats drift")
         file.ai("tabstop rule: Never store money as floats")
@@ -616,15 +668,8 @@ class JsonUnchanged(Format):
         self.build()
         for name, arguments in self.DOCS:
             done = self.run_tabstop(*arguments, "--json", tty=False)
-            shown = done.stdout.replace(str(self.dir), "<dir>")
-            shown = re.sub(r"\b[sdr][0-9a-f]{8}\b|\b[0-9a-f]{32}\b", "<id>", shown)
-            shown = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)", "<time>", shown)
-            path = GOLDEN / f"{name}.json"
-            if os.environ.get("TABSTOP_WRITE_GOLDEN"):
-                GOLDEN.mkdir(parents=True, exist_ok=True)
-                path.write_text(shown)
-            self.assertEqual(shown, path.read_text(), name)
             json.loads(done.stdout)
+            golden_check(self, name, exact_json(done.stdout, self.dir))
 
 
 if __name__ == "__main__":

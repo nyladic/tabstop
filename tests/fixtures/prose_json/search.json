@@ -1,1 +1,1 @@
-{"contract": 2, "kind": "search", "query": "cart", "total": 3, "results": [], "notes": [{"id": "<id>", "date": "<time>", "text": "Cart totals are fixed"}, {"id": "<id>", "date": "<time>", "text": "Cart totals use whole cents, because floats drift"}]}
+{"contract": 2, "kind": "search", "query": "cart", "total": 3, "results": [], "notes": [{"id": "sf977113d", "date": "2026-11-20T09:04:00Z", "text": "Cart totals are fixed"}, {"id": "d53edcf18", "date": "2026-11-20T09:02:00Z", "text": "Cart totals use whole cents, because floats drift"}]}
