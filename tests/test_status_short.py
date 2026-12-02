@@ -5,6 +5,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
+import re
 import sys
 import unittest
 from datetime import timedelta
@@ -170,9 +171,12 @@ class ShortStatus(StatusScreen):
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertEqual(len(data["state"]), 1)
         self.assertIn("step 5 done", data["state"][0]["text"])
+        # the document is stamped with the second it was made, so a second boundary between the
+        # two runs is not a difference
+        stamp = re.compile(r'"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"')
         self.assertEqual(
-            self.run_tabstop("status", "shop", "--json").stdout,
-            self.run_tabstop("status", "shop", "--progress", "--json").stdout,
+            stamp.sub("0", self.run_tabstop("status", "shop", "--json").stdout),
+            stamp.sub("0", self.run_tabstop("status", "shop", "--progress", "--json").stdout),
         )
 
 
