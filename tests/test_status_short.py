@@ -99,6 +99,27 @@ class ShortStatus(StatusScreen):
         self.assertEqual("\n".join(self.lines("--progress", "--all")).count(" done"), 8)
         self.assertTrue("\n".join(self.lines("--problems")).startswith("shop\nstopped   today\n"))
 
+    def test_long_commit_subjects_wrap_under_their_text_and_nothing_is_over_80(self):
+        import subprocess
+
+        folder = self.busy(commits=2)
+        git = ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t"]
+        for number in range(12):
+            subject = f"perf(daemon): read held stores through their own pool number {number} " * 2
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", subject], check=True)
+        self.env["COLUMNS"] = "80"
+        out = self.run_tabstop("status", "shop", "--all").stdout
+        over = [x for x in out.splitlines() if len(x) > 80]
+        self.assertEqual(over, [])
+        lines = out.splitlines()
+        at = lines.index("Commits")
+        first = lines[at + 1]
+        self.assertRegex(first, r"^\d+\.\s+perf\(daemon\)")
+        self.assertTrue(
+            lines[at + 2].startswith(" " * (len(first) - len(first.lstrip("0123456789. "))))
+        )
+        self.assertRegex(" ".join(out.split()), r"\d+ \w+ \u00b7 [0-9a-f]{7,}")
+
     def test_the_last_line_points_to_all_for_everything_else(self):
         self.busy(decisions=8, rules=7, commits=8)
         hint = self.lines()[-1]
