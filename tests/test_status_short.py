@@ -65,6 +65,7 @@ class ShortStatus(StatusScreen):
 
         folder = self.notes(1)
         file = FakeSession(self.root, "t", cwd=str(folder), at=RECENT)
+        file.typed("go")
         file.tool_edit("Edit", f"{folder}/f.py")
         call(file, "pytest -q", "t1")
         result(file, "t1", PYTEST_BAD, error=True)
@@ -97,7 +98,87 @@ class ShortStatus(StatusScreen):
         self.assertIn("3 more notes with tabstop status shop --progress --all.", out)
         self.assertEqual(out.count(" done"), 5)
         self.assertEqual("\n".join(self.lines("--progress", "--all")).count(" done"), 8)
-        self.assertTrue("\n".join(self.lines("--problems")).startswith("shop\nstopped   today\n"))
+
+    def test_all_alone_lists_every_progress_note(self):
+        self.notes(6)
+        out = "\n".join(self.lines("--all"))
+        for number in range(6):
+            self.assertEqual(out.count(f"step {number} done"), 1, number)
+
+    def test_one_reply_keeps_its_note_order_whatever_the_ids(self):
+        folder = self.repo()
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        file.ai("\n".join(f"tabstop now: step {n} done" for n in range(6)), uuid="reply-one")
+        for flag, wanted in ((None, (5, 4, 3, 2)), ("--progress", (5, 4, 3, 2, 1))):
+            text = "\n".join(self.lines(*([flag] if flag else [])))
+            seen = [n for n in range(6) if f"step {n} done" in text]
+            self.assertEqual(seen, sorted(wanted), flag)
+            at = [text.index(f"step {n} done") for n in wanted]
+            self.assertEqual(at, sorted(at), flag)
+
+    def seed_problems(self, count):
+        folder = self.repo()
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT, step=timedelta(minutes=1))
+        for number in range(count):
+            file.ai(f"tabstop decided: ok {number}\nsome text {number}")
+
+    def test_problems_show_the_newest_five_with_the_rest_counted(self):
+        self.seed_problems(8)
+        out = "\n".join(self.lines("--problems"))
+        self.assertEqual([n for n in range(8) if f"ok {n})" in out], [3, 4, 5, 6, 7], out)
+        self.assertIn("3 more problems with tabstop status shop --problems --all.", out)
+        full = "\n".join(self.lines("--problems", "--all"))
+        self.assertEqual([n for n in range(8) if f"ok {n})" in full], list(range(8)))
+        self.assertLess(full.index("ok 7)"), full.index("ok 0)"))
+        self.assertNotIn("more problem", full)
+
+    def test_a_problem_past_the_cap_is_counted_in_the_singular(self):
+        self.seed_problems(6)
+        self.assertIn(
+            "1 more problem with tabstop status shop --problems --all.",
+            "\n".join(self.lines("--problems")),
+        )
+
+    def test_problems_include_the_tests_that_need_you(self):
+        folder = self.notes(1)
+        file = FakeSession(self.root, "t", cwd=str(folder), at=RECENT)
+        file.tool_edit("Edit", f"{folder}/f.py")
+        self.assertIn("Needs you", "\n".join(self.lines()))
+        for extra in ((), ("--all",)):
+            out = "\n".join(self.lines("--problems", *extra))
+            self.assertIn("Tests not run since 1 file changed", out, extra)
+            self.assertEqual(out.splitlines()[-2:][0].strip() != "", True)
+
+    def test_test_overflow_keeps_with_unclear(self):
+        self.notes(1)
+        self.add_runs("shop", ["unclear"] * 8)
+        out = " ".join("\n".join(self.lines("--tests", "--with-unclear")).split())
+        self.assertIn("3 more runs with tabstop status shop --tests --with-unclear --all.", out)
+        shown = "\n".join(self.lines("--tests", "--with-unclear", "--all"))
+        self.assertEqual(shown.count("unittest"), 8, shown)
+
+    def test_hints_keep_a_command_whole_at_any_width(self):
+        from test_output import plain
+
+        self.busy(decisions=8, rules=7, commits=8)
+        for columns in (20, 30, 40):
+            out = plain(self.run_tty("status", "shop", "--decisions", columns=columns))
+            line = next(x for x in out.splitlines() if "tabstop status shop" in x)
+            self.assertIn("tabstop status shop --decisions --all", line, columns)
+
+    def test_earlier_notes_from_yesterday_are_not_called_today(self):
+        folder = self.repo()
+        old = RECENT - timedelta(hours=20)
+        if old.astimezone().date() == RECENT.astimezone().date():
+            self.skipTest("the local day has no midnight in the last 20 hours")
+        file = FakeSession(self.root, "s1", cwd=str(folder), at=old)
+        file.ai("tabstop now: yesterday step")
+        file.at = RECENT
+        file.ai("tabstop now: today step")
+        out = "\n".join(self.lines())
+        self.assertIn("yesterday step", out)
+        self.assertNotIn("Earlier today", out)
+        self.assertIn("Earlier in that session", out)
 
     def test_long_commit_subjects_wrap_under_their_text_and_nothing_is_over_80(self):
         import subprocess

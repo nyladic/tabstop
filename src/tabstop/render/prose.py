@@ -91,7 +91,7 @@ class Doc:
         return [self._pieces(line, painted if n == 0 else []) for n, line in enumerate(lines)]
 
     def _wrap(self, text: str, room: int) -> list[str]:
-        return [line.replace(GLUE, " ") for line in wrap_cells(hold_commands(text), room)]
+        return [line.replace(GLUE, " ") for line in wrap_cells(hold_commands(text), room, GLUE)]
 
     def _plain(self, text: str, room: int) -> list[str]:
         return self._wrap(text, room)

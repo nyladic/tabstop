@@ -10,7 +10,7 @@ from tabstop.core.clock import at_stamp
 from tabstop.core.viewtypes import Status, View
 from tabstop.store.refs import allowed_loaded
 
-from .facts import needs_you, problem_text, verdict
+from .facts import needs_you, problem_text, proof_item, verdict
 from .git import changes_of, last_commit_of, latest_commits, repo_since
 from .messages import recent_messages
 from .notes import (
@@ -202,7 +202,8 @@ class _Screen:
         shown_ = real_problems(mine) + (
             [f for f in mine if f.kind in HOUSEKEEPING] * self.everything
         )
-        return [problem_text(f) for f in shown_]
+        # newest first, so a cap keeps the latest; a finding without a time sorts last
+        return [problem_text(f) for f in sorted(shown_, key=lambda f: f.at, reverse=True)]
 
     def last_commit(self) -> dict | None:
         """The newest commit, for a project with no stopped note; None when git cannot say."""
@@ -219,7 +220,7 @@ class _Screen:
 
     def all_states(self) -> list[Status]:
         found = [n for n in self.notes if n.type == "state" and n.status == "standing"]
-        return sorted(found, key=lambda n: (n.at, n.ref), reverse=True)
+        return found[::-1]  # the reducer's order is time, then position in the reply
 
     def trail_notes(self) -> list[Status]:
         """The notes of the session that noted last, newest first, else the stopped note."""
@@ -308,7 +309,7 @@ class _Screen:
     def earlier(self, shown_: list[Status]) -> None:
         if len(shown_) < 2:
             return
-        today = self.day(shown_[0].at) == "today"
+        today = all(self.day(n.at) == "today" for n in shown_[1:])
         heading = "Earlier today" if today else "Earlier in that session"
         self.doc.section(heading, self.points(shown_[1:], dated=not today))
 
@@ -333,6 +334,12 @@ class _Screen:
         shown_, more = self.capped(notes, "--progress")
         self.doc.section("Progress", self.points(shown_, dated=True))
         return more
+
+    def more_progress(self, shown_: list[Status]) -> None:
+        """With --all alone, every standing now note the answer and Earlier do not already show."""
+        held = {n.ref for n in shown_}
+        rest = [n for n in self.all_states() if n.ref not in held]
+        self.doc.section("Progress", self.points(rest, dated=True))
 
     def commits(self) -> str:
         if not self.root:
@@ -367,8 +374,9 @@ class _Screen:
             for run in shown_
         ]
         self.doc.section("Test runs", points)
+        again = "--tests --with-unclear --all" if self.with_unclear else "--tests --all"
         more = (
-            f"{counted(len(rows) - len(shown_), 'more run')} with {self.command('--tests --all')}. "
+            f"{counted(len(rows) - len(shown_), 'more run')} with {self.command(again)}. "
             if len(shown_) < len(rows)
             else ""
         )
@@ -378,10 +386,21 @@ class _Screen:
         found = self.problems()
         shown_ = found if self.full() else found[:NOTES_SHOWN]
         self.doc.section("Problems", [Point(with_stop(text)) for text in shown_])
+        left = len(found) - len(shown_)
+        if not left:
+            return ""
+        return f"{counted(left, 'more problem')} with {self.command('--problems --all')}."
 
     def problems_hint(self) -> str:
-        self.problems_section()
-        return ""
+        return self.problems_section()
+
+    def proof_hint(self) -> str:
+        """The tests proof as a sentence, which a view that lists tests says whether or not it
+        asks anything of you. A view with a Needs you section says a failing proof there instead."""
+        shown = proof_item(self.db, self.project)
+        if not shown or (self.short() or not self.chosen) and proof.needs_you(self.found):
+            return ""
+        return with_stop(shown[1][:1].upper() + shown[1][1:])
 
     def needs_section(self, problems: bool) -> None:
         points: list[Point] = []
@@ -410,7 +429,10 @@ class _Screen:
                 ("tests", self.tests),
             ):
                 if key in self.chosen:
+                    hints.append(self.proof_hint() if key == "tests" else "")
                     hints.append(put())
+            if "problems" in self.chosen:
+                self.needs_section(problems=False)
             self.doc.hint(*[h for h in hints if h])
             return self.doc.render()
         shown_ = self.trail_notes()
@@ -419,6 +441,8 @@ class _Screen:
         self.header(answer, commit)
         self.answer(answer, commit, shown_)
         self.earlier(shown_)
+        if not self.short():
+            self.more_progress(shown_)
         hints.append(self.decisions())
         if self.short():
             hints.append(self.other_sessions())
@@ -426,7 +450,8 @@ class _Screen:
         else:
             hints.append(self.listing("Rules", "rules", "--rules"))
             hints += [self.commits(), self.tests()]
-            self.problems_section()
+            hints.append(self.problems_section())
+            hints.append(self.proof_hint())
             hints.append(codex_line(self.db, self.project))
         self.needs_section(problems=bool(self.problems()) and self.short())
         if agentproof.disclose(self.db, self.project, self.found):
