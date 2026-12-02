@@ -11,6 +11,7 @@ from tabstop.cli import emit
 from tabstop.render import grid
 from tabstop.render import text as render_text
 
+SEMI = chr(59)  # joins the numbers of one colour escape
 COLOURS = {
     "heading": "1",
     "name": "1",
@@ -24,7 +25,6 @@ COLOURS = {
     "code": "36",
     "needs": SEMI.join(("1", "31")),
 }
-SEMI = chr(59)  # joins the numbers of one colour escape
 BLUE = (91, 108, 255)  # the one colour Tabstop has, for section headings
 
 
