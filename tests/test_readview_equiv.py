@@ -375,7 +375,7 @@ def without_problems(facts):
     return facts[0], [row for row in facts[1] if row[1] != "problem"]
 
 
-def screen_facts(text):
+def screen_facts(text):  # noqa: PLR0912
     """What a status, overview or to do screen says, whatever its layout: the note rows as
     (project, kind, ID, text, version) and every other fact as (project, kind, text), each list
     sorted because the design lists to dos and decisions oldest first and the frozen copy listed
@@ -384,6 +384,8 @@ def screen_facts(text):
     if lines and lines[0].startswith("Nothing recorded for"):
         name = re.match(r"Nothing recorded for (.*?) yet\.", lines[0]).group(1).strip()
         return [], [(name, "stopped at", "nothing noted yet")]
+    if lines and not lines[0].startswith(("\u21e5", "Tabstop \u00b7")):
+        return format_d_facts(lines)
     legacy = any(line.startswith("\u21e5") for line in lines)
     listing = bool(lines) and lines[0].startswith("Tabstop \u00b7") and "status" not in lines[0]
     project, counts = header_facts(lines[0]) if lines else (None, [])
@@ -427,6 +429,46 @@ def screen_facts(text):
         else:
             facts.append([project, kind, rest])
     return sorted(rows, key=str), sorted(settle(facts), key=str)
+
+
+D_SECTIONS = {
+    "Decided": "decided",
+    "Decided today": "decided",
+    "Rules": "rule",
+    "Commits": "commits",
+    "Test runs": "tests",
+    "Problems": "problem",
+    "Progress": "stopped at",
+}
+D_HEADER = {"changes": "changed", "state": "state", "branch": "branch"}
+
+
+def format_d_facts(lines):
+    """A format D status screen as (rows, facts), the same shape the older layouts give. Its points
+    carry no ID, so only the facts are compared: the stopped answer, each header fact and each
+    point under its section."""
+    project, facts, kind, answered = lines[0], [], None, False
+    for line in (x for x in lines[1:] if x.strip()):
+        found = re.match(r"^\d+\.\s+(.*)$", line)
+        if found and kind:
+            text = flat(
+                re.sub(
+                    r"\s{2,}(?:today|yesterday|\d+ [A-Z][a-z]{2})(?: \u00b7 .*)?$",
+                    "",
+                    found.group(1),
+                )
+            )
+            text = KIND_PREFIX.sub("", text.lower() if kind == "problem" else text)
+            facts.append((project, kind, text.rstrip(".")))
+        elif line in D_SECTIONS or line == "Needs you":
+            kind = D_SECTIONS.get(line)
+        elif head := re.match(r"^(\w+)\s{2,}(.*)$", line):
+            if head.group(1) in D_HEADER:
+                facts.append((project, D_HEADER[head.group(1)], flat(head.group(2))))
+        elif not answered and not line.startswith(" "):
+            answered = True
+            facts.append((project, "stopped at", flat(line).rstrip(".").lower()))
+    return [], sorted(facts, key=str)
 
 
 def show_facts(text):
@@ -473,17 +515,53 @@ def show_facts(text):
 class Normaliser(unittest.TestCase):
     SCREEN = (
         "Tabstop \u00b7 status \u00b7 p1a\n\n"
-        "stopped at  nothing noted yet{pad}today"
-        "tests       pytest -q{pad}passed      today"
+        "stopped at  nothing noted yet{pad}today\n"
+        "tests       pytest -q{pad}passed      today\n"
         "problem     conflict: two notes disagree\n"
-        "to do       {a}{pad}o11111111      today"
-        "            {b}{pad}o22222222      today"
+        "to do       {a}{pad}o11111111      today\n"
+        "            {b}{pad}o22222222      today\n"
         "changed     3 files{extra}\n"
-        "commits     first commit{pad}abc1234      today"
+        "commits     first commit{pad}abc1234      today\n"
     )
 
     def screen(self, first="first", second="second", extra=""):
         return self.SCREEN.format(a=first, b=second, pad="    ", extra=extra)
+
+    D_SCREEN = (
+        "p1a\nstopped   today\nchanges   3 files not committed{extra}\n\n"
+        "Nothing noted yet.\n\nDecided\n1. first.  today\n2. second.  today\n\n"
+        "Commits\n1. first commit.  today \u00b7 abc1234\n\n"
+        "Test runs\n1. pytest -q passed  today \u00b7 passed\n\n"
+        "Problems\n1. Conflict: two notes disagree.\n"
+    )
+
+    def format_d(self, extra=""):
+        return self.D_SCREEN.format(extra=extra)
+
+    def test_a_format_d_screen_gives_each_fact(self):
+        _, facts = screen_facts(self.format_d())
+        for want in (
+            ("p1a", "problem", "two notes disagree"),
+            ("p1a", "stopped at", "nothing noted yet"),
+            ("p1a", "changed", "3 files not committed"),
+            ("p1a", "commits", "first commit"),
+            ("p1a", "tests", "pytest -q passed"),
+            ("p1a", "decided", "second"),
+        ):
+            self.assertIn(want, facts)
+
+    def test_a_lost_or_changed_format_d_fact_is_a_difference(self):
+        whole = screen_facts(self.format_d())
+        blocks = self.format_d().split("\n\n")
+        for number, gone in enumerate(
+            ("header", "stopped", "decided", "commits", "tests", "problems")
+        ):
+            kept = "\n\n".join(b for at, b in enumerate(blocks) if at != number)
+            if number == 0:
+                kept = "p1a\n\n" + kept
+            self.assertNotEqual(screen_facts(kept), whole, gone)
+        self.assertNotEqual(screen_facts(self.format_d(", 1 untracked")), whole)
+        self.assertNotEqual(screen_facts(self.format_d().replace("first.", "other.")), whole)
 
     def test_swapped_text_between_ids_is_a_difference(self):
         rows, _ = screen_facts(self.screen())

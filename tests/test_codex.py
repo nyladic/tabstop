@@ -2119,10 +2119,9 @@ class Cli(CliTest):
         )
         search = self.run_tabstop("search", "zebra")
         self.assertIn("codex zebra question", search.stdout)
-        self.assertRegex(search.stdout, r"codex zebra question.*\n|codex zebra question.* codex")
         self.assertTrue(
             any(
-                re.search(r" codex +(?:today|\d+ \w{3})$", line.rstrip())
+                re.search(r"  (?:today|\d+ \w{3}) \u00b7 codex \u00b7 \S+$", line.rstrip())
                 for line in search.stdout.splitlines()
                 if "zebra" in line
             ),
