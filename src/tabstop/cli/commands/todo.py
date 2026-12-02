@@ -180,10 +180,33 @@ def add_item(db, where: Target, raw: str, now: datetime, as_json: bool) -> None:
     )
 
 
+def confirmed(described: str, yes: bool, as_json: bool) -> bool:
+    """Ask before a remove. With --json the question goes to stderr, so stdout holds one document
+    whatever the answer is."""
+    if not as_json or yes:
+        return agreed("remove", described, yes, ", for good")
+    try:
+        answer = emit.ask(f"Remove {described}, for good? [y/N] ", on_stderr=True)
+    except EOFError:
+        emit.err("")
+        answer = ""
+    return answer.strip().lower() in ("y", "yes")
+
+
 def change_item(db, where, action, item, rest, now, as_json, yes) -> None:
     if action == "remove":
         described = f"{item.id}, {text.printable(todorules.with_stop(item.text)).rstrip('.')}"
-        if not agreed("remove", described, yes, ", for good"):
+        if not confirmed(described, yes, as_json):
+            if as_json:
+                show_json(
+                    {
+                        "version": 1,
+                        "project": where.name,
+                        "action": action,
+                        "removed": False,
+                        "item": render.item_data(item),
+                    }
+                )
             return
         todos.remove(db, where.project, item.id)
         said = (f"Removed {item.id} for good.", "")
@@ -206,8 +229,15 @@ def change_item(db, where, action, item, rest, now, as_json, yes) -> None:
             f"Close it with tabstop todo done {item.id}.",
         )
     if as_json:
+        done = {"removed": True} if action == "remove" else {}
         show_json(
-            {"version": 1, "project": where.name, "action": action, "item": render.item_data(item)}
+            {
+                "version": 1,
+                "project": where.name,
+                "action": action,
+                **done,
+                "item": render.item_data(item),
+            }
         )
         return
     say(*said)
