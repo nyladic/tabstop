@@ -3,8 +3,7 @@
 import os
 from datetime import datetime, timedelta
 
-from tabstop.core import textclean
-from tabstop.core.textclean import REDACTED
+from tabstop.core import secrets, textclean
 
 MAX_CHARS = 200
 OLDER_AFTER = timedelta(days=14)
@@ -25,8 +24,10 @@ def who(env=None) -> str:
 
 def secret_reason(raw: str) -> str:
     """The reason text is refused for looking like a key or password, or an empty string."""
-    cleaned = textclean.clean(raw, "NOTE")
-    if REDACTED in cleaned and REDACTED not in raw:
+    seen = textclean.safe(raw, lines=True)
+    # the secret detector masks what it finds, so a change is a find; asking whether the marker
+    # appeared would pass a text that already carried the marker itself
+    if secrets.mask(seen) != seen:
         return "it looks like a key or a password"
     return ""
 
