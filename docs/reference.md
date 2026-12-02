@@ -307,7 +307,7 @@ Done
 To carry one on, run tabstop resume <id>.
 ```
 
-`tabstop agents` lists the runs of today, or since `--since <YYYY-MM-DD, yesterday or last-week>`. It covers main sessions, Claude Code subagents and Codex threads, in a section for each state, running first. A section shows 3 runs, and a hint says how to list the rest.
+`tabstop agents` lists the runs of today, or since `--since <YYYY-MM-DD, yesterday or last-week>`. It covers main sessions, Claude Code subagents and Codex threads, in a section for each state, running first. Each project shows 3 runs across its sections, running first, and a hint says how to list the rest.
 
 Name a project to list only its runs, or an agent's id (the last 7 or more characters of it) to read one run in full. A project name wins over an id, and `--id` forces the id.
 
