@@ -343,12 +343,10 @@ status    done, the parent got a completed result
 stopped   today 09:07 on main at 3333333
 
 Saved work
-
 1. blog on main, today 09:04
    agent-snapshot restore m1/a1b2c3d4e5f6k7m2x9q /work/blog-k7m2x9q
 
 Brief for a new agent
-
 Carry on the work of Claude Code agent k7m2x9q in /work/blog. Tabstop recorded where it stopped, so you do not need its transcript.
 
 The task it was given follows.
@@ -411,16 +409,13 @@ project   shop
 found     3 notes and 3 messages
 
 Where it stopped
-
 1. delivery fee is in cart.py.  today · sfdc11aac
 
 Decided
-
 1. the delivery fee is 40, because the owner asked for it.  today · de832b48b
 2. no GST on the delivery fee, because the owner said so.  today · dfa07abf9
 
 Messages
-
 1. Claude · Changed the fee to 40.  today · s1-4
 2. You · make the fee 40 and no GST  today · s1-1
 
@@ -450,9 +445,7 @@ found     2 word matches
 Ignored the words what, did, we, about.
 
 Word matches
-
 No message matches every word exactly.
-
 1. Claude · Understood. tabstop rule: use the standard library unless the…  today · 54181792
    matched   1 of 2 (decide*)
 2. Claude · Changed the fee to 40. No GST added. tabstop now: delivery fe…  today · 8473eed0
@@ -477,11 +470,9 @@ current   yes
 the delivery fee is 40, because the owner asked for it.
 
 You asked
-
 make the fee 40 and no GST
 
 Claude answered
-
 Changed the fee to 40. No GST added.
 tabstop now: delivery fee is in cart.py
 tabstop decided: the delivery fee is 40, because the owner asked for it

@@ -345,6 +345,10 @@ class _Screen:
         shown_ = found if self.full() else found[:NOTES_SHOWN]
         self.doc.section("Problems", [Point(with_stop(text)) for text in shown_])
 
+    def problems_hint(self) -> str:
+        self.problems_section()
+        return ""
+
     def needs_section(self, problems: bool) -> None:
         points: list[Point] = []
         if self.needs():
@@ -365,7 +369,7 @@ class _Screen:
             self.header(None, None)
             for key, put in (
                 ("progress", self.progress),
-                ("problems", lambda: self.problems_section() or ""),
+                ("problems", self.problems_hint),
                 ("decisions", self.decisions),
                 ("rules", lambda: self.listing("Rules", "rules", "--rules")),
                 ("commits", self.commits),

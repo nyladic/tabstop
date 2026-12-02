@@ -70,7 +70,7 @@ class Format(Screen):
         return done.stdout.splitlines()
 
     def heading_at(self, lines, heading):
-        """The index of a heading line, which has a blank line before it and its points straight after."""
+        """The index of a heading line, which has a blank line before it and points right after."""
         self.assertIn(heading, lines)
         at = lines.index(heading)
         self.assertEqual(lines[at - 1], "", heading)

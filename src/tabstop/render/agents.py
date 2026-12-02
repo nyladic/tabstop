@@ -384,7 +384,9 @@ def list_view(listing, options: dict, style, hint, width: int | None, everything
     several = len({e["project"] for e in listing.runs}) > 1
     order = {state: number for number, state in enumerate(STATES)}
     ranked = sorted(listing.runs, key=lambda e: order.get(e["state"], len(order)))
-    shown, hints, taken = [], [], {}
+    shown: list[dict] = []
+    hints: list[str] = []
+    taken: dict = {}
     for entry in ranked:
         key = entry["project"] if several else None
         taken[key] = taken.get(key, 0) + 1

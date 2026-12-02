@@ -15,9 +15,9 @@ from tabstop.cli.output import (
     unknown_project,
 )
 from tabstop.cli.snapshot import here_project
-from tabstop.core.clock import at_stamp
 from tabstop.core import agentproof, proof, textclean
 from tabstop.core import view as views
+from tabstop.core.clock import at_stamp
 from tabstop.render.facts import proof_text
 from tabstop.render.prose import Doc, Fact, Point
 from tabstop.render.text import printable
