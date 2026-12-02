@@ -103,3 +103,25 @@ def problem_items(
     if listed is not None and len(details) > listed:
         items.append(("", f"and {len(details) - listed} more in tabstop status {name}"))
     return items
+
+
+def verdict(found) -> tuple[str, str]:
+    """What the tests say as one sentence, then what to do about it, for "Needs you". The words that
+    are the trouble come first in the sentence, so a terminal can paint them red. Empty when the
+    tests ask nothing of you."""
+    line = proof.sentence(found)
+    if not proof.needs_you(found) or not line:
+        return "", ""
+    first = line[0].upper() + line[1:]
+    red = next((p for p in RED_WORDS if first.startswith(p)), "")
+    again = "Run them again." if found.state == "failed" else "Run the tests."
+    return red, f"{prose_end(first)} {again}"
+
+
+RED_WORDS = ("Tests failed", "Tests not run", "No test runs recorded")
+
+
+def prose_end(text: str) -> str:
+    from .prose import with_stop
+
+    return with_stop(text)

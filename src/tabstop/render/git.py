@@ -257,3 +257,14 @@ def changed_text(root: str) -> str:
         counted(len(dirty.splitlines()), "uncommitted file") if dirty else "no uncommitted files"
     )
     return f"{files} on {branch}"
+
+
+def changes_of(root: str) -> tuple[str, str]:
+    """The branch and how many files are uncommitted, as the two words a header shows. Both are
+    empty without a checkout, and the second is empty when nothing is uncommitted."""
+    branch = branch_of(root)
+    dirty = git_output(root, "status", "--porcelain") if branch else None
+    if dirty is None or branch is None:
+        return "", ""
+    count = len(dirty.splitlines())
+    return branch, f"{counted(count, 'file')} not committed" if count else ""

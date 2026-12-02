@@ -9,16 +9,16 @@ from tabstop.cli.output import (
     ambiguous,
     fail,
     is_on,
-    screen_width,
+    prose_width,
     show_json,
     styler,
     unknown_project,
 )
 from tabstop.cli.snapshot import here_project
-from tabstop.core import agentproof, proof
+from tabstop.core import agentproof, proof, textclean
 from tabstop.core import view as views
 from tabstop.render.facts import proof_text
-from tabstop.render.grid import Grid, blocks, title, wrapped
+from tabstop.render.prose import Doc, Fact, Point
 from tabstop.render.text import printable
 from tabstop.store import refs
 
@@ -67,18 +67,34 @@ def check(db, name: str, as_json: bool) -> None:
 
 
 def print_check(name: str, found, note: str) -> None:
-    """The check's screen: a header and the one row, or one sentence when nothing, or only docs,
-    was edited."""
-    width, style = screen_width(), styler(emit.stdout())
-    row = proof_text(found, note)
+    """The check's screen: a header that is the answer, what to do when it needs you, then a hint.
+
+    With nothing, or only docs, edited it is one sentence.
+    """
+    doc = Doc(prose_width(), styler(emit.stdout()))
+    row = proof_text(found, "")
+    shown = printable(name)
     if row is None:
-        lead = f"Only docs edited in {name}" if found.only_docs else f"No edits recorded for {name}"
-        text_ = f"{lead}, so no test run is needed. "
-        emit.line("\n".join(wrapped(text_ + f"To see it, run tabstop status {name}.", width)))
+        lead = f"Only docs were edited in {shown}" if found.only_docs else f"No edits are recorded for {shown}"
+        doc.paragraph(f"{lead}, so no test run is needed.")
+        doc.hint(f"To see it, run tabstop status {shown}.")
+        emit.line(doc.render())
         return
-    state = "needs you" if row[0] == "!" else "ok"
-    top = title("check", [printable(name), state], width, style)
-    emit.line("\n".join(blocks(top, Grid(width, 0, style).sentence(row[1], row[0]))))
+    needs = row[0] == "!"
+    value = proof.sentence(found)
+    value = value[6:] if value.startswith("tests ") else value
+    facts = [Fact("tests", value, red=value.split(" on ")[0] if found.state == "failed" else "")]
+    if found.state == "failed" and found.failed:
+        names = textclean.clean(found.failed[0], "COMMAND")
+        more = f" and {len(found.failed) - 1} more" if len(found.failed) > 1 else ""
+        facts.append(Fact("test", names + more))
+    facts.append(Fact("state", "needs you" if needs else "ok", red="needs you" if needs else ""))
+    doc.header(shown, facts)
+    if needs:
+        again = "Run the tests again" if found.state == "failed" else "Run the tests"
+        doc.section("Needs you", [Point(f"{again} before saying the work is done.")], needs=True)
+    doc.hint(*(["Edits made by subagents are not counted here."] if note else []))
+    emit.line(doc.render())
 
 
 def report(outcome: dict, as_json: bool) -> None:

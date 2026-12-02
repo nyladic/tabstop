@@ -10,9 +10,9 @@ from tabstop.core.view import active_projects, view
 from tabstop.core.viewtypes import View
 from tabstop.store.refs import last_typed, script_projects
 
-from .facts import is_active, needs_you, problem_text, proof_item
+from .facts import is_active, needs_you, problem_text, verdict
 from .git import LAST_COMMIT_BUDGET, last_commit_of
-from .grid import MAX_WIDTH, Grid, blocks, name_column, point, project_name, title, wrapped
+from .prose import Doc, Fact, Point, with_stop
 from .notes import current_findings, last_active, latest_states, session_ends
 from .testview import proof_data
 from .text import (
@@ -27,6 +27,7 @@ from .text import (
     whole,
 )
 
+DEFAULT_WIDTH = 80
 MAX_OVERVIEW = 15
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 JSON_KEYS = (
@@ -157,36 +158,6 @@ def overview_rows(
     )
 
 
-def _facts(entries: list[dict], shown_: list[dict], day) -> list[str]:
-    needs = sum(entry["needs"] for entry in shown_)
-    facts = [f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"]
-    facts.append(counted(len(entries), "project"))
-    if needs:
-        facts.append(f"{needs} need{'' if needs > 1 else 's'} you")
-    return facts
-
-
-def _block(grid: Grid, db, entry: dict, name: str, today) -> list[str]:
-    if commit := entry["last_commit"]:
-        items = [
-            (
-                "last commit",
-                point(textclean.clean(commit["subject"], "COMMIT")),
-                commit["sha"],
-                day_word(commit["at"], today),
-            )
-        ]
-    elif entry["stopped"]:
-        label = state_label(entry["when"], today)
-        items = [(label, point(entry["state"]), "", day_word(entry["when"], today))]
-    else:
-        items = [("stopped at", entry["state"], "", day_word(entry["when"], today))]
-    row = proof_item(db, entry["key"])
-    if row and (entry["active"] or row[0] != "!"):  # a quiet project's old warning waits in status
-        items.append(row)
-    return grid.block(name, items)
-
-
 def _split_entries(entries: list[dict], most: int, everything: bool) -> tuple[list, list, list]:
     """Split projects into those left behind --all, those shown, and those past the cap."""
     if everything:
@@ -205,27 +176,57 @@ def overview(
     width: int | None = None,
     everything: bool = False,
 ) -> str:
-    """Show every project and where it stands, one block each, so nobody has to ask an AI.
+    """Show every project and where it stands, one point each, so nobody has to ask an AI.
 
-    Projects that need you come first. Test folders and projects with nothing to show wait behind
-    --all.
+    Projects that need you are listed again under "Needs you", last. Test folders and projects
+    with nothing to show wait behind --all.
     """
     seen = view(db, now)
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
     if not entries:
         return INSTALLED_NOTHING if _some_folder_on(db) else NOTHING
-    width = width or MAX_WIDTH
     hidden, listed, capped = _split_entries(entries, most, everything)
     attach_commits(db, seen, listed)
-    column = name_column([e["project"] for e in listed], width)
-    grid, day = Grid(width, column, style), now.astimezone().date()
-    groups = [
-        _block(grid, db, entry, project_name(entry["project"], column), day) for entry in listed
-    ]
-    fold = hidden + capped
+    day = now.astimezone().date()
+    today = day
+    doc = Doc(width or DEFAULT_WIDTH, style)
+    needing = sum(entry["needs"] for entry in listed)
+    count = str(len(entries))
+    facts = [Fact("date", f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}")]
+    if needing:
+        word = "needs" if needing == 1 else "need"
+        facts.append(Fact("projects", f"{count}, and {needing} {word} you", red=f"{needing} {word} you"))
+    else:
+        facts.append(Fact("projects", count))
+    doc.header("Tabstop", facts)
+    order = {id(entry): number for number, entry in enumerate(entries)}
+    points = [_point(entry, today) for entry in sorted(listed, key=lambda e: order[id(e)])]
+    doc.section("Where each project stopped", points)
+    needs = []
+    for entry in listed:
+        if entry["needs"]:
+            red, line = verdict(proof.read(db, entry["key"]))
+            needs.append(Point(line, head=printable(entry["project"]), red=red))
+    doc.section("Needs you", needs, needs=True)
+    hints = []
+    fold = len(hidden) + len(capped)
     if fold:
-        groups.append(wrapped(f"and {len(fold)} more in tabstop --all", width))
+        hints.append(f"{counted(fold, 'more project')} with tabstop --all.")
     if not listed:
-        groups.append(wrapped("Next, run tabstop --all.", width))
-    top = title("overview", _facts(entries, listed, day), width, style)
-    return "\n".join(blocks(top, *groups))
+        hints.append("Next, run tabstop --all.")
+    else:
+        hints.append("See one project with tabstop status <name>.")
+    doc.hint(*hints)
+    return doc.render()
+
+
+def _point(entry: dict, today) -> Point:
+    """One project's point: its name and day, then where it stopped in the note's own words."""
+    name = printable(entry["project"])
+    if commit := entry["last_commit"]:
+        subject = textclean.clean(commit["subject"], "COMMIT")
+        text = f"Nothing noted yet. The last commit is {commit['sha']}, {with_stop(subject)}"
+        return Point(text, head=name, head_tail=day_word(commit["at"], today))
+    when = day_word(entry["when"], today) if entry["when"] else ""
+    text = with_stop(entry["state"]) if entry["stopped"] else "Nothing noted yet."
+    return Point(text, head=name, head_tail=when)

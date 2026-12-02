@@ -22,7 +22,9 @@ COLOURS = {
     "ok": "32",
     "bad": "31",
     "code": "36",
+    "needs": "1;31",
 }
+BLUE = (91, 108, 255)  # the one colour Tabstop has, for section headings
 
 
 def ambiguous(command: str, name: str, matches: list[str], code: int = 2) -> NoReturn:
@@ -113,11 +115,26 @@ def colour_allowed(stream) -> bool:
     )
 
 
+def section_code() -> str:
+    """The escape for a section heading, bold with the blue the terminal can show.
+
+    24-bit colour when COLORTERM says so, else the nearest of 256 colours, else bold alone, since
+    the blue of a 16-colour terminal is unreadable on many dark themes.
+    """
+    if os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit"):
+        return "1;38;2;{};{};{}".format(*BLUE)
+    if "256color" in os.environ.get("TERM", ""):
+        return "1;38;5;63"
+    return "1"
+
+
 def styler(stream):
     """Colour only where colour_allowed, deciding for each stream on its own."""
     if not colour_allowed(stream):
         return render_text.plain
-    return lambda kind, text: f"\033[{COLOURS[kind]}m{text}\033[0m"
+    return lambda kind, text: (
+        f"\033[{section_code() if kind == 'section' else COLOURS[kind]}m{text}\033[0m"
+    )
 
 
 def match_style(stream):
@@ -204,6 +221,13 @@ def say_laid_out(text: str) -> None:
     """Print a screen that wrapped its own lines to the terminal, untouched. A line left long on
     purpose, such as a restore command, then wraps only on screen and still copies whole."""
     emit.line(text)
+
+
+def prose_width(stream=None) -> int:
+    """The width format D wraps to: the terminal's, or 80 when it cannot tell (a pipe, or none)."""
+    stream = stream or emit.stdout()
+    columns = shutil.get_terminal_size((80, 24)).columns or 80
+    return max(columns if stream.isatty() or os.environ.get("COLUMNS") else 80, 30)
 
 
 def screen_width(stream=None) -> int:

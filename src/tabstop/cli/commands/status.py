@@ -9,6 +9,7 @@ from tabstop.cli.output import (
     ambiguous,
     fail,
     is_on,
+    prose_width,
     screen_width,
     show_json,
     styler,
@@ -152,7 +153,7 @@ def status_screen(db, project: str, now: datetime, options: tuple, ctx=None) -> 
         project,
         now,
         styler(emit.stdout()),
-        screen_width(),
+        prose_width(),
         everything,
         tuple(sections),
         with_unclear,
@@ -262,7 +263,7 @@ def overview_command(db, as_json: bool, everything: bool) -> None:
                     db,
                     now,
                     style=styler(emit.stdout()),
-                    width=screen_width(),
+                    width=prose_width(),
                     everything=everything,
                 )
             )

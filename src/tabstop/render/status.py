@@ -9,9 +9,9 @@ from tabstop.core import proof, textclean
 from tabstop.core.viewtypes import Status, View
 from tabstop.store.refs import allowed_loaded
 
-from .facts import needs_you, problem_items, problem_text, proof_item
-from .git import changed_text, last_commit_of, latest_commits
-from .grid import MAX_WIDTH, Grid, blocks, point, title
+from .facts import needs_you, problem_text, verdict
+from .git import changes_of, last_commit_of, latest_commits
+from .prose import Doc, Fact, Point, with_stop
 from .messages import recent_messages
 from .notes import (
     HOUSEKEEPING,
@@ -23,19 +23,17 @@ from .notes import (
     standing,
     trail,
 )
-from .since import IN_SCOPE, activity_line, cutoff, from_codex, since_note, since_then, typed_since
+from .since import IN_SCOPE, activity_line, cutoff, from_codex, typed_since
 from .testview import count_sentence, every_run, proof_data, testruns
 from .text import (
-    cells,
     counted,
     day_word,
-    from_init,
     plain,
     printable,
     said,
-    state_label,
 )
 
+DEFAULT_WIDTH = 80
 MAX_STATUS_MESSAGES = 5
 COMMITS_SHOWN = 5
 NOTES_SHOWN = 5  # the newest decisions and rules shown before "and N more"
@@ -118,18 +116,7 @@ def printed_commits(commits: list[dict]) -> list[dict]:
     return [printed_commit(commit) or commit for commit in commits]
 
 
-def note_item(label: str, note: Status, today, marked: bool = False) -> tuple:
-    """A note's row: its text, then ID and day at the right."""
-    text = printable(said(note.text, note.session))
-    text += ", from init" if marked and from_init(note.text, note.session) else ""
-    return (label, point(text), note.ref, day_word(note.at, today))
-
-
-def note_items(label: str, notes: list[Status], today) -> list[tuple]:
-    return [note_item("" if number else label, note, today) for number, note in enumerate(notes)]
-
-
-def codex_item(db: sqlite3.Connection, project: str) -> list[tuple]:
+def codex_line(db: sqlite3.Connection, project: str) -> str:
     """For a project with Codex sessions, count the messages from them and say what they lack."""
     found = db.execute(
         "SELECT COUNT(*) FROM events WHERE project = ? AND session LIKE 'codex:%'"
@@ -137,18 +124,23 @@ def codex_item(db: sqlite3.Connection, project: str) -> list[tuple]:
         (project,),
     ).fetchone()[0]
     if not found:
-        return []
-    text = (
-        f"{counted(found, 'message')} from Codex sessions, tests and file changes come from Claude"
+        return ""
+    return (
+        f"{counted(found, 'message')} from Codex sessions. Tests and file changes come from "
+        "Claude sessions only."
     )
-    return [("codex", text + " sessions only")]
+
+
+def since_sentence(messages: int, codex: str, anchor: str) -> str:
+    """The messages typed after the note, as one sentence."""
+    return f"{counted(messages, 'message')} from you{codex} came after {anchor}."
 
 
 class _Screen:
-    """One project's status rows, in the order every view keeps."""
+    """One project's status as format D, built from the same facts every view keeps."""
 
-    def __init__(self, db, seen, project, now, grid, everything, sections, with_unclear):
-        self.db, self.seen, self.project, self.grid = db, seen, project, grid
+    def __init__(self, db, seen, project, now, doc, everything, sections, with_unclear):
+        self.db, self.seen, self.project, self.doc = db, seen, project, doc
         self.everything, self.with_unclear = everything, with_unclear
         self.notes = [n for n in seen.statuses if n.project == project]
         self.name = printable(seen.names.get(project, project))
@@ -174,15 +166,14 @@ class _Screen:
         """Whether this is the short first view: no section flag and no --all."""
         return not self.chosen and not self.everything
 
-    def capped(self, label: str, key: str) -> list[tuple]:
-        """A note section's newest rows, then "and N more" with the flag that lists it in full."""
-        notes = self.have[key]
-        shown_ = notes if self.full() else notes[:NOTES_SHOWN]
-        items = note_items(label, shown_, self.today)
-        if len(notes) > len(shown_):
-            more = f"and {len(notes) - len(shown_)} more in {self.command('--' + key, True)}"
-            items.append(("", more))
-        return items
+    def day(self, moment: str) -> str:
+        return day_word(moment, self.today) if moment else ""
+
+    def command(self, flag: str) -> str:
+        """The command that lists one section in full; a name with a leading dash follows `--`."""
+        if self.name.startswith("-"):
+            return f"tabstop status {flag} -- {shlex.quote(self.name)}"
+        return f"tabstop status {shlex.quote(self.name)} {flag}"
 
     def empty(self) -> bool:
         return not (
@@ -190,7 +181,7 @@ class _Screen:
             or self.history["total"]
             or self.found.state != "none"
             or self.problems()
-            or self.root_changes()
+            or self.root_changes()[0]
             or self.last_commit()
         )
 
@@ -202,17 +193,7 @@ class _Screen:
         shown_ = real_problems(mine) + (
             [f for f in mine if f.kind in HOUSEKEEPING] * self.everything
         )
-        # newest first, so the cap keeps the latest; a finding without a time sorts last
-        return [problem_text(f) for f in sorted(shown_, key=lambda f: f.at, reverse=True)]
-
-    def problem_rows(self, quoted: str) -> list[tuple]:
-        """Tabstop's own note problems as one counted line, in full only with --all. They are
-        about the notes' format, not the project, so --all is where they are read."""
-        found = self.problems()
-        if self.everything or not found:
-            return problem_items(found, quoted, None, point=False)
-        word = "note problem" if len(found) == 1 else "note problems"
-        return [("problem", f"{len(found)} {word}, listed by {self.command('--all')}")]
+        return [problem_text(f) for f in shown_]
 
     def last_commit(self) -> dict | None:
         """The newest commit, for a project with no stopped note; None when git cannot say."""
@@ -222,232 +203,188 @@ class _Screen:
             )
         return self.last
 
-    def root_changes(self) -> str:
-        return changed_text(self.root) if self.root else ""
-
-    def stopped(self) -> list[tuple]:
-        states = self.have["state"]
-        items: list[tuple]
-        if states:
-            items = [
-                (
-                    "" if number else state_label(states[0].at, self.today),
-                    point(printable(said(note.text, note.session))),
-                    "",
-                    self._day(note.at),
-                )
-                for number, note in enumerate(states)
-            ]
-        elif commit := self.last_commit():
-            items = [
-                (
-                    "last commit",
-                    point(textclean.clean(commit["subject"], "COMMIT")),
-                    commit["sha"],
-                    self._day(commit["at"]),
-                )
-            ]
-        else:
-            when = self._day(last_active(self.db, self.project))
-            items = [("stopped at", "nothing noted yet", "", when)]
-        since = since_then(self.db, self.seen, self.project, self.notes, states)
-        return items + ([("", since)] if since else [])
-
-    def _day(self, moment: str) -> str:
-        return day_word(moment, self.today) if moment else ""
-
-    def tests(self) -> list[tuple]:
-        first = proof_item(self.db, self.project)
-        items = [first] if first else []
-        label = "" if first else "tests"
-        if self.history["total"] == 0:
-            return items
-        every = testruns.history(self.db, self.project)
-        items.append((label, count_sentence(every, self.with_unclear)))
-        rows = every_run(every, self.today, self.with_unclear)
-        if self.full():
-            return items + rows
-        if len(rows) <= NOTES_SHOWN:
-            return items + rows
-        more = f"and {len(rows) - NOTES_SHOWN} more in {self.command('--tests', True)}"
-        return items + rows[:NOTES_SHOWN] + [("", more)]
-
-    def command(self, flag: str, full: bool = False) -> str:
-        """The command that lists one section, in full with `full`; a name with a leading dash
-        follows `--`. A tests command keeps --with-unclear, or the full list would show no rows."""
-        flags = flag
-        if full:
-            flags += " --with-unclear" * (self.with_unclear and flag == "--tests") + " --all"
-        if self.name.startswith("-"):
-            return f"tabstop status {flags} -- {shlex.quote(self.name)}"
-        return f"tabstop status {shlex.quote(self.name)} {flags}"
-
-    def commits(self) -> list[tuple]:
-        if not self.root:
-            return []
-        rows, total = latest_commits(self.root, None if self.full() else COMMITS_SHOWN)
-        items: list[tuple] = [
-            (
-                "" if number else "commits",
-                point(textclean.clean(row["subject"], "COMMIT")),
-                row["sha"],
-                self._day(row["at"]),
-            )
-            for number, row in enumerate(rows)
-        ]
-        if total > len(rows):
-            items.append(("", f"and {total - len(rows)} more in {self.command('--commits', True)}"))
-        return items
-
-    def progress(self, skip_stopped: bool = False) -> list[tuple]:
-        """Every standing now note, newest first, the newest 5 unless --all. With --all alone the
-        stopped rows already show the newest, so they are left out here."""
-        notes = self.all_states()
-        if skip_stopped:
-            held = {n.ref for n in self.have["state"]}
-            notes = [n for n in notes if n.ref not in held]
-        shown_ = notes if self.full() else notes[:NOTES_SHOWN]
-        items = note_items("now", shown_, self.today)
-        if len(notes) > len(shown_):
-            left = len(notes) - len(shown_)
-            items.append(("", f"and {left} more in {self.command('--progress', True)}"))
-        return items
+    def root_changes(self) -> tuple[str, str]:
+        if "changes" not in self.__dict__:
+            self.changes = changes_of(self.root) if self.root else ("", "")
+        return self.changes
 
     def all_states(self) -> list[Status]:
         found = [n for n in self.notes if n.type == "state" and n.status == "standing"]
-        return found[::-1]  # the reducer's order is time, then position in the reply
+        return sorted(found, key=lambda n: (n.at, n.ref), reverse=True)
 
-    def problem_list(self) -> list[tuple]:
-        """The --problems rows, the newest 5 unless --all."""
+    def trail_notes(self) -> list[Status]:
+        """The notes of the session that noted last, newest first, else the stopped note."""
+        shown_, _ = trail(self.notes, self.now)
+        return shown_ or list(self.have["state"])
+
+    def needs(self) -> bool:
+        return needs_you(self.db, self.project, self.now, self.found)
+
+    # sections -----------------------------------------------------------------------------
+
+    def text(self, note: Status) -> str:
+        return with_stop(printable(said(note.text, note.session)))
+
+    def points(self, notes: list[Status], dated: bool) -> list[Point]:
+        return [Point(self.text(n), tail=self.day(n.at) if dated else "") for n in notes]
+
+    def capped(self, notes: list, flag: str) -> tuple[list, str]:
+        """The notes a list shows and the hint for those it leaves out."""
+        shown_ = notes if self.full() else notes[:NOTES_SHOWN]
+        left = len(notes) - len(shown_)
+        return shown_, f"{counted(left, 'more note')} with {self.command(flag + ' --all')}." if left else ""
+
+    def header(self, answer: Status | None, commit: dict | None) -> None:
+        facts: list[Fact] = []
+        if answer:
+            facts.append(Fact("stopped", self.day(answer.at)))
+        elif commit:
+            facts.append(Fact("stopped", self.day(commit["at"])))
+        else:
+            when = self.day(last_active(self.db, self.project))
+            facts += [Fact("stopped", when)] if when else []
+        branch, dirty = self.root_changes()
+        facts += [Fact("branch", branch)] if branch else []
+        facts += [Fact("changes", dirty)] if dirty else []
+        if self.needs() and not self.chosen:
+            facts.append(Fact("state", "needs you", red="needs you"))
+        self.doc.header(self.name, facts)
+
+    def answer(self, answer: Status | None, commit: dict | None, shown_: list[Status]) -> None:
+        if answer:
+            line = self.text(answer)
+        elif commit:
+            subject = textclean.clean(commit["subject"], "COMMIT")
+            line = f"Nothing noted yet. The last commit is {commit['sha']}, {with_stop(subject)}"
+        else:
+            line = "Nothing noted yet."
+        under = ""
+        found = cutoff(self.notes, shown_)
+        if found is not None and answer:
+            since, anchor = found
+            typed = typed_since(self.db, self.project, since)
+            if typed:
+                codex = from_codex(self.db, self.project, since)
+                under = since_sentence(typed, codex, anchor)
+        self.doc.paragraph(line, dim_under=under)
+
+    def earlier(self, shown_: list[Status]) -> None:
+        if len(shown_) < 2:
+            return
+        today = self.day(shown_[0].at) == "today"
+        heading = "Earlier today" if today else "Earlier in that session"
+        self.doc.section(heading, self.points(shown_[1:], dated=not today))
+
+    def decisions(self) -> str:
+        """The decisions section, today's alone in the short view. Returns the hint for the rest."""
+        notes = self.have["decisions"]
+        if self.short():
+            todays = [n for n in notes if self.day(n.at) == "today"]
+            self.doc.section("Decided today", self.points(todays[:NOTES_SHOWN], dated=False))
+            return ""
+        shown_, more = self.capped(notes, "--decisions")
+        self.doc.section("Decided", self.points(shown_, dated=True))
+        return more
+
+    def listing(self, heading: str, key: str, flag: str) -> str:
+        shown_, more = self.capped(self.have[key], flag)
+        self.doc.section(heading, self.points(shown_, dated=True))
+        return more
+
+    def progress(self) -> str:
+        notes = self.all_states()
+        shown_, more = self.capped(notes, "--progress")
+        self.doc.section("Progress", self.points(shown_, dated=True))
+        return more
+
+    def commits(self) -> str:
+        if not self.root:
+            return ""
+        rows, total = latest_commits(self.root, None if self.full() else COMMITS_SHOWN)
+        points = [
+            Point(
+                with_stop(textclean.clean(row["subject"], "COMMIT")),
+                tail=f"{self.day(row['at'])} \u00b7 {row['sha']}",
+            )
+            for row in rows
+        ]
+        self.doc.section("Commits", points)
+        left = total - len(rows)
+        return f"{counted(left, 'more commit')} with {self.command('--commits --all')}." if left else ""
+
+    def tests(self) -> str:
+        if not self.history["total"]:
+            return ""
+        every = testruns.history(self.db, self.project)
+        rows = every_run(every, self.today, self.with_unclear)
+        shown_ = rows if self.full() or len(rows) <= NOTES_SHOWN else rows[:NOTES_SHOWN]
+        points = [
+            Point(
+                run[1],
+                tail=f"{run[2]} \u00b7 {run[3]}",
+            )
+            for run in shown_
+        ]
+        self.doc.section("Test runs", points)
+        more = (
+            f"{counted(len(rows) - len(shown_), 'more run')} with {self.command('--tests --all')}. "
+            if len(shown_) < len(rows)
+            else ""
+        )
+        return more + with_stop(count_sentence(every, self.with_unclear))
+
+    def problems_section(self) -> None:
         found = self.problems()
         shown_ = found if self.full() else found[:NOTES_SHOWN]
-        items = self.needs_row() + problem_items(shown_, shlex.quote(self.name), None, point=False)
-        if len(found) > len(shown_):
-            left = len(found) - len(shown_)
-            items.append(("", f"and {left} more in {self.command('--problems', True)}"))
-        return items
+        self.doc.section("Problems", [Point(with_stop(text)) for text in shown_])
 
-    def trail_rows(self) -> tuple[list[tuple], list[Status], list[Status]]:
-        shown_, other = trail(self.notes, self.now)
-        if not shown_:
-            return self.stopped(), [], []
-        rows = [
-            (
-                "" if number else state_label(shown_[0].at, self.today),
-                point(printable(said(note.text, note.session))),
-                "",
-                self._day(note.at),
-            )
-            for number, note in enumerate(shown_)
-        ]
-        return rows, shown_, other
+    def needs_section(self, problems: bool) -> None:
+        points: list[Point] = []
+        if self.needs():
+            red, line = verdict(self.found)
+            points.append(Point(line, red=red))
+        found = self.problems() if problems else []
+        if found:
+            word = "note has a problem" if len(found) == 1 else "notes have problems"
+            more = f"See {self.command('--all')}."
+            points.append(Point(f"{len(found)} {word}. {more}"))
+        self.doc.section("Needs you", points, needs=True)
 
-    def needs_row(self) -> list[tuple]:
-        if not needs_you(self.db, self.project, self.now, self.found):
-            return []
-        what = proof.sentence(self.found)
-        when = self._day(self.found.run_at or self.found.edited_at or "")
-        return [("needs you", f"{self.name}, {what}", "", when)] if what else []
-
-    def more_row(self, shown_: list[Status], other: list[Status]) -> list[tuple]:
-        """One line of what the short view leaves out, each count with the flag that lists it."""
-        states = len(self.all_states())
-        commits = latest_commits(self.root, COMMITS_SHOWN)[1] if self.root else 0
-        counts = [
-            ("--progress", max(states - len(shown_), 0)),
-            ("--decisions", len(self.have["decisions"])),
-            ("--rules", len(self.have["rules"])),
-            ("--commits", commits),
-            ("--tests", self.history["total"]),
-            ("--problems", len(real_problems(self.own_findings()))),
-        ]
-        parts = [f"{number} {flag}" for flag, number in counts if number]
-        if other:
-            word = counted(len(other), "note")
-            parts.insert(0, f"{word} from another session today in --progress")
-        if not parts:
-            return []
-        # one unit per count and one for the way to everything, so a line break never splits one
-        units = [f"{part}," for part in parts] + ["and --all for everything"]
-        room = max(self.grid.width - self.grid.start, 1)
-        lines: list[str] = []
-        for unit in units:
-            if lines and cells(lines[-1]) + 1 + cells(unit) <= room:
-                lines[-1] += " " + unit
-            else:
-                lines.append(unit)
-        return [("more" if number == 0 else "", line) for number, line in enumerate(lines)]
-
-    def since_row(self) -> list[tuple]:
-        """The messages typed after the newest note, as 0.3.1 said it, only when there are some."""
-        found = cutoff(self.notes, self.have["state"])
-        if found is None:
-            return []
-        since, anchor = found
-        typed = typed_since(self.db, self.project, since)
-        if not typed:
-            return []
-        return [
-            ("", since_note(typed, codex=from_codex(self.db, self.project, since), anchor=anchor))
-        ]
-
-    def changed_row(self) -> list[tuple]:
-        """Uncommitted files and their branch, only when there are some."""
-        text = self.root_changes()
-        return [("changed", text)] if text and not text.startswith("no uncommitted") else []
-
-    def short_groups(self) -> list[list[tuple]]:
-        rows, shown_, other = self.trail_rows()
-        if shown_:
-            rows = rows + self.since_row()
-        out = [rows, self.needs_row(), self.changed_row(), self.more_row(shown_, other)]
-        return [group for group in out if group]
-
-    def groups(self) -> list[list[tuple]]:
-        if self.short():
-            return self.short_groups()
-        quoted = shlex.quote(self.name)
-        sections: list[tuple[str, list]] = [
-            (
-                "progress",
-                self.progress(skip_stopped=not self.chosen)
-                if self.wanted_flag("progress") or not self.chosen
-                else [],
-            ),
-            ("stopped", self.stopped() if not self.chosen else []),
-            ("tests", self.tests() if self.wanted("tests") else []),
-            ("problem", self.problem_rows(quoted) if not self.chosen else []),
-            ("problems", self.problem_list() if self.wanted_flag("problems") else []),
-            ("decisions", self.capped("decided", "decisions") if self.wanted("decisions") else []),
-            ("rules", self.capped("rule", "rules") if self.wanted("rules") else []),
-            (
-                "changed",
-                [("changed", self.root_changes())]
-                if self.root_changes() and not self.chosen
-                else [],
-            ),
-            ("commits", self.commits() if self.wanted("commits") else []),
-            ("codex", codex_item(self.db, self.project) if not self.chosen else []),
-        ]
-        out: list[list[tuple]] = []
-        for _, items in sections:
-            if items:
-                out.append(items)
-        return out
-
-    def facts(self) -> list[str]:
-        facts = [self.name]
-        if self.chosen:
-            return facts
-        if needs_you(self.db, self.project, self.now, self.found):
-            facts.append("needs you")
-        return facts
-
-    def render(self, style) -> str:
+    def render(self) -> str:
         if self.empty():
             return f"Nothing recorded for {self.name} yet. To see your projects, run tabstop."
-        top = title("status", self.facts(), self.grid.width, style)
-        return "\n".join(blocks(top, *(self.grid.block("", group) for group in self.groups())))
+        hints: list[str] = []
+        if self.chosen:
+            self.header(None, None)
+            for key, put in (
+                ("progress", self.progress),
+                ("problems", lambda: self.problems_section() or ""),
+                ("decisions", self.decisions),
+                ("rules", lambda: self.listing("Rules", "rules", "--rules")),
+                ("commits", self.commits),
+                ("tests", self.tests),
+            ):
+                if key in self.chosen:
+                    hints.append(put())
+            self.doc.hint(*[h for h in hints if h])
+            return self.doc.render()
+        shown_ = self.trail_notes()
+        answer = shown_[0] if shown_ else None
+        commit = None if answer else self.last_commit()
+        self.header(answer, commit)
+        self.answer(answer, commit, shown_)
+        self.earlier(shown_)
+        hints.append(self.decisions())
+        if self.short():
+            hints.append("Every decision, rule, commit and test run with --all.")
+        else:
+            hints.append(self.listing("Rules", "rules", "--rules"))
+            hints += [self.commits(), self.tests()]
+            self.problems_section()
+            hints.append(codex_line(self.db, self.project))
+        self.needs_section(problems=bool(self.problems()) and self.short())
+        self.doc.hint(*[h for h in hints if h])
+        return self.doc.render()
 
 
 def status_view(
@@ -461,12 +398,12 @@ def status_view(
     with_unclear: bool = False,
     ctx=None,
 ) -> str:
-    """Show a project for a person: where it stopped, what needs you, then every row it has.
+    """Show a project for a person: where it stopped, what else happened, then what needs you.
 
-    `everything` also lists Tabstop's own housekeeping notes; `sections` names the only sections
-    to print.
+    `everything` also lists Tabstop's own housekeeping notes and every row; `sections` names the
+    only sections to print.
     """
     seen, project = project_seen(db, project, now, ctx)
-    grid = Grid(width or MAX_WIDTH, 0, style)
-    screen = _Screen(db, seen, project, now, grid, everything, sections, with_unclear)
-    return screen.render(style)
+    doc = Doc(width or DEFAULT_WIDTH, style)
+    screen = _Screen(db, seen, project, now, doc, everything, sections, with_unclear)
+    return screen.render()

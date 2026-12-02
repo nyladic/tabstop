@@ -26,6 +26,8 @@ from test_output import Screen, plain
 from test_resume import Trace
 from test_runs import PYTEST_BAD, call, result
 
+FAILED = PYTEST_BAD.replace("FAILED t.py::a", "FAILED tests/test_limit.py::test_limit")
+
 ESC = "\x1b["
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "prose_json"
 TRUE = f"{ESC}1;38;2;91;108;255m"
@@ -38,17 +40,26 @@ DIM = f"{ESC}2m"
 class Format(Screen):
     """A project named shop with notes, driven through the real command."""
 
-    def project(self, state=("Checkout page works and tests pass",), decided=(), failing=False):
-        folder = self.repo(commits=1)
+    name = "shop"
+
+    def project(
+        self, state=("Checkout page works and tests pass",), decided=(), failing=False, bare=False
+    ):
+        # a failing run is only read for a folder that is not a checkout, as test_proof does
+        bare = bare or failing
+        folder = "/work/alpha" if bare else self.repo(commits=1)
+        self.name = "alpha" if bare else "shop"
         file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
         for text in state:
             file.ai(f"tabstop now: {text}")
         for text in decided:
             file.ai(f"tabstop decided: {text}")
         if failing:
-            file.tool_edit("Edit", f"{folder}/f.py")
-            call(file, "pytest -q", "t1")
-            result(file, "t1", PYTEST_BAD, error=True)
+            tests = FakeSession(self.root, "t", cwd=str(folder), at=RECENT)
+            tests.typed("go")
+            tests.tool_edit("Edit", f"{folder}/f.py")
+            call(tests, "pytest -q", "t1")
+            result(tests, "t1", FAILED, error=True)
         return folder
 
     def out(self, *arguments, columns=80, **env):
@@ -114,9 +125,9 @@ class Status(Format):
 
     def test_needs_you_comes_last_before_the_hint(self):
         self.project(failing=True)
-        lines = self.out("status", "shop")
+        lines = self.out("status", self.name)
         at = self.heading_at(lines, "Needs you")
-        self.assertTrue(lines[at + 2].startswith("1. Tests failed on "), lines[at + 2])
+        self.assertTrue(lines[at + 2].startswith("1. Tests failed "), lines[at + 2])
         self.assertTrue(lines[at + 2].endswith("Run them again."), lines[at + 2])
         self.assertEqual(lines[at + 3], "")
         self.assertEqual(len(lines) - at, 5, lines[at:])
@@ -124,7 +135,7 @@ class Status(Format):
 
     def test_a_long_point_wraps_under_its_first_letter(self):
         words = " ".join(f"word{n}" for n in range(30))
-        self.project(state=("Short answer", f"Earlier {words}"))
+        self.project(state=(f"Earlier {words}", "Short answer"))
         lines = self.out("status", "shop", columns=40)
         first = next(i for i, line in enumerate(lines) if line.startswith("1. Earlier"))
         end = first
@@ -177,37 +188,37 @@ class Colour(Format):
         )
 
     def test_truecolor_headings(self):
-        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
+        raw = self.run_colour("status", self.name, COLORTERM="truecolor")
         self.assertIn(f"{TRUE}Earlier today{ESC}0m", raw)
         self.assertEqual(
-            self.run_colour("status", "shop", COLORTERM="24bit").count(TRUE), raw.count(TRUE)
+            self.run_colour("status", self.name, COLORTERM="24bit").count(TRUE), raw.count(TRUE)
         )
 
     def test_256_colour_headings(self):
-        raw = self.run_colour("status", "shop", TERM="xterm-256color")
+        raw = self.run_colour("status", self.name, TERM="xterm-256color")
         self.assertIn(f"{C256}Earlier today{ESC}0m", raw)
         self.assertNotIn("38;2;", raw)
 
     def test_sixteen_colour_headings_are_bold_with_no_colour(self):
-        raw = self.run_colour("status", "shop", TERM="xterm")
+        raw = self.run_colour("status", self.name, TERM="xterm")
         self.assertIn(f"{BOLD}Earlier today{ESC}0m", raw)
         self.assertNotIn("38;", raw)
 
     def test_needs_you_and_failures_are_red(self):
-        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
+        raw = self.run_colour("status", self.name, COLORTERM="truecolor")
         self.assertIn(f"{RED}Needs you{ESC}0m", raw)
-        self.assertIn(f"{RED}Tests failed{ESC}0m on ", raw)
+        self.assertIn(f"{ESC}31mTests failed{ESC}0m ", raw)
 
     def test_name_is_bold_and_labels_are_grey(self):
-        raw = self.run_colour("status", "shop", COLORTERM="truecolor")
-        self.assertTrue(raw.startswith(f"{BOLD}shop{ESC}0m\n"), repr(raw[:40]))
+        raw = self.run_colour("status", self.name, COLORTERM="truecolor")
+        self.assertTrue(raw.startswith(f"{BOLD}{self.name}{ESC}0m\n"), repr(raw[:40]))
         self.assertIn(f"{DIM}stopped   {ESC}0m", raw)
         self.assertIn(f"{DIM}Every decision", raw)
 
     def test_no_escapes_with_no_color_dumb_terminal_or_a_pipe(self):
-        self.assertNotIn("\x1b", self.run_colour("status", "shop", NO_COLOR="1"))
-        self.assertNotIn("\x1b", self.run_colour("status", "shop", TERM="dumb"))
-        piped = self.run_tabstop("status", "shop", tty=False)
+        self.assertNotIn("\x1b", self.run_colour("status", self.name, NO_COLOR="1"))
+        self.assertNotIn("\x1b", self.run_colour("status", self.name, TERM="dumb"))
+        piped = self.run_tabstop("status", self.name, tty=False)
         self.assertNotIn("\x1b", piped.stdout)
 
     def test_search_still_marks_the_match(self):
@@ -217,13 +228,13 @@ class Colour(Format):
 
 class Overview(Format):
     def test_overview_lists_each_project_as_one_point(self):
-        self.project()
+        self.project(bare=True)
         lines = self.out()
         self.assertEqual(lines[0], "Tabstop")
         self.assertTrue(re.match(r"^date      \w{3} \d+ \w{3}$", lines[1]), lines[1])
         self.assertIn("projects  1", lines)
         at = self.heading_at(lines, "Where each project stopped")
-        self.assertEqual(lines[at + 2], "1. shop  today")
+        self.assertEqual(lines[at + 2], "1. alpha  today")
         self.assertEqual(lines[at + 3], "   Checkout page works and tests pass.")
         self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
 
@@ -232,25 +243,25 @@ class Overview(Format):
         lines = self.out()
         self.assertIn("projects  1, and 1 needs you", lines)
         at = self.heading_at(lines, "Needs you")
-        self.assertEqual(lines[at + 2], "1. shop")
-        self.assertTrue(lines[at + 3].startswith("   Tests failed on "), lines[at + 3])
+        self.assertEqual(lines[at + 2], f"1. {self.name}")
+        self.assertTrue(lines[at + 3].startswith("   Tests failed "), lines[at + 3])
         self.assertTrue(lines[at + 3].endswith("Run them again."))
         self.assertEqual(lines[-1], "See one project with tabstop status <name>.")
 
     def test_passing_tests_are_not_repeated(self):
-        self.project()
+        self.project(bare=True)
         self.assertNotIn("tests", "\n".join(self.out()).lower().replace("tests pass", ""))
 
 
 class Check(Format):
     def test_a_failure_is_a_header_and_one_instruction(self):
         self.project(failing=True)
-        done = self.run_tabstop("check", "shop", tty=False)
+        done = self.run_tabstop("check", self.name, tty=False)
         self.assertEqual(done.returncode, 1)
         lines = done.stdout.splitlines()
-        self.assertEqual(lines[0], "shop")
-        self.assertTrue(lines[1].startswith("tests     failed on "), lines[1])
-        self.assertTrue(lines[2].startswith("test      "), lines[2])
+        self.assertEqual(lines[0], self.name)
+        self.assertTrue(lines[1].startswith("tests     failed "), lines[1])
+        self.assertEqual(lines[2], "test      test_limit")
         self.assertEqual(lines[3], "state     needs you")
         at = self.heading_at(lines, "Needs you")
         self.assertEqual(
@@ -258,15 +269,16 @@ class Check(Format):
         )
 
     def test_a_pass_has_no_needs_you_section(self):
-        folder = self.repo(commits=1)
-        file = FakeSession(self.root, "s1", cwd=str(folder), at=RECENT)
+        folder = "/work/alpha"
+        file = FakeSession(self.root, "s1", cwd=folder, at=RECENT)
+        file.typed("go")
         file.tool_edit("Edit", f"{folder}/f.py")
         from test_runs import PYTEST_OK
 
         call(file, "pytest -q", "t1")
         result(file, "t1", PYTEST_OK)
-        lines = self.out("check", "shop")
-        self.assertEqual(lines[0], "shop")
+        lines = self.out("check", "alpha")
+        self.assertEqual(lines[0], "alpha")
         self.assertTrue(lines[1].startswith("tests     passed after the last edit"), lines[1])
         self.assertIn("state     ok", lines)
         self.assertNotIn("Needs you", lines)
@@ -454,7 +466,7 @@ class JsonUnchanged(Format):
         file.ai("tabstop now: Cart totals are fixed")
         file.tool_edit("Edit", f"{folder}/cart.py")
         call(file, "pytest -q", "t1")
-        result(file, "t1", PYTEST_BAD, error=True)
+        result(file, "t1", FAILED, error=True)
 
     def test_json_matches_the_033_golden_files(self):
         self.build()
