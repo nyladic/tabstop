@@ -99,14 +99,14 @@ class Detail(Trace):
         newer = self.snap(main.session, run.agent, at=RECENT + timedelta(minutes=9))
         self.write(older, newer)
         lines = self.lines(run.id)
-        snapshot = [line for line in lines if line.startswith("snapshot")]
-        self.assertEqual(len(snapshot), 1, lines)
-        self.assertIn("alpha · main", snapshot[0])
-        self.assertIn(SNAP_A[:7], snapshot[0])
-        self.assertNotIn(SNAP_B[:7], "\n".join(lines))
-        restore = [line for line in lines if line.startswith("restore")]
+        start = lines.index("Saved work") + 1
+        saved = lines[start : lines.index("", start)]
         command = f"agent-snapshot restore {main.session}/{run.agent} /work/alpha-{run.id}"
-        self.assertEqual(restore, [f"restore     {command}"])
+        self.assertEqual(len(saved), 2, lines)  # one repo, so one point and its command
+        self.assertRegex(saved[0], r"^1\. alpha on main, today \d\d:\d\d$")
+        self.assertEqual(saved[1], f"   {command}")
+        self.assertNotIn("on old", "\n".join(lines))  # the older snapshot's branch is not shown
+        self.assertNotIn(SNAP_B[:7], "\n".join(lines))
         found = self.entry(run)["snapshots"]
         self.assertTrue(found["known"])
         self.assertEqual(found["outside"], 0)
@@ -119,20 +119,22 @@ class Detail(Trace):
     def test_missing_trace_changes_nothing(self):
         _, run = self.world()
         lines = self.lines(run.id)
-        self.assertFalse([line for line in lines if line.startswith(("snapshot", "restore"))])
+        self.assertNotIn("Saved work", lines)
         self.assertEqual(self.entry(run)["snapshots"], {"known": False, "repos": [], "outside": 0})
 
     def test_no_line_says_so(self):
         main, run = self.world()
         self.write(self.snap(main.session, "someoneelse0000000"))
-        self.assertIn("snapshot    none recorded for this run", self.lines(run.id))
+        lines = self.lines(run.id)
+        self.assertEqual(lines[lines.index("Saved work") + 1], "1. None recorded for this run.")
         self.assertEqual(self.entry(run)["snapshots"], {"known": True, "repos": [], "outside": 0})
 
     def test_a_gone_store_is_said(self):
         main, run = self.world()
         self.write(self.snap(main.session, run.agent, store=self.dir / "gone.git"))
-        found = [line for line in self.lines(run.id) if line.startswith("snapshot")]
-        self.assertIn("its store is gone", found[0])
+        found = [line for line in self.lines(run.id) if "its store is gone" in line]
+        self.assertEqual(len(found), 1)
+        self.assertIn("cannot be restored", found[0])
 
 
 class Join(Trace):
@@ -163,7 +165,7 @@ class Join(Trace):
         )
         out = self.agents(run.id).stdout + self.agents(run.id, "--json").stdout
         self.assertNotIn("secret", out)
-        self.assertIn("snapshot    1 repo in folders you ignored", out)
+        self.assertIn("2. 1 repo in folders you ignored", out)
         found = self.entry(run)["snapshots"]
         self.assertEqual((len(found["repos"]), found["outside"]), (1, 1))
         # the hidden repo has its own store, so agent-snapshot restore could pick it
@@ -324,8 +326,7 @@ class Resume(Trace):
             lines = (
                 regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode()).replace("\r\n", "\n").splitlines()
             )
-            shown = f"restore     {command}" if arguments[0] == "agents" else f"   {command}"
-            self.assertIn(shown, lines, arguments)
+            self.assertIn(f"   {command}", lines, arguments)
 
     def test_resume_json(self):
         main, run = self.world()

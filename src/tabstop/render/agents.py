@@ -7,8 +7,8 @@ from tabstop.core import textclean
 from tabstop.core.clock import at_stamp, stamp
 from tabstop.core.viewtypes import parse_known, parse_time
 from tabstop.render import text
-from tabstop.render.prose import Doc, Fact, Point
-from tabstop.render.text import counted, pad, printable, wrap_cells
+from tabstop.render.prose import Doc, Fact, Point, with_stop
+from tabstop.render.text import counted, printable
 
 WIDTH = 96
 ROWS = 3
@@ -293,29 +293,6 @@ def worktree_line(entry: dict) -> str:
     return "project root" if not name or name == entry["project"] else printable(name)
 
 
-def listed(names: list[str], command: str, hint, everything: bool = False) -> str:
-    if everything or len(names) <= ROWS:
-        return ", ".join(names)
-    return f"{', '.join(names[:ROWS])} and {len(names) - ROWS} more in {hint(command)}"
-
-
-def edited_line(entry: dict, hint, everything: bool = False) -> str:
-    if not entry["edits"]["known"]:
-        return "not read for Codex"
-    found = entry["edits"]
-    away = found.get("outside") or 0
-    line = listed(found["files"], f"tabstop agents {entry['id']} --all", hint, everything)
-    outside = f"{counted(away, 'edit')} outside {'the project' if line else 'it'}"
-    notes = [outside] if away else []
-    notes += [
-        f"{counted(found[key], 'call')} {words}"
-        for key, words in (("failed", "failed"), ("pending", "has no result"))
-        if found[key]
-    ]
-    line = line or ("none in the project" if away else "none")
-    return " · ".join([line, *notes])
-
-
 def changes_line(entry: dict) -> str:
     found = entry["changes"]
     if not found["known"]:
@@ -393,93 +370,98 @@ def parent_line(entry: dict, rows: dict) -> str:
     return f"{kind} {entry['parent']}"
 
 
-def labelled(shown: list[tuple[str, str]], room: int | None) -> list[str]:
-    """One labelled line each, wrapped under its label. A restore command is never wrapped, so it
-    copies whole."""
-    lines = []
-    for label, value in shown:
-        whole = label == "restore" or not room
-        parts = [value] if whole or not room else wrap_cells(value, room - LABEL_WIDTH)
-        lines.append((pad(label, LABEL_WIDTH) + parts[0]).rstrip())
-        lines += [" " * LABEL_WIDTH + part for part in parts[1:]]
-    return lines
+def edit_points(entry: dict, everything: bool) -> tuple[list[Point], str]:
+    """The Edits section's points, then the hint for the files left out."""
+    found = entry["edits"]
+    if not found["known"]:
+        return [Point("Not read for Codex.")], ""
+    away = found.get("outside") or 0
+    files = found["files"]
+    shown_ = files if everything else files[:ROWS]
+    points = [Point(printable(name)) for name in shown_] or [Point("None in the project.")]
+    if away:
+        points.append(Point(f"{counted(away, 'edit')} outside the project."))
+    for key, words in (("failed", "failed"), ("pending", "has no result")):
+        if found[key]:
+            points.append(Point(f"{counted(found[key], 'call')} {words}."))
+    left = len(files) - len(shown_)
+    more = f"{left} more files with tabstop agents {entry['id']} --all." if left else ""
+    return points, more
 
 
-def snapshot_words(repo: dict, today) -> str:
-    """One repo's last snapshot, as its folder, branch, time and short id."""
-    name = printable(textclean.folder_name(repo["repo"]))
-    parts = [name, printable(repo["branch"] or "no branch"), when_of(repo["at"], today)]
-    parts.append(repo["short"])
-    if not repo["store_present"]:
-        parts.append("its store is gone, so it cannot be restored")
-    return " · ".join(parts)
+def commit_points(entry: dict) -> list[Point]:
+    if entry["tool"] == "codex":
+        return [Point("Not read for Codex.")]
+    points = [Point(f"Recorded commit {c['sha']}.") for c in entry["recorded_commits"]]
+    points = points or [Point("None recorded.")]
+    changes = changes_line(entry)
+    if changes != "none":
+        points.append(Point(with_stop(changes[:1].upper() + changes[1:])))
+    return points
 
 
-def snapshot_lines(entry: dict, today) -> list[tuple[str, str]]:
-    """The run's last snapshot per repo and its restore command. With no trace file there are
-    none, and with no line for the run it says so."""
-    found = entry.get("snapshots")
-    if not found or not found["known"]:
-        return []
-    if not found["repos"] and not found["outside"]:
-        return [("snapshot", "none recorded for this run")]
-    shown = []
-    for repo in found["repos"]:
-        shown.append(("snapshot", snapshot_words(repo, today)))
-        if repo["store_present"]:
-            shown.append(("restore", printable(repo["restore"])))
-    if found["outside"]:
-        more = counted(found["outside"], "repo")
-        shown.append(("snapshot", f"{more} in folders you ignored"))
-    return shown
+def test_points(entry: dict) -> list[Point]:
+    line = tests_line(entry)
+    first = line[:1].upper() + line[1:]
+    red = "Failed" if first.startswith("Failed") else ""
+    return [Point(with_stop(first), red=red)]
+
+
+def children_words(entry: dict, everything: bool) -> str:
+    names = entry["children"]
+    if everything or len(names) <= ROWS:
+        return ", ".join(names)
+    return f"{', '.join(names[:ROWS])} and {len(names) - ROWS} more"
 
 
 def detail_view(
-    entry: dict, listing, after, today, style, hint, width: int | None = None, everything=False
+    entry: dict, listing, after, today, style, width: int | None = None, everything=False
 ) -> str:
-    """Every fact behind one run's row, one labelled line each."""
+    """One run as format D, a header of its facts, then its edits, commits, tests and saved work."""
+    from tabstop.render.resume import saved_work
+
     codex = entry["tool"] == "codex"
     tokens = entry["tokens"]
     by = "Codex" if codex else "Claude Code"
-    shown = [
-        (
-            "status",
-            WHY.get(entry["reason"]) or quiet_status(entry),
-        ),
-        ("ran", ran_line(entry, today)),
-        ("parent", parent_line(entry, listing.rows)),
-        ("worktree", worktree_line(entry)),
-        ("edited", edited_line(entry, hint, everything)),
-        ("changes", changes_line(entry)),
-        (
-            "commits",
-            "not read for Codex"
-            if codex
-            else (
-                ", ".join(f"recorded commit {c['sha']}" for c in entry["recorded_commits"])
-                or "none recorded"
-            ),
-        ),
-        ("tests", tests_line(entry)),
-        ("tokens", f"{tokens['total']:,}, recorded by {by}" if tokens["known"] else "not recorded"),
-        ("children", ", ".join(entry["children"]) or "none"),
+    doc = Doc(width or 80, style)
+    why = WHY.get(entry["reason"]) or quiet_status(entry)
+    facts = [
+        Fact("project", printable(entry["project"] or "no project")),
+        Fact("asked", textclean.clean(entry["task"], "NOTE")),
+        Fact("status", why.replace(" because ", ", ", 1)),
+        Fact("ran", ran_line(entry, today)),
     ]
-    facts = [entry["id"], printable(entry["type"]), entry["project"] or "no project"]
-    head = style("heading", "Tabstop") + style(
-        "dim", "".join(f" · {part}" for part in ["agents", *facts])
-    )
-    room = None if width is None else min(width, WIDTH)
-    task = textclean.clean(entry["task"], "NOTE")
-    lines = [head, "", *(wrap_cells(task, room) if room else [task]), ""]
-    lines += labelled(shown, room) + labelled(snapshot_lines(entry, today), room)
-    notes = []
+    parent = parent_line(entry, listing.rows)
+    facts += [Fact("parent", parent)] if parent != "none" else []
+    facts.append(Fact("worktree", worktree_line(entry)))
+    if tokens["known"]:
+        facts.append(Fact("tokens", f"{tokens['total']:,}, recorded by {by}"))
+    if entry["children"]:
+        facts.append(Fact("children", children_words(entry, everything)))
+    doc.header(f"{kind_word(entry)} {entry['id']}", facts)
+    edits, more = edit_points(entry, everything)
+    doc.section("Edits", edits)
+    doc.section("Commits", commit_points(entry))
+    doc.section("Tests", test_points(entry))
+    saved = saved_work(entry, today)
+    found = entry.get("snapshots")
+    if found and found["known"] and not saved:
+        saved = [Point("None recorded for this run.")]
+    doc.section("Saved work", saved)
+    hints = [more] if more else []
+    if len(entry["children"]) > ROWS and not everything:
+        hints.append(f"To list every child, run tabstop agents {entry['id']} --all.")
     if after:
-        notes.append(after_note(after))
+        hints.append(after_note(after))
     if entry["kind"] == "subagent" and not codex:
-        notes.append("Tabstop check does not see subagent edits.")
+        hints.append("Tabstop check does not see subagent edits.")
     if listing.rereading and entry["active_ms"] is None and not codex:
-        notes.append(REREADING)
-    return "\n".join([*lines, *([""] if notes else []), *notes])
+        hints.append(REREADING)
+    if any(point.commands for point in saved):
+        hints.append("Each command brings back one repo into a new folder. Nothing is overwritten.")
+    hints.append(f"To carry this run on, run tabstop resume {entry['id']}.")
+    doc.hint(*hints)
+    return doc.render()
 
 
 def tests_fact(entry: dict) -> list[str]:

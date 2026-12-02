@@ -11,7 +11,6 @@ from tabstop.cli.output import (
     say_laid_out,
     show_json,
     styler,
-    terminal_width,
 )
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import agents as core
@@ -132,7 +131,7 @@ def finish(db, listing, options, as_json: bool, now: datetime, named, detail=Fal
         snapshots.attach(db, listing.runs, listing.rows)
     if as_json:
         return show_json(payload(listing))
-    style, width = styler(emit.stdout()), terminal_width()
+    style, width = styler(emit.stdout()), prose_width()
     if detail:
         entry = listing.runs[0]
         row = listing.rows[entry["run_id"]]
@@ -140,7 +139,7 @@ def finish(db, listing, options, as_json: bool, now: datetime, named, detail=Fal
         after = core.project_tests_after(db, row, last)
         return say_laid_out(  # laid out to the terminal already, a restore line kept whole
             render.detail_view(
-                entry, listing, after, now.astimezone().date(), style, keep, width, options.all_rows
+                entry, listing, after, now.astimezone().date(), style, width, options.all_rows
             )
         )
     if not listing.runs:
@@ -152,7 +151,7 @@ def finish(db, listing, options, as_json: bool, now: datetime, named, detail=Fal
         "everywhere": options.everywhere,
     }
     # the list is laid out at the screen's width like every other list, 96 columns when piped
-    say_laid_out(render.list_view(listing, shown, style, keep, prose_width(), options.all_rows))
+    say_laid_out(render.list_view(listing, shown, style, keep, width, options.all_rows))
 
 
 def _edits(db, row):

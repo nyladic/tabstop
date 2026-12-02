@@ -516,7 +516,7 @@ class Codex(Agents):
         for part in ("edits", "changes", "tests"):
             self.assertFalse(run[part]["known"], part)
         self.assertIn("not read for Codex", "\n".join(self.lines()))
-        self.assertIn("not read for Codex", self.agents(run["id"]).stdout)
+        self.assertIn("Not read for Codex.", self.agents(run["id"]).stdout)
 
     def test_an_aborted_codex_subagent_is_stopped_not_failed(self):
         self.codex_world([cf.task_started(), cf.turn_aborted(5_000)])
@@ -765,7 +765,7 @@ class Proof(Agents):
         self.assertEqual(state, "none")
         self.assertNotIn("tests not run", self.line(run))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +only docs edited, so no run needed$")
+        self.assertRegex(detail, r"(?m)^Tests\n1\. Only docs edited, so no run needed\.$")
         self.assertEqual(self.entry(run)["edits"]["count"], 2)
 
     def test_a_docs_only_run_counts_only_docs_after_its_newest_run(self):
@@ -774,18 +774,18 @@ class Proof(Agents):
         run, state = self.proved([("edit", "README.md"), ("test", True)])
         self.assertEqual((state, self.entry(run)["tests"]["docs_edits"]), ("none", 0))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +only docs edited, so no run needed$")
+        self.assertRegex(detail, r"(?m)^1\. Only docs edited, so no run needed\.$")
         self.assertNotIn("tests", self.line(run).split(run.id, 1)[1])
         later, state = self.proved([("test", True), ("edit", "README.md"), ("edit", "b.md")])
         self.assertEqual((state, self.entry(later)["tests"]["docs_edits"]), ("none", 2))
-        self.assertRegex(self.agents(later.id).stdout, r"(?m)^tests +only docs edited, so no")
+        self.assertRegex(self.agents(later.id).stdout, r"(?m)^1\. Only docs edited, so no")
 
     def test_docs_edited_after_the_pass_keep_it_passed(self):
         run, state = self.proved([("edit", "a.py"), ("test", True), ("edit", "README.md")])
         self.assertEqual(state, "ok")
         self.assertIn("tests passed", self.line(run))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +passed after its last code edit at .*, only docs")
+        self.assertRegex(detail, r"(?m)^1\. Passed after its last code edit .*, only docs changed")
 
     def test_a_code_edit_beside_docs_still_needs_a_run(self):
         run, state = self.proved([("edit", "notes.md"), ("edit", "a.py")])
@@ -1324,19 +1324,16 @@ class Shape(Agents):
     def test_the_detail_view_lists_what_the_row_summarises(self):
         run = self.agent(self.main(), steps=[("edit", "a.py"), ("edit", "b.py"), ("test", True)])
         detail = self.agents(run.id).stdout
-        for word in (
-            "status",
-            "ran",
-            "parent",
-            "worktree",
-            "edited",
-            "changes",
-            "commits",
-            "tests",
-        ):
-            self.assertIn(word, detail)
-        self.assertIn("a.py, b.py", detail)
-        self.assertIn("31,294, recorded by Claude Code", detail)
+        lines = detail.splitlines()
+        for label in ("project", "asked", "status", "ran", "parent", "worktree", "tokens"):
+            self.assertTrue(any(x.startswith(label.ljust(10)) for x in lines), label)
+        for heading in ("Edits", "Commits", "Tests"):
+            self.assertIn(heading, lines)
+        self.assertEqual(lines[lines.index("Edits") + 1 :][:2], ["1. a.py", "2. b.py"])
+        self.assertIn("tokens    31,294, recorded by Claude Code", lines)
+        self.assertIn("1. None recorded.", lines)
+        self.assertIn("2. Not a git folder.", lines)
+        self.assertRegex(detail, r"(?m)^1\. Passed after its last edit")
 
     def test_no_colour_and_no_line_over_96_columns(self):
         main = self.main()
@@ -1475,25 +1472,33 @@ class Review(Agents):
     """Styling review: detail --all, piped detail, narrow nesting, names, worktree, empty lists."""
 
     def edited(self, run, *arguments):
-        return next(
-            line
-            for line in self.agents(run.id, *arguments).stdout.splitlines()
-            if line.startswith("edited")
-        )
+        """The Edits section of the detail, its points and the hint that follows the sections."""
+        lines = self.agents(run.id, *arguments).stdout.splitlines()
+        start = lines.index("Edits") + 1
+        end = lines.index("", start)
+        return [x.split(". ", 1)[1] for x in lines[start:end]], "\n".join(lines[end:])
 
     def test_the_detail_view_lists_every_edited_file_with_all(self):
         run = self.agent(self.main(), steps=[("edit", f"f{n}.py") for n in range(5)])
-        short = self.edited(run)
-        self.assertIn(f"and 2 more in tabstop agents {run.id} --all", short)
-        full = self.edited(run, "--all")
-        self.assertNotIn("more:", full)
-        self.assertIn("f0.py, f1.py, f2.py, f3.py, f4.py", full)
+        short, hint = self.edited(run)
+        self.assertEqual(short, ["f0.py", "f1.py", "f2.py"])
+        self.assertIn(f"2 more files with tabstop agents {run.id} --all.", " ".join(hint.split()))
+        full, hint = self.edited(run, "--all")
+        self.assertEqual(full, [f"f{n}.py" for n in range(5)])
+        self.assertNotIn("more files", hint)
 
     def test_the_detail_view_is_not_wrapped_when_piped(self):
         task = "a long task " * 9
         run = self.agent(self.main(), task, [("edit", "a.py")])
         lines = self.agents(run.id).stdout.splitlines()
-        self.assertIn(task.strip(), lines)
+        asked = lines.index(next(x for x in lines if x.startswith("asked ")))
+        text = [lines[asked].removeprefix("asked     ")]
+        for line in lines[asked + 1 :]:
+            if not line.startswith(" " * 10):
+                break
+            text.append(line.strip())
+        self.assertEqual(" ".join(text), task.strip())  # whole, and wrapped under its label
+        self.assertTrue(all(len(x) <= 96 for x in lines))
 
     def nested(self):
         main = self.main()
@@ -1588,13 +1593,13 @@ class DetailWrapping(Agents):
         names = [f"module_{n}_with_a_long_name.py" for n in range(12)]
         return self.agent(self.main(), "task " * 30, [("edit", n) for n in names]), names
 
-    def test_a_long_value_stays_on_one_line_when_piped(self):
+    def test_every_edited_file_is_a_point_of_its_own_with_all(self):
         run, names = self.run_with_files()
         lines = self.agents(run.id, "--all").stdout.splitlines()
-        edited = [line for line in lines if line.startswith("edited")]
-        self.assertEqual(len(edited), 1)
-        self.assertIn(", ".join(sorted(names)), edited[0])
-        self.assertTrue(any(len(line) > 96 for line in lines))
+        start = lines.index("Edits") + 1
+        points = lines[start : lines.index("", start)]
+        self.assertEqual(len(points), len(names))
+        self.assertEqual(sorted(x.split(". ", 1)[1].strip() for x in points), sorted(names))
 
     def test_on_a_terminal_every_line_fits_and_continuations_sit_under_the_value(self):
         run, _ = self.run_with_files()
@@ -1602,10 +1607,10 @@ class DetailWrapping(Agents):
         lines = out.splitlines()
         for line in lines:
             self.assertLessEqual(width(line), 60, line)
-        at = next(i for i, line in enumerate(lines) if line.startswith("edited"))
+        at = next(i for i, line in enumerate(lines) if line.startswith("asked"))
         after = lines[at + 1]
-        self.assertTrue(after.startswith(" " * 12) and after.strip(), lines)
-        self.assertEqual(len(lines[at + 1]) - len(after.lstrip()), 12)
+        self.assertTrue(after.startswith(" " * 10) and after.strip(), lines)
+        self.assertEqual(len(after) - len(after.lstrip()), 10)
 
 
 class Json(Codex):
@@ -2011,14 +2016,16 @@ class OutsideEdits(Agents):
         run = self.agent(self.main(), "scratch", [("edit", "../scratch/a.py"), ("edit", "../b.py")])
         self.assertIn("edits none in this project, 2 outside it", self.line(run))
         shown = self.agents(run.id).stdout
-        self.assertRegex(shown, r"(?m)^edited +none in the project · 2 edits outside it$")
+        self.assertRegex(
+            shown, r"(?m)^Edits\n1\. None in the project\.\n2\. 2 edits outside the project\.$"
+        )
         self.assertEqual(self.entry(run)["edits"]["outside"], 2)
 
     def test_a_mixed_run_counts_the_outside_edits_apart(self):
         run = self.agent(self.main(), "mixed", [("edit", "a.py"), ("edit", "../scratch/b.py")])
         self.assertIn("edits 1 in this project, 1 outside it", self.line(run))
         shown = self.agents(run.id).stdout
-        self.assertRegex(shown, r"(?m)^edited +a\.py · 1 edit outside the project$")
+        self.assertRegex(shown, r"(?m)^Edits\n1\. a\.py\n2\. 1 edit outside the project\.$")
         self.assertEqual(self.entry(run)["edits"]["outside"], 1)
 
     def test_a_run_that_edited_only_inside_reads_as_before(self):
@@ -2026,7 +2033,9 @@ class OutsideEdits(Agents):
         row = self.line(run)
         self.assertIn("edits 2 in this project", row)
         self.assertNotIn("outside", row)
-        self.assertRegex(self.agents(run.id).stdout, r"(?m)^edited +a\.py, b\.py$")
+        shown = self.agents(run.id).stdout
+        self.assertRegex(shown, r"(?m)^Edits\n1\. a\.py\n2\. b\.py\n\nCommits")
+        self.assertNotIn("outside", shown)
 
 
 if __name__ == "__main__":
