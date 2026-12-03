@@ -17,7 +17,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 ### Changed
 
 - The README is rewritten to the Nyladic README guide, and the long notes on git hardening, colours and wrapping moved to `docs/privacy.md` and `docs/reference.md`. A new `docs/install.md` holds the pipx steps. The pitch sentence is split in two, so each sentence is 20 words or fewer. Tests now check the README against the guide, which has no Quickstart or Python badge. Why: a stranger could not tell in one screen what Tabstop is and what to type first, and the caveats sat above the install command.
-- The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the README. A test fails when a place disagrees. Why: the version was written by hand in several places and the README had drifted from the package.
+- The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the shipped changelog. A test fails when a place disagrees. Why: the version was written by hand in several places and the README had drifted from the package.
 - The to-do list and the notes `tabstop add` writes print in format D, like the other reading commands.
 - Status and the other reading commands now print short sentences under headings, because the column layout was hard to read on a phone and in chat. `tabstop`, `status`, `check`, `agents`, `resume`, `search` and `show` follow one layout, called format D. A header block has the name in bold and facts in a grey label column. The answer is one sentence, then each section has a heading and numbered points. "Needs you" is always last, and a grey hint line ends the screen. Empty sections are left out.
 - Text wraps to the terminal width, or 80 columns when Tabstop cannot tell, and a wrapped line lines up under the first letter of its text. A command, such as the `agent-snapshot restore` line of `resume` or `claude --resume`, is printed whole on one line and never wrapped. A hint that holds a command, such as "To read a whole turn, run tabstop show <id>.", breaks before the command and never inside it.
@@ -55,8 +55,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Unchanged
 
-- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
-- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
+- The session card and `status --json` (contract 2) are byte for byte the same. The overview's `--json` differs only where a folder holds just to-do items.
 
 ## [0.3.1] - 2026-12-01
 
