@@ -248,9 +248,9 @@ class Wiring(unittest.TestCase):
         )
 
     def test_the_new_copy_prints_what_changed_since_a_version(self):
-        done = self.run_tabstop("update", "--changes-since", "0.3.0")
+        done = self.run_tabstop("update", "--changes-since", "0.2.9")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("Tabstop was updated from 0.3.0 to", done.stdout)
+        self.assertIn("Tabstop was updated from 0.2.9 to", done.stdout)
         self.assertIn("\nAdded\n", done.stdout)
         self.assertNotIn("###", done.stdout)
         self.assertNotIn(" Why: ", done.stdout)

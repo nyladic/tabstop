@@ -2,65 +2,6 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.0] - 2026-12-02
-
-### Added
-
-- `tabstop todo` with add, done, reopen, edit and remove, and a To do section in status. Why: there was no quick place to keep small things for a project from the terminal. It is commands only, with no model call and nothing read from transcripts, because agent-written open items in earlier versions went stale with nothing to close them.
-- `tabstop add [type] "text"` records a now, decided or rule note by command. Why: a fact you knew had no way in unless a session wrote it.
-- `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so Connect sees no to-dos until a later Connect change.
-
-### Changed
-
-- The to-do list and the notes `tabstop add` writes print in format D, like the other reading commands.
-
-## [0.4.0] - 2026-12-02
-
-### Changed
-
-- Status and the other reading commands now print short sentences under headings, because the column layout was hard to read on a phone and in chat. `tabstop`, `status`, `check`, `agents`, `resume`, `search` and `show` follow one layout, called format D. A header block has the name in bold and facts in a grey label column. The answer is one sentence, then each section has a heading and numbered points. "Needs you" is always last, and a grey hint line ends the screen. Empty sections are left out.
-- Text wraps to the terminal width, or 80 columns when Tabstop cannot tell, and a wrapped line lines up under the first letter of its text. A command, such as the `agent-snapshot restore` line of `resume` or `claude --resume`, is printed whole on one line and never wrapped. A hint that holds a command, such as "To read a whole turn, run tabstop show <id>.", breaks before the command and never inside it.
-- Section headings are blue (24-bit colour, else 256 colours, else bold alone), "Needs you" and failures are red, and labels, dates and IDs are grey. Nothing is coloured with NO_COLOR, TERM=dumb or piped output, except that a searched word stays bold.
-- Notes are shown word for word, with a full stop added only when one is missing. In search, a `now` note that a newer `now` note of its project outranks is marked "earlier", and `show` says whether a note is current with yes or no. Times use the 24-hour clock.
-- `tabstop agents <id>` is in format D too. A header has the run's facts, then Edits, Commits, Tests and Saved work are sections of numbered points, and each restore command is kept whole.
-- `tabstop status` keeps what it showed before in the new layout. A quiet project's unrun or failed tests are a `tests` row in the header, the notes another session wrote today are pointed at in a grey line, and `--all` says how many commits and unnoted turns came after the stopped note.
-- A command in a hint stays whole on one line at any width, also a long one such as `tabstop status <name> --decisions --all`. The line may run past the width, so the command copies and runs. Before, a narrow terminal split it at a dash.
-- An error that offers a command, such as "Run it again with one of those names, such as tabstop status <path>.", breaks its line before the command and never inside it, because a command split across two lines no longer copies and runs. Error messages now keep commands whole the same way hints do.
-- `tabstop status --tests` and `--all` say the tests proof as a sentence, such as "Tests not run since 1 file changed" or "Passed after the last edit at 09:12". Before, 0.4.0 dropped it from these views. Only the short view leaves out a proof that is fine.
-- `tabstop status --problems` lists the tests that need you and says how many problems it leaves out, with the command for the rest.
-- `tabstop show` of a note keeps its history in the new layout. A forgotten or brought back note says so, and a replacement says which note it replaces and which replaced it, also when the note has no other version.
-- `tabstop search` of every project names the project of each result, also when all results are from one project.
-- `tabstop show` no longer paints `current   no` red, because a replaced note is not a failure.
-- The heading "Earlier today" is used only when every note under it is from today, else "Earlier in that session" with dates.
-- `--json` is listed under For programs in `tabstop --help`, because next to the reading options it looked like another way to view the output. `whats-new` moved there too, since it only prints JSON.
-
-### Unchanged
-
-- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
-
-## [0.3.2]
-
-This release is separate from 0.4.0. It was built first, and 0.4.0 prints its screens in the new layout.
-
-### Changed
-
-- `tabstop status` opens with a short view. It shows up to 4 recent `now` notes of the session that noted last, a `needs you` line that names the project and day, and one `more` line of counts with the flags that list them. Before, six notes in one session showed as one.
-- The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind and end with `and N more`. Add `--all` to list every row. This changes the text view only.
-- `tabstop status --all` lists every `now` note. Before, it showed only the newest while the short view promised everything there. The "and N more" line of each capped flag now names the command that lists the rest, with `--all` and, for tests, `--with-unclear`. Before, it repeated the same capped view.
-- `--progress` and the short view keep the order the notes were written in, also when one reply holds several. Before, notes with one time were ordered by their IDs, which dropped and shuffled steps.
-- `--problems` keeps the newest 5 problems, not the oldest, and lists the tests that need you first. Before, a project whose only problem was tests not run showed an empty view.
-- Bare `tabstop` no longer ends with the routine "Next, run tabstop status" line. The line stays only when no project is listed.
-- `tabstop folders` and `tabstop install` no longer end with the routine "To turn it off" line, and `install` no longer suggests adding another folder.
-- `tabstop resume` shows what was asked, the status, where it stopped and the snapshot, then the brief. Its edits, commits and tests are in `tabstop agents <id>`. The JSON is unchanged.
-
-### Added
-
-- `tabstop status --progress` and `--problems`.
-
-### Unchanged
-
-- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
-
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

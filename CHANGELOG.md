@@ -9,37 +9,15 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `tabstop update` runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, then prints the changelog sections between your old version and the new one. It says which manager it chose and why. When it cannot tell, it prints both commands and changes nothing. Why: updating meant knowing how you installed and then reading the changelog by hand. Tabstop still makes no network call, because the package manager downloads.
 - `src/tabstop/CHANGELOG.md` ships in the package, so the upgraded copy can print its own changes. Why: an installed copy had no changelog to read.
 - `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.
-
-### Changed
-
-- The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the README. A test fails when a place disagrees. Why: the README still said 0.4.0 after the release of 0.5.0.
-
-### Fixed
-
-- Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's. Two adds at the same moment can no longer share a turn either.
-- `tabstop todo` and `tabstop add` refuse an ignored folder, with or without `--project`, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
-- A rebuild keeps the folders of notes added by command, so their project still shows in status. Why: the rebuild deleted the folder records and nothing restored them.
-- Status and `tabstop --all` list a folder that holds only to-do items and show its To do section. Why: they reported nothing recorded for it.
-- `todo add` and `add` refuse text that holds a secret even when it also holds the word `[redacted]`. Why: the check looked for the marker, so a text that already had one passed.
-- `tabstop todo remove --json` prints one JSON document for yes and for no, with the question on stderr, and the document says `removed`. Why: the question went to stdout, so the output was not JSON.
-- Contract `--json` reads of a store from 0.4.0 answer instead of `not_ready`. Why: the to-do table raised the schema number, and a read that may not write refused until a plain command had upgraded the store. The to-do table is the only change, and no contract call reads it.
-
-## [0.5.0] - 2026-12-02
-
-### Added
-
 - `tabstop todo` with add, done, reopen, edit and remove, and a To do section in status. Why: there was no quick place to keep small things for a project from the terminal. It is commands only, with no model call and nothing read from transcripts, because agent-written open items in earlier versions went stale with nothing to close them.
 - `tabstop add [type] "text"` records a now, decided or rule note by command. Why: a fact you knew had no way in unless a session wrote it.
 - `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so Connect sees no to-dos until a later Connect change.
+- `tabstop status --progress` and `--problems`.
 
 ### Changed
 
+- The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the README. A test fails when a place disagrees. Why: the version was written by hand in several places and the README had drifted from the package.
 - The to-do list and the notes `tabstop add` writes print in format D, like the other reading commands.
-
-## [0.4.0] - 2026-12-02
-
-### Changed
-
 - Status and the other reading commands now print short sentences under headings, because the column layout was hard to read on a phone and in chat. `tabstop`, `status`, `check`, `agents`, `resume`, `search` and `show` follow one layout, called format D. A header block has the name in bold and facts in a grey label column. The answer is one sentence, then each section has a heading and numbered points. "Needs you" is always last, and a grey hint line ends the screen. Empty sections are left out.
 - Text wraps to the terminal width, or 80 columns when Tabstop cannot tell, and a wrapped line lines up under the first letter of its text. A command, such as the `agent-snapshot restore` line of `resume` or `claude --resume`, is printed whole on one line and never wrapped. A hint that holds a command, such as "To read a whole turn, run tabstop show <id>.", breaks before the command and never inside it.
 - Section headings are blue (24-bit colour, else 256 colours, else bold alone), "Needs you" and failures are red, and labels, dates and IDs are grey. Nothing is coloured with NO_COLOR, TERM=dumb or piped output, except that a searched word stays bold.
@@ -55,17 +33,6 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `tabstop show` no longer paints `current   no` red, because a replaced note is not a failure.
 - The heading "Earlier today" is used only when every note under it is from today, else "Earlier in that session" with dates.
 - `--json` is listed under For programs in `tabstop --help`, because next to the reading options it looked like another way to view the output. `whats-new` moved there too, since it only prints JSON.
-
-### Unchanged
-
-- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
-
-## [0.3.2]
-
-This release is separate from 0.4.0. It was built first, and 0.4.0 prints its screens in the new layout.
-
-### Changed
-
 - `tabstop status` opens with a short view. It shows up to 4 recent `now` notes of the session that noted last, a `needs you` line that names the project and day, and one `more` line of counts with the flags that list them. Before, six notes in one session showed as one.
 - The section flags `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of their kind and end with `and N more`. Add `--all` to list every row. This changes the text view only.
 - `tabstop status --all` lists every `now` note. Before, it showed only the newest while the short view promised everything there. The "and N more" line of each capped flag now names the command that lists the rest, with `--all` and, for tests, `--with-unclear`. Before, it repeated the same capped view.
@@ -75,12 +42,19 @@ This release is separate from 0.4.0. It was built first, and 0.4.0 prints its sc
 - `tabstop folders` and `tabstop install` no longer end with the routine "To turn it off" line, and `install` no longer suggests adding another folder.
 - `tabstop resume` shows what was asked, the status, where it stopped and the snapshot, then the brief. Its edits, commits and tests are in `tabstop agents <id>`. The JSON is unchanged.
 
-### Added
+### Fixed
 
-- `tabstop status --progress` and `--problems`.
+- Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's. Two adds at the same moment can no longer share a turn either.
+- `tabstop todo` and `tabstop add` refuse an ignored folder, with or without `--project`, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
+- A rebuild keeps the folders of notes added by command, so their project still shows in status. Why: the rebuild deleted the folder records and nothing restored them.
+- Status and `tabstop --all` list a folder that holds only to-do items and show its To do section. Why: they reported nothing recorded for it.
+- `todo add` and `add` refuse text that holds a secret even when it also holds the word `[redacted]`. Why: the check looked for the marker, so a text that already had one passed.
+- `tabstop todo remove --json` prints one JSON document for yes and for no, with the question on stderr, and the document says `removed`. Why: the question went to stdout, so the output was not JSON.
+- Contract `--json` reads of a store from 0.4.0 answer instead of `not_ready`. Why: the to-do table raised the schema number, and a read that may not write refused until a plain command had upgraded the store. The to-do table is the only change, and no contract call reads it.
 
 ### Unchanged
 
+- The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
 - The session card and `--json` (contract 2 and `--rich`) are byte for byte the same.
 
 ## [0.3.1] - 2026-12-01

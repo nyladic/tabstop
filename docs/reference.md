@@ -620,9 +620,9 @@ $ tabstop update
 Updating Tabstop with uv, because this copy runs from the folder uv keeps its tabstop tool in.
 (what uv printed)
 
-Tabstop was updated from 0.5.0 to 0.6.0.
+Tabstop was updated from 0.3.1 to 0.4.0.
 
-0.6.0 (2026-12-09)
+0.4.0 (2026-12-09)
 Added
 
 - ...

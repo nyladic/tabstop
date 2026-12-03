@@ -94,7 +94,7 @@ class Places(Tree):
         self.edit(
             "pyproject.toml", f'version = "{sync.source_version(self.copy)}"', 'version = "7.7.7"'
         )
-        self.edit("CHANGELOG.md", "## [0.5.0]", "## [7.7.7]")
+        self.edit("CHANGELOG.md", "## [0.3.1]", "## [7.7.7]")
         changed = sync.sync(self.copy)
         self.assertEqual(
             sorted(changed),
@@ -208,7 +208,7 @@ class Prepare(Tree):
         text = (self.copy / "CHANGELOG.md").read_text()
         start = text.index("## [Unreleased]")
         (self.copy / "CHANGELOG.md").write_text(
-            text[:start] + "## [Unreleased]\n\n" + text[text.index("## [0.5.0]") :]
+            text[:start] + "## [Unreleased]\n\n" + text[text.index("## [0.3.1]") :]
         )
         before = (self.copy / "pyproject.toml").read_text()
         with self.assertRaises(SystemExit):

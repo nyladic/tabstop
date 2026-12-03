@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabstop"
-version = "0.5.0"
+version = "0.3.1"
 description = "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call, and the context it adds to a Claude Code session uses that session's tokens."
 readme = "README.md"
 requires-python = ">=3.10"

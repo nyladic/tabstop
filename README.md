@@ -41,7 +41,7 @@ uv tool install git+https://github.com/nyladic/tabstop
 pipx install git+https://github.com/nyladic/tabstop
 ```
 
-Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.5.0`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To update, run `tabstop update`. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
+Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.3.1`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To update, run `tabstop update`. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
 
 Updating. Run `tabstop update`, which runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, and prints what changed. If it cannot tell which, it prints both commands and changes nothing. Your package manager downloads, and Tabstop makes no network call itself.
 
