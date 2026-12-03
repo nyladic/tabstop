@@ -565,6 +565,8 @@ Each item records who added it. It is `you` in a plain terminal, `Claude` when t
 
 An item that is not touched for 14 days moves to Older, and a change to it brings it back. Status shows the 3 newest open items in a To do section after the decisions and before what needs you, and counts the rest. The overview shows how many are open in each project's block. `status --json --rich` gains `todo`, the open items from the last 14 days, and `todo_older`, a count. JSON contract 2 is unchanged.
 
+A folder that holds only to-do items and no session notes yet is listed in the overview and in status when Tabstop is installed for that folder by name. When Tabstop is on for everything, such a project appears there after its first session note, and `tabstop todo` works for it at once.
+
 `tabstop add [type] "text"` records a status note the way a session does. The type is `now`, `decided` or `rule`, and `now` is the default. The same rules apply as for a session's note, which are one plain sentence of at most 20 words with no secret, and a note that breaks them is refused with the reason and nothing is written. The note shows in status like any other and is hidden with `tabstop forget <id>`. It records who added it in a session named `add-you`, `add-claude` or `add-codex`, and a rebuild of the store keeps these notes, since no transcript holds them.
 
 ```console
