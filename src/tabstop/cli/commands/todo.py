@@ -122,8 +122,8 @@ def guarded(db, where: Target, write, *args, **kwargs):
         still_on(db, where)
         try:
             return write(db, *args, **kwargs)
-        except todos.UnknownTodo as gone:
-            fail(f"{text.printable(str(gone))} is gone", "Nothing was changed.", code=2)
+        except todos.UnknownTodo:  # the exception's text is never shown
+            fail("That to-do item is gone", "Nothing was changed.", code=2)
 
 
 def say(line: str, hint: str = "") -> None:
