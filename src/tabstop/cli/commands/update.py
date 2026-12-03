@@ -109,6 +109,13 @@ def upgrade(method: Method) -> None:
             text=True,
             timeout=UPGRADE_SECONDS,
         )
+    except subprocess.TimeoutExpired:
+        fail(
+            f"{method.tool} did not finish upgrading Tabstop in {UPGRADE_SECONDS} seconds",
+            "The install may have changed. Run tabstop --version to see which version is "
+            f"installed, then run this yourself.\n  {' '.join(argv)}",
+            code=1,
+        )
     except (OSError, subprocess.SubprocessError):
         fail(
             f"Tabstop could not run {method.tool}",
@@ -121,7 +128,8 @@ def upgrade(method: Method) -> None:
             emit.line(said, file=emit.stderr())
         fail(
             f"{method.tool} could not upgrade Tabstop and exited with {done.returncode}",
-            f"Tabstop was left as it was. To see why, run this yourself.\n  {' '.join(argv)}",
+            "The install may have changed. Run tabstop --version to see which version is "
+            f"installed. To see why it failed, run this yourself.\n  {' '.join(argv)}",
             code=1,
         )
     if said:

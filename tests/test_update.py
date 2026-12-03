@@ -173,6 +173,27 @@ class Run(Fakes):
         self.assertNotIn("nothing newer", out)
         self.assertNotIn("updated from", out)
 
+    def test_a_failed_upgrade_does_not_claim_the_install_is_unchanged(self):
+        self.install("uv")
+        with mock.patch.dict(os.environ, {"FAKE_EXIT": "3"}):
+            _code, _out, err = self.run_update(self.made_in(("x", "uv", "tools", "tabstop")))
+        self.assertNotIn("left as it was", err)
+        self.assertNotIn("Nothing was changed", err)
+        self.assertIn("tabstop --version", err)
+
+    def test_a_timed_out_upgrade_says_the_outcome_is_not_known(self):
+        self.install("uv")
+
+        def slow(argv, **_kwargs):
+            raise subprocess.TimeoutExpired(argv, 1)
+
+        with mock.patch.object(update.subprocess, "run", slow):
+            code, _out, err = self.run_update(self.made_in(("x", "uv", "tools", "tabstop")))
+        self.assertEqual(code, 1)
+        self.assertIn("did not finish", err)
+        self.assertNotIn("Nothing was changed", err)
+        self.assertIn("tabstop --version", err)
+
     def test_an_unknown_install_prints_both_commands_and_runs_nothing(self):
         self.install("uv", "pipx")
         code, out, err = self.run_update()
