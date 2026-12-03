@@ -44,7 +44,7 @@ class ErrorKeepsCommandsWhole(unittest.TestCase):
     COMMANDS = (
         "tabstop status /srv/work/apps/billing-service/app",
         "tabstop todo --project /srv/work/apps/billing-service/app",
-        "tabstop forget d1c4e09a2 --project billing-service",
+        "tabstop forget d12345678 --project billing-service",
     )
     LEADS = ("Run it again with one of those names, such as", "Then run", "Try it again with")
 
