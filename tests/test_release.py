@@ -116,6 +116,10 @@ class Readme(unittest.TestCase):
         sections = dict(re.findall(r"(?ms)^## (.+?)\n(.*?)(?=^## |\Z)", self.readme()))
         def lines(name):
             return len([x for x in sections[name].splitlines() if x.strip()])
+        answers = re.findall(r"(?m)^\d+\. (.*)$", sections["Privacy"])
+        self.assertEqual(len(answers), 4, "the four privacy answers")
+        for answer, word in zip(answers, ("reads", "stores", "sends nothing", "Run `tabstop folders`")):
+            self.assertIn(word, answer)  # reads, stores, leaves the machine, how to check
         self.assertGreaterEqual(lines("Privacy"), 4)
         self.assertLessEqual(lines("Privacy"), 5)
         self.assertLessEqual(lines("Status and limits"), 4)
