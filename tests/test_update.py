@@ -30,6 +30,7 @@ if [ "$1 $2" = "tool dir" ] || [ "$1" = "environment" ]; then
   exit 0
 fi
 echo "fake $(basename "$0") says upgraded"
+[ -n "$FAKE_SAY" ] && echo "$FAKE_SAY"
 exit "${FAKE_EXIT:-0}"
 """
 SAMPLE = (
@@ -189,6 +190,17 @@ class Run(Fakes):
         self.assertIn("uv tool upgrade tabstop", err)
         self.assertNotIn("nothing newer", out)
         self.assertNotIn("updated from", out)
+
+    def test_a_home_path_in_the_managers_output_is_masked_on_success_and_failure(self):
+        home = "/home/" + "someoneelse"  # another account's home, which printable alone keeps
+        for number, (exit_code, stream) in enumerate((("0", 1), ("3", 2))):
+            self.install("uv")
+            said = f"installed {home}/.local/share/uv/tools/tabstop"
+            env = {"FAKE_EXIT": exit_code, "FAKE_SAY": said}
+            with mock.patch.dict(os.environ, env):
+                got = self.run_update(self.made_in((f"x{number}", "uv", "tools", "tabstop")))
+            self.assertNotIn(home, got[1] + got[2], exit_code)
+            self.assertIn("installed ~/.local/share/uv/tools/tabstop", got[stream], exit_code)
 
     def test_a_failed_upgrade_does_not_claim_the_install_is_unchanged(self):
         self.install("uv")
