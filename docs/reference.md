@@ -623,7 +623,8 @@ Updating Tabstop with uv, because this copy runs from the folder uv keeps its ta
 Tabstop was updated from 0.5.0 to 0.6.0.
 
 0.6.0 (2026-12-09)
-### Added
+Added
+
 - ...
 ```
 
@@ -631,7 +632,7 @@ Tabstop reads where it is installed from. The path of its own Python shows a uv 
 
 It then runs `uv tool upgrade tabstop` or `pipx upgrade tabstop` as an exact argument list, with no shell, and shows what the manager said. If the manager fails, `update` exits 1 and says so, and the changelog is not read. If both managers or neither claim the copy, such as a copy run from a checkout, `update` prints both commands, runs neither and exits 2.
 
-When the upgrade works, the upgraded copy prints the sections of its own changelog after your old version, up to its own, newest first. Notes are word for word.
+When the upgrade works, the upgraded copy prints the sections of its own changelog after your old version, up to its own, newest first. Each bullet is wrapped to the screen, a heading loses its marks, and the word Why and its colon are said as "The reason is that".
 
 Tabstop makes no network call here and imports no network library. The package manager does the downloading. Like `install`, `update` runs only when its input is a terminal.
 

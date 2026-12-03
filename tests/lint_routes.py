@@ -217,6 +217,16 @@ ROUTES = (
         why=ACTION,
     ),
     Route(
+        "update",
+        ("update",),
+        why=ERROR,  # with no terminal the command refuses before it runs any package manager
+    ),
+    Route(
+        "update changes",
+        ("update", "--changes-since", "0.3.0"),
+        why=ACTION,
+    ),
+    Route(
         "ignore",
         ("ignore", "/nonexistent/cnry99"),
         why=ACTION,

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from tabstop import __version__
 from tabstop.cli import emit
-from tabstop.cli.output import fail
+from tabstop.cli.output import fail, prose_width
 from tabstop.core import changelog
 from tabstop.render import phrase, text
 
@@ -143,7 +143,7 @@ def changes(old: str, new: str = __version__, source: str | None = None) -> None
     for version, date, body in found:
         emit.line()
         emit.line(phrase.with_aside(version, date))
-        emit.line(body)
+        emit.line(changelog.plain(body, prose_width()))
 
 
 def update(show_since: str | None = None) -> None:

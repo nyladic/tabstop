@@ -222,6 +222,13 @@ class Changes(unittest.TestCase):
             update.changes("0.4.0", "0.5.0", "")
         self.assertIn("holds no changelog", out.getvalue())
 
+    def test_a_section_prints_as_wrapped_plain_prose(self):
+        body = "### Fixed\n\n- " + "word " * 30 + "Why: a reason; more."
+        out = changelog.plain(body, 40)
+        self.assertTrue(out.startswith("Fixed\n\n- word"))
+        self.assertTrue(all(len(line) <= 40 for line in out.splitlines()))
+        self.assertIn("The reason is that a reason", out.replace("\n  ", " "))
+
     def test_the_shipped_changelog_covers_this_version(self):
         import tabstop
 
@@ -244,7 +251,9 @@ class Wiring(unittest.TestCase):
         done = self.run_tabstop("update", "--changes-since", "0.3.0")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("Tabstop was updated from 0.3.0 to", done.stdout)
-        self.assertIn("### Added", done.stdout)
+        self.assertIn("\nAdded\n", done.stdout)
+        self.assertNotIn("###", done.stdout)
+        self.assertNotIn(" Why: ", done.stdout)
 
     def test_a_program_cannot_run_update_without_a_terminal(self):
         done = self.run_tabstop("update")

@@ -1,6 +1,7 @@
 """Read the released sections of CHANGELOG.md, which ships inside the package as CHANGELOG.md."""
 
 import re
+import textwrap
 from pathlib import Path
 
 HEADING = re.compile(r"(?m)^## \[(\d+)\.(\d+)\.(\d+)\](?: - (\S+))?[ \t]*$")
@@ -33,6 +34,31 @@ def sections(text: str) -> list[tuple[str, str, str]]:
 def between(text: str, old: str, new: str) -> list[tuple[str, str, str]]:
     """The released sections after version `old`, up to and including version `new`."""
     return [s for s in sections(text) if key(old) < key(s[0]) <= key(new)]
+
+
+def plain(body: str, width: int) -> str:
+    """A section as plain prose lines wrapped to `width`. A heading loses its marks, a bullet is
+    wrapped under its first letter, and the colon that opens a reason is said in words."""
+    lines = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            lines.append("")
+        elif line.startswith("#"):
+            lines.append(line.lstrip("# "))
+        else:
+            line = line.replace(" Why: ", " The reason is that ")
+            lead = "- " if line.startswith("- ") else ""
+            wrapped = textwrap.wrap(
+                line[len(lead) :],
+                max(width - len(lead), 20),
+                initial_indent=lead,
+                subsequent_indent=" " * len(lead),
+                break_long_words=False,
+                break_on_hyphens=False,
+            )
+            lines.extend(wrapped or [lead])
+    return "\n".join(lines)
 
 
 def bundled() -> str:
