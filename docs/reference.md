@@ -2,7 +2,7 @@
 
 The long form. The short version is in the [README](../README.md).
 
-Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call. The context it adds to a Claude Code session uses that session's tokens.
+Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
 
 **Alpha.** Claude Code, plus Codex CLI sessions read from their transcripts (Tabstop installs no Codex hooks yet, so Codex sessions get no start-up card). Developed on Linux, and the test suite runs in CI on Linux and macOS with Python 3.10, 3.11, 3.12, 3.13 and 3.14.
 

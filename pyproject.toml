@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tabstop"
 version = "0.3.1"
-description = "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call. The context it adds to a Claude Code session uses that session's tokens."
+description = "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"

@@ -107,14 +107,18 @@ class Readme(unittest.TestCase):
         head = self.readme().split("\n## Install", 1)[0]
         text = head.split("```console", 1)[0].split("</h1>", 1)[1]
         text = "\n".join(x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab")))
-        self.assertLessEqual(len(re.split(r"(?<=[.!?])\s+", text.strip())), 3)
+        sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+        self.assertEqual(len(sentences), 3)
+        self.assertRegex(text, r"(?i)developers")
+        self.assertRegex(text, r"(?i)alpha")
 
     def test_each_section_is_within_its_limit(self):
         sections = dict(re.findall(r"(?ms)^## (.+?)\n(.*?)(?=^## |\Z)", self.readme()))
-        def points(name):
-            return len(re.findall(r"(?m)^\d+\. ", sections[name]))
-        self.assertLessEqual(points("Privacy"), 5)
-        self.assertLessEqual(points("Status and limits"), 4)
+        def lines(name):
+            return len([x for x in sections[name].splitlines() if x.strip()])
+        self.assertGreaterEqual(lines("Privacy"), 4)
+        self.assertLessEqual(lines("Privacy"), 5)
+        self.assertLessEqual(lines("Status and limits"), 4)
         self.assertLessEqual(len(re.findall(r"\]\(", sections["Docs"])), 6)
         self.assertLessEqual(len([x for x in sections["Help and license"].splitlines() if x.strip()]), 4)
         self.assertLessEqual(len([x for x in sections["Updating"].splitlines() if x.strip()]), 3)
