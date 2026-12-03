@@ -33,7 +33,7 @@ class Codex(unittest.TestCase):
 
 
 class Readme(unittest.TestCase):
-    """The README follows ~/nyladic/brand/readme-style.md. It is a short front page, and the docs hold the rest."""
+    """The README follows ~/nyladic/brand/readme-style.md: short, with the docs holding the rest."""
 
     TITLES = (
         "Install",
@@ -58,8 +58,8 @@ class Readme(unittest.TestCase):
         text = re.sub(r"`[^`]*`", "CODE", text)
         text = re.sub(r"https?://\S+", "URL", text)
         groups = []
-        for line in text.splitlines():
-            line = line.strip()
+        for raw in text.splitlines():
+            line = raw.strip()
             if not line or line.startswith(("#", "[![", "![")):
                 groups.append("")
             elif re.match(r"\d+\.\s", line) or not groups or not groups[-1]:
@@ -75,7 +75,9 @@ class Readme(unittest.TestCase):
     def test_it_is_under_100_lines_and_the_first_five_sections_fit_40(self):
         lines = self.readme().splitlines()
         self.assertLessEqual(len(lines), 100)
-        self.assertLessEqual(lines.index("## First run"), 40)  # Install and its commands end by line 40
+        self.assertLessEqual(
+            lines.index("## First run"), 40
+        )  # Install and its commands end by line 40
 
     def test_at_most_three_badges_and_none_the_guide_bans(self):
         head = self.readme().split("\n## ", 1)[0]
@@ -90,7 +92,9 @@ class Readme(unittest.TestCase):
         head = self.readme().split("\n## Install", 1)[0]
         samples = re.findall(r"```console\n(.*?)```", head, flags=re.S)
         self.assertEqual(head.count("```"), 2, "one fenced sample above Install")
-        self.assertNotRegex(head.split("</h1>", 1)[1], r"(?m)^!\[|<img", "no image beside the sample")
+        self.assertNotRegex(
+            head.split("</h1>", 1)[1], r"(?m)^!\[|<img", "no image beside the sample"
+        )
         self.assertEqual(len(samples), 1)
         self.assertTrue(samples[0].startswith("$ tabstop\n"))
         self.assertLessEqual(len(samples[0].splitlines()), 15)
@@ -106,7 +110,9 @@ class Readme(unittest.TestCase):
     def test_what_it_is_has_at_most_three_sentences(self):
         head = self.readme().split("\n## Install", 1)[0]
         text = head.split("```console", 1)[0].split("</h1>", 1)[1]
-        text = "\n".join(x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab")))
+        text = "\n".join(
+            x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab"))
+        )
         sentences = re.split(r"(?<=[.!?])\s+", text.strip())
         self.assertEqual(len(sentences), 3)
         self.assertRegex(text, r"(?i)developers")
@@ -114,17 +120,23 @@ class Readme(unittest.TestCase):
 
     def test_each_section_is_within_its_limit(self):
         sections = dict(re.findall(r"(?ms)^## (.+?)\n(.*?)(?=^## |\Z)", self.readme()))
+
         def lines(name):
             return len([x for x in sections[name].splitlines() if x.strip()])
+
         answers = re.findall(r"(?m)^\d+\. (.*)$", sections["Privacy"])
         self.assertEqual(len(answers), 4, "the four privacy answers")
-        for answer, word in zip(answers, ("reads", "stores", "sends nothing", "Run `tabstop folders`")):
+        for answer, word in zip(
+            answers, ("reads", "stores", "sends nothing", "Run `tabstop folders`")
+        ):
             self.assertIn(word, answer)  # reads, stores, leaves the machine, how to check
         self.assertGreaterEqual(lines("Privacy"), 4)
         self.assertLessEqual(lines("Privacy"), 5)
         self.assertLessEqual(lines("Status and limits"), 4)
         self.assertLessEqual(len(re.findall(r"\]\(", sections["Docs"])), 6)
-        self.assertLessEqual(len([x for x in sections["Help and license"].splitlines() if x.strip()]), 4)
+        self.assertLessEqual(
+            len([x for x in sections["Help and license"].splitlines() if x.strip()]), 4
+        )
         self.assertLessEqual(len([x for x in sections["Updating"].splitlines() if x.strip()]), 3)
 
     def test_the_pitch_sentences_are_20_words_or_fewer(self):
@@ -173,7 +185,9 @@ class Readme(unittest.TestCase):
 
     def test_the_sign_off_is_the_last_line(self):
         self.assertTrue(
-            self.readme().rstrip("\n").endswith(
+            self.readme()
+            .rstrip("\n")
+            .endswith(
                 "Built by [Yateesh R](https://github.com/yatysh), founder of "
                 "[Nyladic Labs](https://nyladic.com)."
             )
