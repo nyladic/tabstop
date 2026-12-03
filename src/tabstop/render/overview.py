@@ -158,7 +158,7 @@ def overview_rows(
         for entry in listed
     ]
     # a folder that is on and holds only to-do items is listed as the text overview lists it
-    only, left = _only_listed(db, entries, listed, most, everything)
+    only, left = _only_listed(db, seen, entries, listed, most, everything)
     rows += [
         {
             "project": name,
@@ -178,11 +178,11 @@ def overview_rows(
     )
 
 
-def _only_listed(db, entries, listed, most: int, everything: bool) -> tuple[list, int]:
+def _only_listed(db, seen, entries, listed, most: int, everything: bool) -> tuple[list, int]:
     """The folders that hold only to-do items and fit the overview, and how many are left out.
     They follow the rules of every other project: test folders wait behind --all, and the list
     stops at the cap together with the projects that have notes."""
-    only = todo.only_todos(db, {e["key"] for e in entries}, everything)
+    only = todo.only_todos(db, {e["key"] for e in entries}, everything, seen.roots)
     if everything:
         return only, 0
     room = max(0, most - len(listed))
@@ -214,11 +214,13 @@ def overview(
     """
     seen = view(db, now)
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
-    everyone = todo.only_todos(db, {e["key"] for e in entries}, True)  # folders with to-dos alone
+    everyone = todo.only_todos(
+        db, {e["key"] for e in entries}, True, seen.roots
+    )  # folders with to-dos alone
     if not entries and not everyone:
         return INSTALLED_NOTHING if _some_folder_on(db) else NOTHING
     hidden, listed, capped = _split_entries(entries, most, everything)
-    only, left = _only_listed(db, entries, listed, most, everything)
+    only, left = _only_listed(db, seen, entries, listed, most, everything)
     attach_commits(db, seen, listed)
     day = now.astimezone().date()
     today = day

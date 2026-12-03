@@ -238,11 +238,10 @@ def earlier_states(statuses) -> frozenset:
     the project stands, so each older one is "earlier", which needs no was: link to say."""
     states = [n for n in statuses if n.type == "state" and n.status == "standing"]
     newest: dict = {}
-    for note in states:
-        newest[note.project] = max(
-            newest.get(note.project, (note.at, note.ref)), (note.at, note.ref)
-        )
-    return frozenset(n.ref for n in states if (n.at, n.ref) != newest[n.project])
+    for note in states:  # the reducer's order, so of two at one moment the later one is newest
+        if note.project not in newest or note.at >= newest[note.project].at:
+            newest[note.project] = note
+    return frozenset(n.ref for n in states if newest[n.project] is not n)
 
 
 def find_hits(db, ctx, words: str, everywhere: bool, scripts: bool, full: bool = False) -> Hits:

@@ -99,12 +99,15 @@ def status_json(db, project: str, now: datetime) -> dict:
     return {"todo": [item_data(i) for i in recent], "todo_older": len(older)}
 
 
-def only_todos(db, known: set[str], everything: bool = False) -> list[tuple[str, str, list[Todo]]]:
+def only_todos(
+    db, known: set[str], everything: bool = False, roots: dict[str, str] | None = None
+) -> list[tuple[str, str, list[Todo]]]:
     """The folders Tabstop is on for that hold open items and no session notes, as (project,
     name, every open item, old ones too). A folder that is ignored is left out. `known` is every
-    project the caller already lists. Test folders are left out unless `everything`."""
+    project the caller already lists, and `roots` their folders, so that two folders with one name
+    are told apart by their parents. Test folders are left out unless `everything`."""
     from tabstop.core import projects
-    from tabstop.core.viewprojects import shut_out
+    from tabstop.core.viewprojects import display_names, shut_out
     from tabstop.store.scope import ignored_paths, scope_folders
 
     scope, ignored = scope_folders(db), ignored_paths(db)
@@ -119,8 +122,9 @@ def only_todos(db, known: set[str], everything: bool = False) -> list[tuple[str,
         ):
             continue
         if held := todos.listing(db, key):  # any open item, an old one too
-            found.append((key, projects.base_name(folder), held))
-    return found
+            found.append((key, folder, held))
+    names = display_names({**(roots or {}), **{key: folder for key, folder, _ in found}})
+    return [(key, names[key], held) for key, _, held in found]
 
 
 def only_screen(

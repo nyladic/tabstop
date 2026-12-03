@@ -548,6 +548,31 @@ class Review(TodoTest):
                 )
             self.assertEqual(stop.exception.code, 2, action)
 
+    def test_to_do_only_folders_with_one_name_are_told_apart(self):
+        self.folder("app", self.dir / "client-a")
+        self.folder("app", self.dir / "client-b")
+        for parent in ("client-a", "client-b"):
+            done = self.run_tabstop(
+                "todo", "add", "Call", "--project", str(self.dir / parent / "app"), cwd=self.dir
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+        shown = self.run_tabstop("--all", cwd=self.dir).stdout
+        self.assertIn("client-a/app", shown)
+        self.assertIn("client-b/app", shown)
+
+    def test_the_newest_of_two_notes_at_one_moment_is_the_later_one(self):
+        from types import SimpleNamespace
+
+        from tabstop.cli.commands.search import earlier_states
+
+        def note(ref):
+            return SimpleNamespace(
+                type="state", status="standing", project="p", at="2026-12-01T10:00:00", ref=ref
+            )
+
+        first, second = note("z9"), note("a1")
+        self.assertEqual(earlier_states([first, second]), frozenset({"z9"}))
+
     def age(self, ident):
         then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
         db = connection.connect(self.db_path)

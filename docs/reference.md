@@ -143,7 +143,7 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 3. Code gives every note its ID, made from the message it came from, so the same note always has the same ID.
 4. Code works out what still stands. A note that names an older one with `was:` replaces it.
 
-   For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card and `tabstop status` use this same set.
+   For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card uses this set. `tabstop status` shows a short progress trail from the session that noted last, and `--all` lists the full set.
 5. The AI types the IDs in `was:`. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
 6. A change in one open session reaches the others in that project on their next prompt.
 7. A note stands until it is replaced, forgotten or erased. Nothing expires with age.
