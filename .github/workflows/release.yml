@@ -1,0 +1,118 @@
+name: release
+# A merge to main opens or updates one release pull request. Merging that pull request tags the
+# version, creates the GitHub release from the changelog section and runs the suite on the tag.
+# scripts/release.py holds the bump rule and the changelog edit, and has its own tests.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  pull-request:
+    if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): v') }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Prepare the release, or stop when none is due
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python scripts/release.py next)
+          if [ -z "$version" ]; then
+            echo "No release is due."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C release/next
+          python scripts/release.py prepare >/dev/null
+          git add pyproject.toml CHANGELOG.md README.md src/tabstop/__init__.py src/tabstop/CHANGELOG.md
+          git commit -m "chore(release): v${version}"
+          git push --force origin release/next
+          python scripts/release.py notes "$version" > "$RUNNER_TEMP/notes.md"
+          title="chore(release): v${version}"
+          if gh pr view release/next --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit release/next --title "$title" --body-file "$RUNNER_TEMP/notes.md"
+          else
+            gh pr create --base main --head release/next --title "$title" --body-file "$RUNNER_TEMP/notes.md"
+          fi
+  tag:
+    if: "${{ startsWith(github.event.head_commit.message, 'chore(release): v') }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.make.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Tag the version and create the release
+        id: make
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          case "$SUBJECT" in
+            "chore(release): v${version}"*) ;;
+            *) echo "The commit title does not name ${version}, so nothing was tagged."; exit 1 ;;
+          esac
+          python scripts/version_sync.py --check
+          python scripts/release.py notes "$version" > "$RUNNER_TEMP/notes.md"
+          gh release create "v${version}" --target "$GITHUB_SHA" --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+  test-tag:
+    needs: tag
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.tag.outputs.version }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test the tag
+        env:
+          TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
+        run: python tests/tagrun.py all -j auto
+  mark-failed:
+    needs: [tag, test-tag]
+    if: ${{ always() && needs.tag.result == 'success' && needs.test-tag.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Mark the release as failed and say why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          {
+            echo "FAILED. The test suite did not pass on this tag, so do not use it. See ${RUN_URL}"
+            echo
+            cat notes.md
+          } > failed.md
+          gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --prerelease --notes-file failed.md

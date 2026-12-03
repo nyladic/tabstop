@@ -67,7 +67,7 @@ class Examples(unittest.TestCase):
 
 
 class Version(unittest.TestCase):
-    """One version, in tabstop/__init__.py, read by the build, --version, help and the changelog."""
+    """One version, in pyproject.toml, written to every other place by scripts/version_sync.py."""
 
     def test_the_package_holds_the_version_and_help_reads_it(self):
         import tabstop
@@ -76,11 +76,10 @@ class Version(unittest.TestCase):
         self.assertRegex(tabstop.__version__, r"^\d+\.\d+\.\d+$")
         self.assertEqual(help.VERSION, tabstop.__version__)
 
-    def test_the_build_reads_the_version_from_the_package(self):
+    def test_pyproject_holds_the_version_and_the_package_copy_follows_it(self):
         pyproject = (ROOT / "pyproject.toml").read_text()
-        self.assertNotRegex(pyproject, r'(?m)^version = "')
-        self.assertIn('dynamic = ["version"]', pyproject)
-        self.assertIn('version = { attr = "tabstop.__version__" }', pyproject)
+        self.assertRegex(pyproject, r'(?m)^version = "\d+\.\d+\.\d+"$')
+        self.assertNotIn("dynamic", pyproject)
 
     def test_the_changelog_names_this_version_with_its_release_date(self):
         import tabstop
