@@ -43,6 +43,16 @@ jobs:
             echo "This push is the merge of the release pull request, so the tag job handles it."
             exit 0
           fi
+          # A release pull request that is merged but not yet tagged is still being finished by
+          # the tag job. Preparing now would count its commits again, so wait for its tag.
+          merged=$(gh pr list --head release/next --base main --state merged --limit 1 --json mergeCommit --jq '.[0].mergeCommit.oid // empty')
+          if [ -n "$merged" ]; then
+            released=$(git show "${merged}:pyproject.toml" | python -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["project"]["version"])')
+            if ! gh release view "v${released}" >/dev/null 2>&1 && ! git ls-remote --exit-code --tags origin "v${released}" >/dev/null 2>&1; then
+              echo "The merged release v${released} has no tag yet, so the tag job comes first."
+              exit 0
+            fi
+          fi
           version=$(python scripts/release.py next)
           if [ -z "$version" ]; then
             echo "No release is due."

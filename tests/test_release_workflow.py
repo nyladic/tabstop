@@ -59,6 +59,19 @@ class Triggers(unittest.TestCase):
         self.assertIn("grep -qx 'release/next'", block)
         self.assertLess(block.index("grep -qx"), block.index("release.py next"))
 
+    def test_the_prepare_job_waits_while_a_merged_release_has_no_tag(self):
+        block = job("pull-request")
+        self.assertIn("--state merged", block)
+        self.assertIn("--head release/next", block)
+        self.assertIn("git show", block)  # the version comes from the merge commit, not its title
+        self.assertIn("gh release view", block)
+        self.assertLess(block.index("--state merged"), block.index("release.py next"))
+        self.assertLess(block.index("gh release view"), block.index("release.py next"))
+
+    def test_the_tag_job_stays_in_a_group_no_push_shares(self):
+        self.assertIn("github.event_name", TEXT.split("jobs:")[0])
+        self.assertNotIn("concurrency", job("tag"))  # it keeps the workflow's per-event group
+
     def test_a_merge_cannot_displace_its_own_tag_run_in_the_queue(self):
         group = re.search(r"(?m)^concurrency:\n  group: (.*)$", TEXT).group(1)
         self.assertIn("github.event_name", group)  # one pending run per group, so one group each
