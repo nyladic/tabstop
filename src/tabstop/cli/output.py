@@ -9,6 +9,7 @@ from typing import Any, NoReturn
 
 from tabstop.cli import emit
 from tabstop.render import grid
+from tabstop.render import prose as render_prose
 from tabstop.render import text as render_text
 
 SEMI = chr(59)  # joins the numbers of one colour escape
@@ -204,13 +205,20 @@ def error_text(text: str, width: int) -> str:
     """One error in plain sentences, with no prefix, wrapped to the width.
 
     A new line in the text starts a line of its own. A path or an indented command on one is kept
-    whole.
+    whole, and so is a command inside a sentence.
     """
     first, *rest = text.split("\n")
-    lines = render_text.wrap_cells(first, width)
+    lines = held_wrap(first, width)
     for paragraph in rest:
-        lines += [paragraph] if verbatim(paragraph) else render_text.wrap_cells(paragraph, width)
+        lines += [paragraph] if verbatim(paragraph) else held_wrap(paragraph, width)
     return "\n".join(lines)
+
+
+def held_wrap(text: str, width: int) -> list[str]:
+    """Wrap one paragraph, never inside a command it offers, so the command copies whole."""
+    held = render_prose.hold_commands(text)
+    lines = render_text.wrap_cells(held, width, render_prose.GLUE)
+    return [line.replace(render_prose.GLUE, " ") for line in lines]
 
 
 def say(text: str = "") -> None:

@@ -19,10 +19,11 @@ CLOSERS = "\"')]”’"
 
 
 GLUE = "\x00"  # stands for a space inside a command while a line is wrapped
-# A command is the word tabstop after "run", "with", "See" or "and", then its arguments. Plain words
-# that end it, as in "run tabstop install in a folder", are listed here.
+# A command is the word tabstop after "run", "with", "See", "and", "such as" or "example", then its
+# arguments. Plain words that end it, as in "run tabstop install in a folder", are listed here.
 COMMAND = re.compile(
-    r"\b(run|with|See|see|and|Run) (tabstop( (?!(in|to|for|first|with|and|or|so|then|if)\b)\S+)+)"
+    r"\b(run|with|See|see|and|Run|such as|example) "
+    r"(tabstop( (?!(in|to|for|first|with|and|or|so|then|if)\b)\S+)+)"
 )
 
 

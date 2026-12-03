@@ -36,8 +36,11 @@ FIXED = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)  # a store whose times
 
 def exact_json(shown: str, folder) -> str:
     """The JSON as printed, with only what a run cannot repeat changed: the temporary folder and
-    the clock time of the run itself (as_of, until). Every ID and recorded time stays as printed."""
+    the clock time of the run itself (as_of, until), and a since that defaults to the run's own
+    day. Every ID and recorded time stays as printed."""
     shown = shown.replace(str(folder), "<dir>")
+    today = date.today().isoformat()
+    shown = shown.replace(f'"since": "{today}"', '"since": "<run day>"')
     return re.sub(r'"(as_of|until)": "[^"]*"', r'"\1": "<run time>"', shown)
 
 
