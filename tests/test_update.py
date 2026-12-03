@@ -133,6 +133,12 @@ class Detect(Fakes):
         os.environ["FAKE_TOOLS"] = str(Path(prefix).parent)
         self.assertEqual(update.detect(prefix).tool, "uv")
 
+    def test_a_manager_that_will_not_say_where_its_tools_are_is_not_trusted(self):
+        self.install("uv")
+        prefix = self.made_in(("home", ".local", "share", "uv", "tools", "tabstop"))
+        with mock.patch.object(update, "ask", lambda _argv: None):
+            self.assertIsNone(update.detect(prefix))
+
     def test_a_copy_outside_both_tools_is_not_guessed(self):
         self.install("uv", "pipx")
         self.assertIsNone(update.detect(self.made_in(("src", "checkout", ".venv"))))
@@ -195,7 +201,11 @@ class Run(Fakes):
     def test_a_timed_out_upgrade_says_the_outcome_is_not_known(self):
         self.install("uv")
 
-        def slow(argv, **_kwargs):
+        real = subprocess.run
+
+        def slow(argv, **kwargs):
+            if "upgrade" not in argv:
+                return real(argv, **kwargs)  # the question about the tools folder is answered
             raise subprocess.TimeoutExpired(argv, 1)
 
         with mock.patch.object(update.subprocess, "run", slow):

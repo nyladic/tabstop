@@ -5,6 +5,7 @@ the one that downloads, and it runs as an exact argument list with no shell. Whe
 method cannot be told, nothing runs.
 """
 
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -70,6 +71,8 @@ def detect(prefix: str | None = None) -> Method | None:
     if len(by_path) == 1:
         tool = by_path[0]
         folder = ask(FOLDER_ASKS[tool])
+        if folder is None and shutil.which(tool):
+            return None  # the manager is there but would not say where it keeps its tools
         if folder and not where.is_relative_to(Path(folder).resolve() / "tabstop"):
             return (
                 None  # the manager now keeps its tools elsewhere, so it would upgrade another copy
