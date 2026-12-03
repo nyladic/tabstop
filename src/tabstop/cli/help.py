@@ -93,6 +93,13 @@ COMMANDS = {
         "is now, decided or rule, and the note follows the rules of a session's notes.",
         'tabstop add "The export works"\n  tabstop add rule "Never push on Friday"',
     ),
+    "update": (
+        "update Tabstop with uv or pipx, then say what changed",
+        "Run the package manager that installed this copy, uv tool upgrade tabstop or pipx "
+        "upgrade tabstop, then print the changelog sections since your old version. If it cannot "
+        "tell which one installed it, it prints both commands and changes nothing.",
+        "tabstop update",
+    ),
     "install": (
         "turn on for one project folder",
         "Add Tabstop's hooks to Claude Code for one project folder. From then on Tabstop copies "
@@ -156,6 +163,7 @@ PERSON_ONLY = (
     "install",
     "uninstall",
     "ignore",
+    "update",
 )
 
 
@@ -184,6 +192,7 @@ GUIDE = (
             ("install", "turn it on"),
             ("uninstall", "turn it off, your notes stay"),
             ("folders", "list where it is on"),
+            ("update", "update with uv or pipx"),
             ("ignore", "keep a folder out"),
         ],
     ),

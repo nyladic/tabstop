@@ -278,6 +278,7 @@ def add_action_arguments(subs: dict[str, Parser]) -> None:
         help="remove an older install that read every project",
     )
     subs["ignore"].add_argument("folder", help="the folder to keep out")
+    subs["update"].add_argument("--changes-since", help=argparse.SUPPRESS)
     for name in ("forget", "unforget", "erase"):
         subs[name].add_argument("id", help="the ID shown by status or search")
     for name in ("forget", "unforget", "erase"):
@@ -422,8 +423,10 @@ def check_options(subs, command: str, options, as_json: bool, arguments: list[st
 GUARD_WHY = "This keeps an agent from changing your notes or settings for you."
 
 
-def guarded(command: str, options) -> bool:  # noqa: ARG001
+def guarded(command: str, options) -> bool:
     """The commands only a person at a terminal may run: those that change notes or settings."""
+    if command == "update" and getattr(options, "changes_since", None):
+        return False  # the new copy only reads its changelog, and a program starts it
     return command in PERSON_ONLY
 
 
@@ -437,6 +440,10 @@ def dispatch(command: str, options, as_json: bool) -> None:
         from tabstop.cli.commands.folders import folders
 
         folders(as_json, options.all_rows)
+    elif command == "update":
+        from tabstop.cli.commands.update import update
+
+        update(options.changes_since)
     elif command == "ignore":
         from tabstop.cli.commands.ignore import keep_out
 

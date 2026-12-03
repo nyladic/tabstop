@@ -4,6 +4,16 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `tabstop update` runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, then prints the changelog sections between your old version and the new one. It says which manager it chose and why. When it cannot tell, it prints both commands and changes nothing. Why: updating meant knowing how you installed and then reading the changelog by hand. Tabstop still makes no network call, because the package manager downloads.
+- `src/tabstop/CHANGELOG.md` ships in the package, so the upgraded copy can print its own changes. Why: an installed copy had no changelog to read.
+- `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.
+
+### Changed
+
+- The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the README. A test fails when a place disagrees. Why: the README still said 0.4.0 after the release of 0.5.0.
+
 ### Fixed
 
 - Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's. Two adds at the same moment can no longer share a turn either.

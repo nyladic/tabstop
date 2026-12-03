@@ -162,7 +162,7 @@ Commands are stored with leading environment settings and some secret-looking va
 
 Every command answers `--help`, and `tabstop help <command>` prints the same. A mistyped command or flag gets a `Did you mean` line. Colour appears only in a real terminal, and `NO_COLOR` turns it off. Put `--` before a word, folder or name that starts with a dash, as in `tabstop search -- --global` or `tabstop install -- -odd`.
 
-`install`, `uninstall`, `ignore`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
+`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
@@ -178,6 +178,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
 - `tabstop ignore <folder>`: keep a folder out, permanently
+- `tabstop update`: update Tabstop with the package manager that installed it, then print what changed (see [update](#update))
 - `tabstop forget <id>`: hide a wrong note and undo what it did, after showing what would change
 - `tabstop unforget <id>`: bring it back
 - `tabstop erase <id>`: remove a note's or message's text for good
@@ -611,6 +612,28 @@ undo        none
 ```
 
 Nothing new from that folder is stored. What was already stored stops showing but is not deleted. There is no undo.
+
+### update
+
+```console
+$ tabstop update
+Updating Tabstop with uv, because this copy runs from the folder uv keeps its tabstop tool in.
+(what uv printed)
+
+Tabstop was updated from 0.5.0 to 0.6.0.
+
+0.6.0 (2026-12-09)
+### Added
+- ...
+```
+
+Tabstop reads where it is installed from. The path of its own Python shows a uv tool (a `uv/tools/tabstop` folder) or a pipx venv (a `pipx/venvs/tabstop` folder). When the path shows neither, because the tools folder was moved, it asks `uv tool dir` and `pipx environment --value PIPX_LOCAL_VENVS` where each keeps its tools. The line it prints first says which manager it chose and why.
+
+It then runs `uv tool upgrade tabstop` or `pipx upgrade tabstop` as an exact argument list, with no shell, and shows what the manager said. If the manager fails, `update` exits 1 and says so, and the changelog is not read. If both managers or neither claim the copy, such as a copy run from a checkout, `update` prints both commands, runs neither and exits 2.
+
+When the upgrade works, the upgraded copy prints the sections of its own changelog after your old version, up to its own, newest first. Notes are word for word.
+
+Tabstop makes no network call here and imports no network library. The package manager does the downloading. Like `install`, `update` runs only when its input is a terminal.
 
 ## What it writes, and where
 

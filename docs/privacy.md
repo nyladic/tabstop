@@ -36,7 +36,7 @@ Where Tabstop reads and writes, and how to move each place.
 
 ## What leaves your computer
 
-- **Tabstop itself.** It imports no network library. It has no telemetry, no sync and no update check.
+- **Tabstop itself.** It imports no network library. It has no telemetry, no sync and no update check. `tabstop update` runs your package manager, uv or pipx, and the package manager downloads the new version. Tabstop makes no call itself, and runs it only when you ask.
 - **Git.** It runs your own `git` in your project folders to see commits and uncommitted files.
 - **No model of its own.** Tabstop calls no model itself.
 - **Hooks.** They never call a model, but they add your saved notes and recent messages to the Claude Code session as context. That goes wherever Claude Code sends it, which is to its provider.

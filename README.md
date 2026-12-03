@@ -41,7 +41,9 @@ uv tool install git+https://github.com/nyladic/tabstop
 pipx install git+https://github.com/nyladic/tabstop
 ```
 
-Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.4.0`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
+Install with one of them only, because the hooks Tabstop adds name the Python of the copy that ran `tabstop install`. `tabstop --version` should print `tabstop 0.5.0`. If your shell can't find `tabstop`, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. To turn Tabstop off for a project, run `tabstop uninstall <folder>`, and your notes stay. To update, run `tabstop update`. To remove the program, run `uv tool uninstall tabstop` or `pipx uninstall tabstop`. [Uninstall](docs/reference.md#turn-it-off-and-uninstall) has the steps to remove everything, your notes included.
+
+Updating. Run `tabstop update`, which runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, and prints what changed. If it cannot tell which, it prints both commands and changes nothing. Your package manager downloads, and Tabstop makes no network call itself.
 
 ## Quickstart
 
@@ -99,7 +101,7 @@ Tabstop reports what it recorded, and it says so when it cannot know. A recorded
 
 Tabstop reads the conversations of the projects you install it for and stores the text in `~/.local/share/tabstop` (or `TABSTOP_DB`). Messages are stored as typed, so a secret you pasted into a session is stored too. When it prints, Tabstop masks credentials in the shapes people commonly paste, such as passwords and tokens in JSON, YAML, `.env` files, command flags, HTTP headers and URLs, and known token formats. It is not a full secret scanner, so a secret in an unusual form can still show.
 
-Tabstop makes no network calls itself. It imports no network library, has no telemetry, sync or update check, and calls no model itself. Its hooks add your notes and recent messages to the Claude Code session, which goes wherever Claude Code sends it. Details are in [docs/privacy.md](docs/privacy.md).
+Tabstop makes no network calls itself. It imports no network library, has no telemetry, sync or update check, and calls no model itself. `tabstop update` runs your package manager only when you ask, and that downloads, not Tabstop. Its hooks add your notes and recent messages to the Claude Code session, which goes wherever Claude Code sends it. Details are in [docs/privacy.md](docs/privacy.md).
 
 ## Docs
 

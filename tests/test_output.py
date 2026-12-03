@@ -64,6 +64,7 @@ Set up
 install     turn it on
 uninstall   turn it off, your notes stay
 folders     list where it is on
+update      update with uv or pipx
 ignore      keep a folder out
 
 Fix a note
@@ -701,7 +702,9 @@ class Guide(Screen):
         self.assertIn("Usage: tabstop forget", self.run_tabstop("forget", "--help").stdout)
 
     def test_version_is_unchanged(self):
-        self.assertEqual(self.run_tabstop("--version").stdout, "tabstop 0.5.0\n")
+        pyproject = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
+        version = re.search(r'(?m)^version = "([^"]+)"', pyproject)[1]
+        self.assertEqual(self.run_tabstop("--version").stdout, f"tabstop {version}\n")
 
 
 class SearchScreen(Screen):
