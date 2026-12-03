@@ -114,6 +114,20 @@ def still_on(db, where: Target) -> None:
         )
 
 
+def read_if_on(db, where: Target, read):
+    """Run a read in the same transaction as the check that the folder is still on, so what is
+    returned was read under the authorization that was checked."""
+    own = not db.in_transaction
+    if own:
+        db.execute("BEGIN")
+    try:
+        still_on(db, where)
+        return read()
+    finally:
+        if own and db.in_transaction:
+            db.execute("ROLLBACK")
+
+
 def guarded(db, where: Target, write, *args, **kwargs):
     """Run a write only if the folder is still on and not ignored. The check and the write share
     one transaction, so a folder another process shuts out after the target was resolved is never
@@ -158,9 +172,8 @@ def todo(db, options, as_json: bool) -> None:
         add_item(db, where, words[0], now, as_json)
         return
     ident = words[0]
-    still_on(db, where)
     try:
-        item = todos.get(db, where.project, ident)
+        item = read_if_on(db, where, lambda: todos.get(db, where.project, ident))
     except todos.UnknownTodo:
         fail(
             f"{where.name} has no to-do item {text.printable(ident)}",
@@ -172,8 +185,7 @@ def todo(db, options, as_json: bool) -> None:
 
 
 def show_list(db, where: Target, now: datetime, as_json: bool, with_done: bool) -> None:
-    still_on(db, where)
-    items = todos.listing(db, where.project, with_done)
+    items = read_if_on(db, where, lambda: todos.listing(db, where.project, with_done))
     recent, older = render.split(items, now)
     if as_json:
         show_json(

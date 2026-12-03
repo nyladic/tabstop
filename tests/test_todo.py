@@ -605,6 +605,40 @@ class Review(TodoTest):
         self.assertEqual(asked, [])
         self.assertEqual(len(self.rows()), 1)
 
+    def test_a_read_runs_in_the_same_transaction_as_its_authorization_check(self):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import todo as command
+        from tabstop.core import projects
+
+        folder = self.folder("inst")
+        ident = self.add_in(folder, "Call the bank")
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        target = command.Target(projects.project_id(str(folder)), "inst", str(folder))
+        seen = []
+        for name in ("listing", "get"):
+            real = getattr(command.todos, name)
+
+            def spy(*args, _real=real, **kwargs):
+                seen.append(args[0].in_transaction)
+                return _real(*args, **kwargs)
+
+            words = [] if name == "listing" else ["done", ident]
+            options = SimpleNamespace(words=words, project="inst", yes=False, done=False)
+            with (
+                mock.patch.object(command, "target_of", return_value=target),
+                mock.patch.object(command.todos, name, spy),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                command.todo(db, options, False)
+        self.assertTrue(seen and all(seen), seen)
+        self.assertFalse(db.in_transaction)
+
     def age(self, ident):
         then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
         db = connection.connect(self.db_path)
