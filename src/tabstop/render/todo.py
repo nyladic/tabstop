@@ -77,8 +77,8 @@ def confirm(first: str, undo: str, width: int, style=text.plain) -> str:
 
 def overview_row(db, project: str, now: datetime) -> tuple | None:
     """The open count of one project's line in the overview, or None when nothing is open."""
-    recent, _ = split(todos.listing(db, project), now)
-    return ("to do", str(len(recent))) if recent else None
+    recent, older = split(todos.listing(db, project), now)
+    return ("to do", count_line(len(recent), len(older))) if recent or older else None
 
 
 def item_data(item: Todo) -> dict:

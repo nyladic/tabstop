@@ -7,6 +7,7 @@ except ModuleNotFoundError:
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -470,6 +471,54 @@ class Review(TodoTest):
         self.assertNotIn("nothing recorded", status.stdout.lower())
         self.assertIn("1 older", status.stdout)
         self.assertIn("inst", self.run_tabstop("--all").stdout)
+
+    def age(self, ident):
+        then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
+        db = connection.connect(self.db_path)
+        db.execute(
+            "UPDATE todos SET added_at = ?, touched_at = ? WHERE id = ?", (then, then, ident)
+        )
+        db.commit()
+        db.close()
+
+    def test_the_overview_json_lists_a_project_with_only_to_do_items(self):
+        self.folder("inst")
+        self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
+        data = json.loads(self.run_tabstop("--json", "--all").stdout)
+        names = [row["project"] for row in data["projects"]]
+        self.assertIn("inst", names)
+        self.assertEqual(
+            set(data["projects"][names.index("inst")]),
+            set(data["projects"][names.index("shop")]),
+        )
+
+    def test_the_overview_counts_an_old_item_of_a_project_with_notes(self):
+        old = self.add("Try the volume snapshots")
+        self.age(old)
+        shown = self.run_tabstop("--all", cwd=self.dir).stdout
+        self.assertIn("0, and 1 older", shown)
+
+    def test_two_recorded_projects_with_one_name_ask_for_the_project_flag(self):
+        for parent in ("a", "b"):
+            folder = self.dir / parent / "demo"
+            folder.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+            FakeSession(self.root, f"s-{parent}", cwd=str(folder), at=RECENT).ai(
+                "Done.\ntabstop now: Started"
+            )
+        for command in (("todo",), ("todo", "add", "Check"), ("add", "A fact")):
+            done = self.run_tabstop(*command, "--project", "demo", cwd=self.dir)
+            self.assertEqual(done.returncode, 2, command)
+            self.assertIn(
+                f"tabstop {command[0]} --project ", " ".join(done.stderr.split()), command
+            )
+
+    def test_a_section_flag_is_not_answered_with_the_to_do_screen(self):
+        self.folder("inst")
+        self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
+        shown = self.run_tabstop("status", "inst", "--progress")
+        self.assertNotIn("Call the bank", shown.stdout)
+        self.assertIn("Call the bank", self.run_tabstop("status", "inst").stdout)
 
     def test_f5_a_name_two_installed_folders_share_is_refused(self):
         first = self.folder("twin", self.dir / "a")

@@ -153,13 +153,28 @@ def overview_rows(
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
     hidden, listed, capped = _split_entries(entries, most, everything)
     attach_commits(db, seen, listed)
+    rows = [
+        {**{key: entry[key] for key in JSON_KEYS}, "proof": proof_data(db, entry["key"])}
+        for entry in listed
+    ]
+    # a folder that is on and holds only to-do items is listed as the text overview lists it
+    only = todo.only_todos(db, {e["key"] for e in entries})
+    rows += [
+        {
+            "project": name,
+            "last_active": None,
+            "state": "nothing noted yet",
+            "problem_count": 0,
+            "from_init": False,
+            "last_commit": None,
+            "proof": proof_data(db, key),
+        }
+        for key, name, _ in only
+    ]
     return (
-        [
-            {**{key: entry[key] for key in JSON_KEYS}, "proof": proof_data(db, entry["key"])}
-            for entry in listed
-        ],
+        rows,
         len(hidden) + len(capped),
-        sum(not entry["noted"] for entry in listed),
+        sum(not entry["noted"] for entry in listed) + len(only),
     )
 
 

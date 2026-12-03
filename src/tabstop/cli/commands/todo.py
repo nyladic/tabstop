@@ -71,7 +71,7 @@ def named_project(db, seen, name: str, command: str = "todo") -> tuple[str, str]
 
     project, matches = views.resolve(db, seen, name)
     if matches:
-        ambiguous(command, name, matches)
+        ambiguous(command, name, matches, flag="--project")
     named = dict(views.visible_roots(db, seen))
     project, found, same = settle(db, named, name, project)
     if same:
