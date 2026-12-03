@@ -573,6 +573,38 @@ class Review(TodoTest):
         first, second = note("z9"), note("a1")
         self.assertEqual(earlier_states([first, second]), frozenset({"z9"}))
 
+    def test_a_read_after_the_folder_was_shut_out_shows_nothing(self):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import todo as command
+        from tabstop.core import projects
+        from tabstop.store import scope
+
+        folder = self.folder("inst")
+        ident = self.add_in(folder, "Call the bank")
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        stale = command.Target(projects.project_id(str(folder)), "inst", str(folder))
+        scope.ignore(db, str(folder))
+        asked = []
+        for words in ([], ["remove", ident]):
+            out = io.StringIO()
+            options = SimpleNamespace(words=words, project="inst", yes=False, done=False)
+            with (
+                mock.patch.object(command, "target_of", return_value=stale),
+                mock.patch.object(command, "confirmed", lambda *a, **_k: asked.append(a) or True),
+                contextlib.redirect_stderr(io.StringIO()),
+                contextlib.redirect_stdout(out),
+                self.assertRaises(SystemExit),
+            ):
+                command.todo(db, options, False)
+            self.assertNotIn("Call the bank", out.getvalue())
+        self.assertEqual(asked, [])
+        self.assertEqual(len(self.rows()), 1)
+
     def age(self, ident):
         then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
         db = connection.connect(self.db_path)

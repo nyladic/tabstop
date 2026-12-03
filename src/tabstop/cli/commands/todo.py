@@ -97,23 +97,29 @@ def target_of(db, name: str, command: str = "todo") -> Target:
     return held["target"]
 
 
+def still_on(db, where: Target) -> None:
+    """Refuse when the folder was shut out after the target was resolved. A reader calls it where
+    it returns data, a writer inside its transaction."""
+    if where.root and shut_out(
+        where.root,
+        ignored_paths(db),
+        scope.scope_folders(db),
+        projects.snapshot_facts(db),
+        db=db,
+    ):
+        fail(
+            f"{text.printable(where.name)} is no longer a Tabstop project",
+            "Nothing was changed.",
+            code=2,
+        )
+
+
 def guarded(db, where: Target, write, *args, **kwargs):
     """Run a write only if the folder is still on and not ignored. The check and the write share
     one transaction, so a folder another process shuts out after the target was resolved is never
     written to."""
     with writing(db):
-        if where.root and shut_out(
-            where.root,
-            ignored_paths(db),
-            scope.scope_folders(db),
-            projects.snapshot_facts(db),
-            db=db,
-        ):
-            fail(
-                f"{text.printable(where.name)} is no longer a Tabstop project",
-                "Nothing was changed.",
-                code=2,
-            )
+        still_on(db, where)
         try:
             return write(db, *args, **kwargs)
         except todos.UnknownTodo as gone:
@@ -152,6 +158,7 @@ def todo(db, options, as_json: bool) -> None:
         add_item(db, where, words[0], now, as_json)
         return
     ident = words[0]
+    still_on(db, where)
     try:
         item = todos.get(db, where.project, ident)
     except todos.UnknownTodo:
@@ -165,6 +172,7 @@ def todo(db, options, as_json: bool) -> None:
 
 
 def show_list(db, where: Target, now: datetime, as_json: bool, with_done: bool) -> None:
+    still_on(db, where)
     items = todos.listing(db, where.project, with_done)
     recent, older = render.split(items, now)
     if as_json:
