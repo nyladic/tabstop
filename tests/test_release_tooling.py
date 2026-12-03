@@ -60,13 +60,13 @@ class Places(Tree):
 
     def test_the_version_in_the_readme_package_and_changelog_follow_pyproject(self):
         want = sync.source_version(ROOT)
-        self.assertIn(f"`tabstop {want}`", (ROOT / "README.md").read_text())
+        self.assertNotIn(want, (ROOT / "README.md").read_text())  # style R10: no typed version
+        self.assertNotRegex((ROOT / "README.md").read_text(), r"tabstop \d+\.\d+\.\d+")
         self.assertIn(f'__version__ = "{want}"', (ROOT / "src/tabstop/__init__.py").read_text())
 
     def test_a_planted_mismatch_in_each_place_is_reported_by_name(self):
         want = sync.source_version(self.copy)
         cases = {
-            "README.md": (f"`tabstop {want}`", "`tabstop 9.9.9`"),
             "src/tabstop/__init__.py": (f'__version__ = "{want}"', '__version__ = "9.9.9"'),
             "CHANGELOG.md": (f"## [{want}]", "## [9.9.9]"),
             "src/tabstop/CHANGELOG.md": ("All notable", "All the notable"),
@@ -87,7 +87,7 @@ class Places(Tree):
             "pyproject.toml", f'version = "{sync.source_version(self.copy)}"', 'version = "7.7.7"'
         )
         found = sync.disagreements(self.copy)
-        for name in ("README.md", "src/tabstop/__init__.py", "CHANGELOG.md"):
+        for name in ("src/tabstop/__init__.py", "CHANGELOG.md"):
             self.assertTrue(any(name in line for line in found), (name, found))
 
     def test_sync_writes_the_places_and_then_the_check_passes(self):
@@ -98,7 +98,7 @@ class Places(Tree):
         changed = sync.sync(self.copy)
         self.assertEqual(
             sorted(changed),
-            ["README.md", "src/tabstop/CHANGELOG.md", "src/tabstop/__init__.py"],
+            ["src/tabstop/CHANGELOG.md", "src/tabstop/__init__.py"],
         )
         self.assertEqual(sync.disagreements(self.copy), [])
 
@@ -107,7 +107,11 @@ class Places(Tree):
         self.assertNotIn("Unreleased", shipped)
 
     def test_the_check_command_exits_1_on_a_mismatch(self):
-        self.edit("README.md", f"`tabstop {sync.source_version(self.copy)}`", "`tabstop 9.9.9`")
+        self.edit(
+            "src/tabstop/__init__.py",
+            f'__version__ = "{sync.source_version(self.copy)}"',
+            '__version__ = "9.9.9"',
+        )
         done = subprocess.run(
             [sys.executable, "-c", "import sys, pathlib, runpy;"
              "m = runpy.run_path(sys.argv[1] + '/version_sync.py');"
@@ -116,7 +120,7 @@ class Places(Tree):
             capture_output=True, text=True,
         )  # fmt: skip
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("README.md says 9.9.9", done.stdout)
+        self.assertIn("src/tabstop/__init__.py says 9.9.9", done.stdout)
 
 
 class Bump(unittest.TestCase):

@@ -28,7 +28,7 @@ This sample is from made-up projects.
 
 ## Install
 
-Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer. Other ways to install are in [docs/install.md](docs/install.md). After installing, `tabstop --version` should print `tabstop 0.3.1`.
+Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer. Other ways to install are in [docs/install.md](docs/install.md). After installing, run `tabstop --version` to see the version.
 
 ```sh
 uv tool install git+https://github.com/nyladic/tabstop
