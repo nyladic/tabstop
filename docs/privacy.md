@@ -24,6 +24,16 @@ What Tabstop reads and stores, what leaves your computer, and how to keep a fold
 - **Edits and test runs.** `tabstop check` and the proof line read the file edits and test runs Tabstop recorded from Claude Code. Only a path inside the project is stored, relative to it, and a path outside is stored as "outside" with no name. `tabstop forget` hides notes and leaves edits and test runs in place, while `tabstop erase <id>` removes the ones on the same transcript entry.
 - **Limit.** A session is told the names of your other installed projects and can run `tabstop` on them, so this is not a wall between projects.
 
+## How it runs git and reads transcripts
+
+How Tabstop keeps your own tools from running code while it reads.
+
+- **Git is read-only.** Tabstop runs your `git` with no `GIT_` variables. Hooks, file monitors, signature checks, diff programs and credential helpers are switched off.
+- **Repositories.** Git finds a folder's repository as it normally does, so a submodule, a linked worktree, a repository with a separate git directory and a folder inside a repository all work.
+- **Home folder.** A repository that is your home folder, or holds it, such as a dotfiles repository, is refused. Git never looks above your home folder.
+- **Filters.** A repository whose own config, or a file it includes, names a clean, smudge or process filter is not asked for its status or diff, and these show as unknown. A filter in your global or system config, such as git-lfs, still works.
+- **Links.** Linked transcripts are not read, and a link shows as a read error saying so. Project folders, session folders and `subagents` folders that are links are skipped as well. The transcripts folder you set is followed.
+
 ## What it touches
 
 Where Tabstop reads and writes, and how to move each place.

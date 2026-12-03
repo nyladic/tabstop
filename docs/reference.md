@@ -388,6 +388,8 @@ Snapshots come from `agent-snapshot`, a separate Claude Code hook that saves a r
 
 ### Long text
 
+Each screen is short sentences under headings, with the name in bold, headings in blue and what needs you in red. Long notes wrap to the terminal width, or 80 columns when Tabstop cannot tell, under their first letter. A command is never wrapped, so it copies whole.
+
 Lists show a long note, task or command whole. It wraps under its text column, and the ID and the day stay on the first line when the screen is 80 columns or wider. A project name wider than its column takes a line of its own above its rows. A word wider than a column breaks after its last `.`, `/`, `_`, `-`, `,`, `:` or `;` in the second half of the column, or else a column early with a `-` at the end of the line. A column narrower than 3 is taken as 3 wide, so a wide character and its `-` always fit. Piped output is not narrowed.
 
 Only some fields are cut. A note, task description, test command or problem line over 2,000 characters is kept cut to 2,000 characters, the last being `…`. Conversation messages are stored whole. Rows stored before this release keep the text they had. Search shows the sentence holding the first match, or about 300 characters around it with `…` on the cut sides when that sentence is longer, and its `--json --rich` object has `text` (everything stored) and `excerpt` (what the text shows). `tabstop show <id>` reads the whole turn.
