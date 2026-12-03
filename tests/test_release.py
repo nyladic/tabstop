@@ -83,6 +83,8 @@ class Readme(unittest.TestCase):
         self.assertLessEqual(len(badges), 3)
         for url in badges:
             self.assertNotRegex(url, self.BANNED_BADGES)
+            self.assertRegex(url, r"(?i)badge/license|workflows/.+/badge\.svg|pypi")
+        self.assertTrue(head.split("</h1>", 1)[1].lstrip().startswith("Press Tab"))
 
     def test_one_sample_of_at_most_15_lines_above_install(self):
         head = self.readme().split("\n## Install", 1)[0]
@@ -100,6 +102,22 @@ class Readme(unittest.TestCase):
                 self.assertNotRegex(line, r"[:;]")
                 for sentence in re.split(r"(?<=[.!?])\s+", line):
                     self.assertLessEqual(len(sentence.split()), 20, sentence)
+
+    def test_what_it_is_has_at_most_three_sentences(self):
+        head = self.readme().split("\n## Install", 1)[0]
+        text = head.split("```console", 1)[0].split("</h1>", 1)[1]
+        text = "\n".join(x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab")))
+        self.assertLessEqual(len(re.split(r"(?<=[.!?])\s+", text.strip())), 3)
+
+    def test_each_section_is_within_its_limit(self):
+        sections = dict(re.findall(r"(?ms)^## (.+?)\n(.*?)(?=^## |\Z)", self.readme()))
+        def points(name):
+            return len(re.findall(r"(?m)^\d+\. ", sections[name]))
+        self.assertLessEqual(points("Privacy"), 5)
+        self.assertLessEqual(points("Status and limits"), 4)
+        self.assertLessEqual(len(re.findall(r"\]\(", sections["Docs"])), 6)
+        self.assertLessEqual(len([x for x in sections["Help and license"].splitlines() if x.strip()]), 4)
+        self.assertLessEqual(len([x for x in sections["Updating"].splitlines() if x.strip()]), 3)
 
     def test_the_pitch_sentences_are_20_words_or_fewer(self):
         from tabstop.cli import help
@@ -137,7 +155,7 @@ class Readme(unittest.TestCase):
             self.assertNotIn("URL", line.replace("CODE", ""), line)
 
     def test_every_sh_block_is_one_command_with_no_prompt_and_no_comment(self):
-        blocks = re.findall(r"```sh\n(.*?)```", self.readme(), flags=re.S)
+        blocks = re.findall(r"(?m)^[ ]*```sh\n(.*?)^[ ]*```", self.readme(), flags=re.S)
         self.assertGreaterEqual(len(blocks), 2)
         for block in blocks:
             lines = [line for line in block.splitlines() if line.strip()]

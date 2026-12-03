@@ -8,7 +8,6 @@ Press Tab, see where you stopped.
 [![Tests](https://github.com/nyladic/tabstop/actions/workflows/test.yml/badge.svg)](https://github.com/nyladic/tabstop/actions/workflows/test.yml) [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call. The context it adds to a Claude Code session uses that session's tokens.
-It is for people who run Claude Code across several projects. It is free, open source and in alpha.
 
 ```console
 $ tabstop
@@ -84,6 +83,6 @@ Run `tabstop update`. It runs `uv tool upgrade tabstop` or `pipx upgrade tabstop
 
 1. Ask or report in [Issues](https://github.com/nyladic/tabstop/issues) or at hello@nyladic.com. Report security problems as [SECURITY.md](SECURITY.md) says.
 2. Open a feature request before any code. [CONTRIBUTING.md](CONTRIBUTING.md) has the checks, and [CHANGELOG.md](CHANGELOG.md) lists changes.
-3. Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+3. Free and open source under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Built by [Yateesh R](https://github.com/yatysh), founder of [Nyladic Labs](https://nyladic.com).
