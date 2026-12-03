@@ -158,7 +158,7 @@ def overview_rows(
         for entry in listed
     ]
     # a folder that is on and holds only to-do items is listed as the text overview lists it
-    only = todo.only_todos(db, {e["key"] for e in entries})
+    only, left = _only_listed(db, entries, listed, most, everything)
     rows += [
         {
             "project": name,
@@ -173,9 +173,20 @@ def overview_rows(
     ]
     return (
         rows,
-        len(hidden) + len(capped),
+        len(hidden) + len(capped) + left,
         sum(not entry["noted"] for entry in listed) + len(only),
     )
+
+
+def _only_listed(db, entries, listed, most: int, everything: bool) -> tuple[list, int]:
+    """The folders that hold only to-do items and fit the overview, and how many are left out.
+    They follow the rules of every other project: test folders wait behind --all, and the list
+    stops at the cap together with the projects that have notes."""
+    only = todo.only_todos(db, {e["key"] for e in entries}, everything)
+    if everything:
+        return only, 0
+    room = max(0, most - len(listed))
+    return only[:room], len(only) - room if len(only) > room else 0
 
 
 def _split_entries(entries: list[dict], most: int, everything: bool) -> tuple[list, list, list]:
@@ -203,16 +214,17 @@ def overview(
     """
     seen = view(db, now)
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
-    only = todo.only_todos(db, {e["key"] for e in entries})  # folders with to-dos alone
-    if not entries and not only:
+    everyone = todo.only_todos(db, {e["key"] for e in entries}, True)  # folders with to-dos alone
+    if not entries and not everyone:
         return INSTALLED_NOTHING if _some_folder_on(db) else NOTHING
     hidden, listed, capped = _split_entries(entries, most, everything)
+    only, left = _only_listed(db, entries, listed, most, everything)
     attach_commits(db, seen, listed)
     day = now.astimezone().date()
     today = day
     doc = Doc(width or DEFAULT_WIDTH, style)
     needing = sum(entry["needs"] for entry in listed)
-    count = str(len(entries) + len(only))
+    count = str(len(entries) + len(everyone))
     facts = [Fact("date", f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}")]
     if needing:
         word = "needs" if needing == 1 else "need"
@@ -239,7 +251,7 @@ def overview(
             needs.append(Point(line, head=printable(entry["project"]), red=red))
     doc.section("Needs you", needs, needs=True)
     hints = []
-    fold = len(hidden) + len(capped)
+    fold = len(hidden) + len(capped) + left
     if fold:
         hints.append(f"{counted(fold, 'more project')} with tabstop --all.")
     if any(agentproof.disclose(db, e["key"], proof.read(db, e["key"])) for e in listed):

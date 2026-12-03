@@ -99,10 +99,10 @@ def status_json(db, project: str, now: datetime) -> dict:
     return {"todo": [item_data(i) for i in recent], "todo_older": len(older)}
 
 
-def only_todos(db, known: set[str]) -> list[tuple[str, str, list[Todo]]]:
+def only_todos(db, known: set[str], everything: bool = False) -> list[tuple[str, str, list[Todo]]]:
     """The folders Tabstop is on for that hold open items and no session notes, as (project,
     name, every open item, old ones too). A folder that is ignored is left out. `known` is every
-    project the caller already lists."""
+    project the caller already lists. Test folders are left out unless `everything`."""
     from tabstop.core import projects
     from tabstop.core.viewprojects import shut_out
     from tabstop.store.scope import ignored_paths, scope_folders
@@ -114,6 +114,7 @@ def only_todos(db, known: set[str]) -> list[tuple[str, str, list[Todo]]]:
         if (
             not key
             or key in known
+            or (not everything and projects.is_throwaway(folder))
             or shut_out(folder, ignored, scope, projects.snapshot_facts(db), db=db)
         ):
             continue

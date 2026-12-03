@@ -114,7 +114,10 @@ def guarded(db, where: Target, write, *args, **kwargs):
                 "Nothing was changed.",
                 code=2,
             )
-        return write(db, *args, **kwargs)
+        try:
+            return write(db, *args, **kwargs)
+        except todos.UnknownTodo as gone:
+            fail(f"{text.printable(str(gone))} is gone", "Nothing was changed.", code=2)
 
 
 def say(line: str, hint: str = "") -> None:

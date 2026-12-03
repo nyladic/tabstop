@@ -507,6 +507,47 @@ class Review(TodoTest):
             )
         self.assertEqual([row["text"] for row in self.rows()], ["Call the other bank"])
 
+    def test_a_to_do_only_test_folder_waits_behind_all_like_any_project(self):
+        self.folder("inst")  # self.dir is a temporary folder, so every project here is a test one
+        self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
+        self.assertNotIn("no session notes yet", self.run_tabstop(cwd=self.dir).stdout)
+        self.assertIn("no session notes yet", self.run_tabstop("--all", cwd=self.dir).stdout)
+        data = json.loads(self.run_tabstop("--json", cwd=self.dir).stdout)
+        self.assertNotIn("inst", [row["project"] for row in data["projects"]])
+        self.assertGreaterEqual(data["older_not_shown"], 1)
+
+    def test_an_item_removed_by_another_process_is_reported_not_a_traceback(self):
+        import contextlib
+        import io
+        from datetime import datetime as moment
+        from unittest import mock
+
+        from tabstop.cli.commands import todo as command
+        from tabstop.core import projects
+        from tabstop.store import todos
+
+        folder = self.folder("inst")
+        ident = self.add_in(folder, "Call the bank")
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        where = command.Target(projects.project_id(str(folder)), "inst", str(folder))
+        item = todos.get(db, where.project, ident)
+        other = connection.connect(self.db_path)
+        other.execute("DELETE FROM todos WHERE id = ?", (ident,))
+        other.commit()
+        other.close()
+        for action in ("done", "remove"):
+            with (
+                mock.patch.object(command, "confirmed", lambda *_a, **_k: True),
+                contextlib.redirect_stderr(io.StringIO()),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as stop,
+            ):
+                command.change_item(
+                    db, where, action, item, [], moment.now(timezone.utc), False, False
+                )
+            self.assertEqual(stop.exception.code, 2, action)
+
     def age(self, ident):
         then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
         db = connection.connect(self.db_path)
