@@ -83,6 +83,15 @@ def change(db: sqlite3.Connection, project: str, ident: str, now: datetime, **fi
         return get(db, project, item.id)
 
 
-def remove(db: sqlite3.Connection, project: str, ident: str) -> None:
+class Changed(Exception):
+    """The item is not as the person was shown it."""
+
+
+def remove(db: sqlite3.Connection, project: str, ident: str, shown: str | None = None) -> None:
+    """Delete one item. With `shown`, the text the person confirmed, the delete happens only if
+    the stored text is still that, checked in the same transaction."""
     with writing(db):
-        db.execute("DELETE FROM todos WHERE id = ?", (get(db, project, ident).id,))
+        item = get(db, project, ident)
+        if shown is not None and item.text != shown:
+            raise Changed(ident)
+        db.execute("DELETE FROM todos WHERE id = ?", (item.id,))

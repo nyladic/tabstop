@@ -221,7 +221,14 @@ def change_item(db, where, action, item, rest, now, as_json, yes) -> None:
                     }
                 )
             return
-        guarded(db, where, todos.remove, where.project, item.id)
+        try:
+            guarded(db, where, todos.remove, where.project, item.id, item.text)
+        except todos.Changed:
+            fail(
+                f"{item.id} changed while you were answering",
+                "Nothing was removed. Look at it again with tabstop todo.",
+                code=2,
+            )
         said = (f"Removed {item.id} for good.", "")
     elif action == "edit":
         clean, why = todorules.item_text(rest[0])

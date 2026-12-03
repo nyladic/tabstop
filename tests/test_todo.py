@@ -472,6 +472,41 @@ class Review(TodoTest):
         self.assertIn("1 older", status.stdout)
         self.assertIn("inst", self.run_tabstop("--all").stdout)
 
+    def test_an_item_edited_while_the_remove_prompt_is_open_is_not_removed(self):
+        import contextlib
+        import io
+        from datetime import datetime as moment
+        from unittest import mock
+
+        from tabstop.cli.commands import todo as command
+        from tabstop.core import projects
+        from tabstop.store import todos
+
+        folder = self.folder("inst")
+        ident = self.add_in(folder, "Call the bank")
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        where = command.Target(projects.project_id(str(folder)), "inst", str(folder))
+        item = todos.get(db, where.project, ident)
+
+        def answered(*_args, **_kwargs):
+            other = connection.connect(self.db_path)  # another process edits it meanwhile
+            other.execute("UPDATE todos SET text = ? WHERE id = ?", ("Call the other bank", ident))
+            other.commit()
+            other.close()
+            return True
+
+        with (
+            mock.patch.object(command, "confirmed", answered),
+            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            command.change_item(
+                db, where, "remove", item, [], moment.now(timezone.utc), False, False
+            )
+        self.assertEqual([row["text"] for row in self.rows()], ["Call the other bank"])
+
     def age(self, ident):
         then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
         db = connection.connect(self.db_path)
