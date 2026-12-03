@@ -16,6 +16,7 @@ from tabstop.render import text
 from tabstop.render import todo as render
 from tabstop.store import addnote, scope, todos
 from tabstop.store.scope import ignored_paths
+from tabstop.store.transactions import writing
 
 ACTIONS = ("add", "done", "reopen", "edit", "remove")
 NEEDS = {"add": 1, "done": 1, "reopen": 1, "edit": 2, "remove": 1}
@@ -96,6 +97,26 @@ def target_of(db, name: str, command: str = "todo") -> Target:
     return held["target"]
 
 
+def guarded(db, where: Target, write, *args, **kwargs):
+    """Run a write only if the folder is still on and not ignored. The check and the write share
+    one transaction, so a folder another process shuts out after the target was resolved is never
+    written to."""
+    with writing(db):
+        if where.root and shut_out(
+            where.root,
+            ignored_paths(db),
+            scope.scope_folders(db),
+            projects.snapshot_facts(db),
+            db=db,
+        ):
+            fail(
+                f"{text.printable(where.name)} is no longer a Tabstop project",
+                "Nothing was changed.",
+                code=2,
+            )
+        return write(db, *args, **kwargs)
+
+
 def say(line: str, hint: str = "") -> None:
     """One sentence in format D, then an optional grey line, wrapped at the screen width."""
     emit.line(render.confirm(line, hint, prose_width(), styler(emit.stdout())))
@@ -163,7 +184,7 @@ def add_item(db, where: Target, raw: str, now: datetime, as_json: bool) -> None:
     clean, why = todorules.item_text(raw)
     if why:
         refuse("That item", why)
-    ident = todos.add(db, where.project, clean, todorules.who(), now)
+    ident = guarded(db, where, todos.add, where.project, clean, todorules.who(), now)
     if as_json:
         show_json(
             {
@@ -200,22 +221,24 @@ def change_item(db, where, action, item, rest, now, as_json, yes) -> None:
                     }
                 )
             return
-        todos.remove(db, where.project, item.id)
+        guarded(db, where, todos.remove, where.project, item.id)
         said = (f"Removed {item.id} for good.", "")
     elif action == "edit":
         clean, why = todorules.item_text(rest[0])
         if why:
             refuse("That text", why)
-        item = todos.change(db, where.project, item.id, now, text=clean)
+        item = guarded(db, where, todos.change, where.project, item.id, now, text=clean)
         said = (f"Changed {item.id}, {text.printable(todorules.with_stop(item.text))}", "")
     elif action == "done":
-        item = todos.change(db, where.project, item.id, now, done_at=now.isoformat())
+        item = guarded(
+            db, where, todos.change, where.project, item.id, now, done_at=now.isoformat()
+        )
         said = (
             f"Closed {item.id}, {text.printable(todorules.with_stop(item.text))}",
             f"Undo with tabstop todo reopen {item.id}.",
         )
     else:
-        item = todos.change(db, where.project, item.id, now, done_at=None)
+        item = guarded(db, where, todos.change, where.project, item.id, now, done_at=None)
         said = (
             f"Reopened {item.id}, {text.printable(todorules.with_stop(item.text))}",
             f"Close it with tabstop todo done {item.id}.",
@@ -257,8 +280,15 @@ def add(db, options, as_json: bool) -> None:
     where = target_of(db, options.project or "", "add")
     if not where.root:
         fail("Tabstop has no folder for that project", "Nothing was stored.")
-    ident = addnote.record(
-        db, where.root, note_type, clean, todorules.who(), datetime.now(timezone.utc)
+    ident = guarded(
+        db,
+        where,
+        addnote.record,
+        where.root,
+        note_type,
+        clean,
+        todorules.who(),
+        datetime.now(timezone.utc),
     )
     if as_json:
         show_json(

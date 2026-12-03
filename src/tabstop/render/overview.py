@@ -45,6 +45,11 @@ INSTALLED_NOTHING = (
 NOTHING = "Nothing recorded yet. To turn Tabstop on in a folder, run tabstop install <folder>."
 
 
+def _open_count(items, now) -> str:
+    recent, older = todo.split(items, now)
+    return todo.count_line(len(recent), len(older))
+
+
 def _some_folder_on(db) -> bool:
     """True when Tabstop is on for at least one named folder, not only for everything."""
     return bool(db.execute("SELECT 1 FROM read_scope WHERE path != ?", (EVERYTHING,)).fetchone())
@@ -183,7 +188,7 @@ def overview(
     """
     seen = view(db, now)
     entries, _ = overview_entries(db, seen, now, None, temporary=True)
-    only = todo.only_todos(db, {e["key"] for e in entries}, now)  # folders with to-dos alone
+    only = todo.only_todos(db, {e["key"] for e in entries})  # folders with to-dos alone
     if not entries and not only:
         return INSTALLED_NOTHING if _some_folder_on(db) else NOTHING
     hidden, listed, capped = _split_entries(entries, most, everything)
@@ -205,7 +210,10 @@ def overview(
     order = {id(entry): number for number, entry in enumerate(entries)}
     points = [_point(db, entry, today, now) for entry in sorted(listed, key=lambda e: order[id(e)])]
     points += [
-        Point(f"{printable(name)} has no session notes yet.", facts=[Fact("to do", str(len(i)))])
+        Point(
+            f"{printable(name)} has no session notes yet.",
+            facts=[Fact("to do", _open_count(i, now))],
+        )
         for _, name, i in only
     ]
     doc.section("Where each project stopped", points)

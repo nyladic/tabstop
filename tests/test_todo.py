@@ -416,6 +416,61 @@ class Review(TodoTest):
         self.assertIn("inst", every.stdout)
         self.assertNotIn("nothing recorded", status.stdout.lower())
 
+    def test_a_folder_shut_out_after_it_was_resolved_stores_nothing(self):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import todo as command
+        from tabstop.core import projects
+        from tabstop.store import scope
+
+        folder = self.folder("inst")
+        db = connection.connect(self.db_path)
+        self.addCleanup(db.close)
+        first = self.add_in(folder, "Kept")
+        stale = command.Target(projects.project_id(str(folder)), "inst", str(folder))
+        scope.ignore(db, str(folder))  # another process ignores it after this one resolved it
+        runs = (
+            lambda: command.add_item(db, stale, "Second", datetime.now(timezone.utc), False),
+            lambda: command.add(db, SimpleNamespace(words=["A fact"], project="inst"), False),
+            lambda: command.todo(
+                db,
+                SimpleNamespace(words=["done", first], project="inst", yes=False, done=False),
+                False,
+            ),
+        )
+        for run in runs:
+            with (
+                mock.patch.object(command, "target_of", return_value=stale),
+                contextlib.redirect_stderr(io.StringIO()),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                run()
+        self.assertEqual(len(self.rows()), 1)
+        self.assertIsNone(self.rows()[0]["done_at"])
+        self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
+
+    def add_in(self, folder, text):
+        done = self.run_tabstop("todo", "add", text, "--project", folder.name, cwd=self.dir)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return re.search(ID, done.stdout).group(0)
+
+    def test_a_project_with_only_old_items_is_still_in_status_and_overview(self):
+        folder = self.folder("inst")
+        old = self.add_in(folder, "Call the bank")
+        then = (datetime.now(timezone.utc) - timedelta(days=15)).isoformat()
+        db = connection.connect(self.db_path)
+        db.execute("UPDATE todos SET added_at = ?, touched_at = ? WHERE id = ?", (then, then, old))
+        db.commit()
+        db.close()
+        status = self.run_tabstop("status", "inst")
+        self.assertNotIn("nothing recorded", status.stdout.lower())
+        self.assertIn("1 older", status.stdout)
+        self.assertIn("inst", self.run_tabstop("--all").stdout)
+
     def test_f5_a_name_two_installed_folders_share_is_refused(self):
         first = self.folder("twin", self.dir / "a")
         second = self.folder("twin", self.dir / "b")
