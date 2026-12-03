@@ -43,8 +43,8 @@ GUIDE = """Tabstop · help · every command
 
 Press Tab, see where you stopped.
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start
-knowing it. It shows the last status, the tests and the commits with no model call, and the
-context it adds to a Claude Code session uses that session's tokens.
+knowing it. It shows the last status, the tests and the commits with no model call. The context
+it adds to a Claude Code session uses that session's tokens.
 
 Run tabstop alone to see every project and where it stands, or tabstop <command>.
 

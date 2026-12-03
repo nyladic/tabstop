@@ -5,28 +5,22 @@
   </picture>
 </h1>
 Press Tab, see where you stopped.
-[![Tests](https://github.com/nyladic/tabstop/actions/workflows/test.yml/badge.svg)](https://github.com/nyladic/tabstop/actions/workflows/test.yml) [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) ![Python 3.10–3.14](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg)
+[![Tests](https://github.com/nyladic/tabstop/actions/workflows/test.yml/badge.svg)](https://github.com/nyladic/tabstop/actions/workflows/test.yml) [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call, and the context it adds to a Claude Code session uses that session's tokens.
+Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call. The context it adds to a Claude Code session uses that session's tokens.
 It is for people who run Claude Code across several projects. It is free, open source and in alpha.
 
 ```console
 $ tabstop
 Tabstop
-date      Thu 26 Nov
-projects  3, and 1 needs you
+date      Thu 3 Dec
+projects  2
 
 Where each project stopped
-1. api  today
-   rate limiting half done, tests failing.
-2. shop  today
+1. shop  today
    delivery fee is in cart.py.
-3. blog  yesterday
-   database chosen, migration next.
-
-Needs you
-1. api
-   Tests not run since 1 file changed (limits.py). Run the tests.
+2. api  today
+   rate limiting half done.
 
 See one project with tabstop status <name>.
 ```
@@ -39,7 +33,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-## Quickstart
+## First run
 
 1. Turn Tabstop on for a project, with your own folder in place of PROJECT-FOLDER.
 
@@ -47,12 +41,8 @@ uv tool install git+https://github.com/nyladic/tabstop
    tabstop install PROJECT-FOLDER
    ```
 
-2. Restart Claude Code, so new sessions there get Tabstop's hooks.
+2. Restart Claude Code. New sessions then get hooks that ask for `tabstop now: ...` and `tabstop decided: ...` notes.
 3. Work as usual, then run `tabstop` in any folder to see a screen like the sample above.
-
-## How it works
-
-Hooks start each session with a short card of the project's rules, last state and newest decisions. They ask the AI to end replies with note lines such as `tabstop now: ...` and `tabstop decided: ...`. Plain Python reads those lines from the transcripts into one SQLite file. [Architecture](docs/architecture.md) has the rest.
 
 ## Works with our other tools
 
@@ -85,7 +75,7 @@ Run `tabstop update`. It runs `uv tool upgrade tabstop` or `pipx upgrade tabstop
 ## Docs
 
 1. [Reference](docs/reference.md) documents every command, and [all docs](docs/README.md) lists the rest.
-2. [Architecture](docs/architecture.md) shows how it is built.
+2. [Architecture](docs/architecture.md) shows how it works and how it is built.
 3. [Design](docs/design.md) says why it is built this way.
 4. [Privacy](docs/privacy.md) covers what is read, stored and run, including git.
 5. [Security](SECURITY.md) says how to report a problem.

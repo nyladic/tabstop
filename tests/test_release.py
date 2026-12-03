@@ -33,14 +33,88 @@ class Codex(unittest.TestCase):
 
 
 class Readme(unittest.TestCase):
-    """The README is a short front page, and the docs hold the rest."""
+    """The README follows ~/nyladic/brand/readme-style.md. It is a short front page, and the docs hold the rest."""
 
-    def test_it_is_short_and_keeps_the_front_page_parts(self):
-        readme = (ROOT / "README.md").read_text()
-        self.assertTrue(90 <= len(readme.splitlines()) <= 120, len(readme.splitlines()))
-        for heading in ("## Install", "## Quickstart", "## How it works", "## Privacy", "## Docs"):
-            self.assertIn(f"\n{heading}\n", readme)
-        self.assertIn("```console\n$ tabstop\n", readme)
+    TITLES = (
+        "Install",
+        "First run",
+        "Works with our other tools",
+        "Privacy",
+        "Status and limits",
+        "Updating",
+        "Docs",
+        "Help and license",
+    )
+    BANNED_BADGES = r"(?i)python|stars?\b|downloads?|runs-locally|chat|sponsor|discord"
+
+    def readme(self):
+        return (ROOT / "README.md").read_text()
+
+    def prose(self):
+        text = re.sub(r"```.*?```", "", self.readme(), flags=re.S)
+        text = re.sub(r"<h1>.*?</h1>", "", text, flags=re.S)
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+        text = re.sub(r"`[^`]*`", "CODE", text)
+        text = re.sub(r"https?://\S+", "URL", text)
+        return [
+            re.sub(r"^\d+\.\s+", "", line.strip())
+            for line in text.splitlines()
+            if line.strip() and not line.startswith(("#", "[![", "!["))
+        ]
+
+    def test_the_sections_are_the_guides_in_the_guides_order(self):
+        titles = re.findall(r"(?m)^## (.+)$", self.readme())
+        self.assertEqual(titles, list(self.TITLES))
+
+    def test_it_is_under_100_lines_and_the_first_five_sections_fit_40(self):
+        lines = self.readme().splitlines()
+        self.assertLessEqual(len(lines), 100)
+        self.assertLessEqual(lines.index("## First run"), 41)
+
+    def test_at_most_three_badges_and_none_the_guide_bans(self):
+        head = self.readme().split("\n## ", 1)[0]
+        badges = re.findall(r"!\[[^\]]*\]\(([^)]*)\)", head.split("</h1>", 1)[1])
+        self.assertLessEqual(len(badges), 3)
+        for url in badges:
+            self.assertNotRegex(url, self.BANNED_BADGES)
+
+    def test_one_sample_of_at_most_15_lines_above_install(self):
+        head = self.readme().split("\n## Install", 1)[0]
+        samples = re.findall(r"```console\n(.*?)```", head, flags=re.S)
+        self.assertEqual(len(samples), 1)
+        self.assertTrue(samples[0].startswith("$ tabstop\n"))
+        self.assertLessEqual(len(samples[0].splitlines()), 15)
+        self.assertIn("```console\n$ tabstop\n", self.readme())
+
+    def test_prose_sentences_are_20_words_or_fewer_with_no_colon_or_semicolon(self):
+        for line in self.prose():
+            with self.subTest(line=line[:50]):
+                self.assertNotRegex(line, r"[:;]")
+                for sentence in re.split(r"(?<=[.!?])\s+", line):
+                    self.assertLessEqual(len(sentence.split()), 20, sentence)
+
+    def test_the_pitch_sentences_are_20_words_or_fewer(self):
+        from tabstop.cli import help
+
+        for sentence in re.split(r"(?<=[.!?])\s+", help.PITCH):
+            self.assertLessEqual(len(sentence.split()), 20, sentence)
+
+    def test_no_python_badge_and_the_python_range_is_in_the_status_section(self):
+        readme = self.readme()
+        self.assertNotIn("img.shields.io/badge/python", readme)
+        status = readme.split("\n## Status and limits\n", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(status, r"Python 3\.\d+ to 3\.\d+")
+
+    def test_the_shared_block_and_the_sign_off_are_present(self):
+        readme = self.readme()
+        self.assertIn("Nyladic Labs makes three tools that work together.", readme)
+        self.assertIn("You are reading about Tabstop. Connect reads Tabstop", readme)
+        self.assertTrue(
+            readme.rstrip("\n").endswith(
+                "Built by [Yateesh R](https://github.com/yatysh), founder of "
+                "[Nyladic Labs](https://nyladic.com)."
+            )
+        )
 
 
 class SourceArchive(unittest.TestCase):
