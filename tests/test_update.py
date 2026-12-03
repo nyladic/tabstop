@@ -99,6 +99,9 @@ class Fakes(unittest.TestCase):
     def made_in(self, parts):
         folder = self.dir.joinpath(*parts)
         folder.mkdir(parents=True)
+        os.environ["FAKE_TOOLS"] = str(
+            folder.parent
+        )  # what the manager says, unless a test moves it
         return str(folder)
 
 
@@ -122,6 +125,14 @@ class Detect(Fakes):
         self.assertEqual(found.tool, "uv")
         self.assertIn("uv says", found.why)
 
+    def test_a_default_looking_path_is_checked_against_the_managers_current_folder(self):
+        self.install("uv")
+        prefix = self.made_in(("home", ".local", "share", "uv", "tools", "tabstop"))
+        os.environ["FAKE_TOOLS"] = str(self.dir / "moved")  # UV_TOOL_DIR now points elsewhere
+        self.assertIsNone(update.detect(prefix))
+        os.environ["FAKE_TOOLS"] = str(Path(prefix).parent)
+        self.assertEqual(update.detect(prefix).tool, "uv")
+
     def test_a_copy_outside_both_tools_is_not_guessed(self):
         self.install("uv", "pipx")
         self.assertIsNone(update.detect(self.made_in(("src", "checkout", ".venv"))))
@@ -136,7 +147,7 @@ class Run(Fakes):
         prefix = self.made_in(("x", "uv", "tools", "tabstop"))
         code, out, err = self.run_update(prefix)
         self.assertIsNone(code, err)
-        self.assertEqual(self.calls(), ["tool upgrade tabstop"])
+        self.assertEqual(self.calls(), ["tool dir", "tool upgrade tabstop"])
         self.assertIn("Updating Tabstop with uv, because this copy runs from", out)
         self.assertIn("fake uv says upgraded", out)
         self.assertIn("nothing newer", out)  # the fake changed no code, so the version is the same
@@ -145,7 +156,7 @@ class Run(Fakes):
         self.install("pipx")
         code, out, err = self.run_update(self.made_in(("x", "pipx", "venvs", "tabstop")))
         self.assertIsNone(code, err)
-        self.assertEqual(self.calls(), ["upgrade tabstop"])
+        self.assertEqual(self.calls(), ["environment --value PIPX_LOCAL_VENVS", "upgrade tabstop"])
         self.assertIn("Updating Tabstop with pipx", out)
 
     def test_the_manager_is_started_with_an_argument_list_and_no_shell(self):

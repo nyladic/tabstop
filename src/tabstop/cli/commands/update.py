@@ -69,6 +69,11 @@ def detect(prefix: str | None = None) -> Method | None:
     by_path = [tool for tool, parts in MARKERS.items() if in_folder(where, parts)]
     if len(by_path) == 1:
         tool = by_path[0]
+        folder = ask(FOLDER_ASKS[tool])
+        if folder and not where.is_relative_to(Path(folder).resolve() / "tabstop"):
+            return (
+                None  # the manager now keeps its tools elsewhere, so it would upgrade another copy
+            )
         return Method(tool, f"this copy runs from the folder {tool} keeps its tabstop tool in")
     if by_path:
         return None
