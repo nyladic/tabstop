@@ -1373,6 +1373,15 @@ class Layout(Agents):
         for line in lines:
             self.assertLessEqual(width(line), 60, line)
 
+    def test_the_more_hint_carries_no_secret_from_a_project_name(self):
+        secret = "canary" + "phrase"
+        main = self.main(cwd="/work/password=" + secret)
+        for number in range(4):
+            self.agent(main, f"task {number}", [("edit", f"f{number}.py")])
+        out = self.agents("password=" + secret)
+        self.assertIn(" more with ", out.stdout)
+        self.assertNotIn(secret, out.stdout + out.stderr)
+
     def test_the_helper_says_tabstop_even_when_it_is_not_on_the_path(self):
         main = self.main()
         for number in range(4):

@@ -238,7 +238,9 @@ def list_view(listing, options: dict, style, hint, width: int | None, everything
     for key, count in taken.items():
         if not everything and count > ROWS:
             where = key if several else name
-            hints.append(f"{count - ROWS} more with {command_for(where or '', options)}.")
+            hints.append(
+                f"{count - ROWS} more with {command_for(printable(where or ''), options)}."
+            )
     for state in STATES:
         points = []
         for entry in (e for e in shown if e["state"] == state):
