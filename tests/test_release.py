@@ -51,16 +51,22 @@ class Readme(unittest.TestCase):
         return (ROOT / "README.md").read_text()
 
     def prose(self):
+        """Each prose sentence group, with wrapped lines joined, as the guide's rules read it."""
         text = re.sub(r"```.*?```", "", self.readme(), flags=re.S)
         text = re.sub(r"<h1>.*?</h1>", "", text, flags=re.S)
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
         text = re.sub(r"`[^`]*`", "CODE", text)
         text = re.sub(r"https?://\S+", "URL", text)
-        return [
-            re.sub(r"^\d+\.\s+", "", line.strip())
-            for line in text.splitlines()
-            if line.strip() and not line.startswith(("#", "[![", "!["))
-        ]
+        groups = []
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith(("#", "[![", "![")):
+                groups.append("")
+            elif re.match(r"\d+\.\s", line) or not groups or not groups[-1]:
+                groups.append(re.sub(r"^\d+\.\s+", "", line))
+            else:
+                groups[-1] += " " + line
+        return [g for g in groups if g]
 
     def test_the_sections_are_the_guides_in_the_guides_order(self):
         titles = re.findall(r"(?m)^## (.+)$", self.readme())
@@ -69,7 +75,7 @@ class Readme(unittest.TestCase):
     def test_it_is_under_100_lines_and_the_first_five_sections_fit_40(self):
         lines = self.readme().splitlines()
         self.assertLessEqual(len(lines), 100)
-        self.assertLessEqual(lines.index("## First run"), 41)
+        self.assertLessEqual(lines.index("## First run"), 40)  # Install and its commands end by line 40
 
     def test_at_most_three_badges_and_none_the_guide_bans(self):
         head = self.readme().split("\n## ", 1)[0]
@@ -81,12 +87,14 @@ class Readme(unittest.TestCase):
     def test_one_sample_of_at_most_15_lines_above_install(self):
         head = self.readme().split("\n## Install", 1)[0]
         samples = re.findall(r"```console\n(.*?)```", head, flags=re.S)
+        self.assertEqual(head.count("```"), 2, "one fenced sample above Install")
+        self.assertNotRegex(head.split("</h1>", 1)[1], r"(?m)^!\[|<img", "no image beside the sample")
         self.assertEqual(len(samples), 1)
         self.assertTrue(samples[0].startswith("$ tabstop\n"))
         self.assertLessEqual(len(samples[0].splitlines()), 15)
-        self.assertIn("```console\n$ tabstop\n", self.readme())
 
     def test_prose_sentences_are_20_words_or_fewer_with_no_colon_or_semicolon(self):
+        self.assertGreater(len(self.prose()), 15)
         for line in self.prose():
             with self.subTest(line=line[:50]):
                 self.assertNotRegex(line, r"[:;]")
@@ -105,12 +113,41 @@ class Readme(unittest.TestCase):
         status = readme.split("\n## Status and limits\n", 1)[1].split("\n## ", 1)[0]
         self.assertRegex(status, r"Python 3\.\d+ to 3\.\d+")
 
-    def test_the_shared_block_and_the_sign_off_are_present(self):
+    SHARED = (
+        "## Works with our other tools\n\n"
+        "Nyladic Labs makes three tools that work together.\n\n"
+        "1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.\n"
+        "2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.\n"
+        "3. Stanch checks an app before you launch it.\n\n"
+        "You are reading about Tabstop. Connect reads Tabstop and serves it to claude.ai and "
+        "ChatGPT. Stanch adding its findings to Tabstop notes is planned.\n"
+    )
+
+    def test_the_shared_block_is_the_guides_word_for_word(self):
+        self.assertIn(self.SHARED, self.readme())
+
+    def test_no_hype_word_no_click_here_no_button_no_bare_url_in_prose(self):
         readme = self.readme()
-        self.assertIn("Nyladic Labs makes three tools that work together.", readme)
-        self.assertIn("You are reading about Tabstop. Connect reads Tabstop", readme)
+        self.assertNotRegex(
+            readme,
+            r"(?i)seamless|powerful|blazing|revolutionary|robust|effortless|supercharge|AI-powered",
+        )
+        self.assertNotRegex(readme, r"(?i)click here|<button")
+        for line in self.prose():
+            self.assertNotIn("URL", line.replace("CODE", ""), line)
+
+    def test_every_sh_block_is_one_command_with_no_prompt_and_no_comment(self):
+        blocks = re.findall(r"```sh\n(.*?)```", self.readme(), flags=re.S)
+        self.assertGreaterEqual(len(blocks), 2)
+        for block in blocks:
+            lines = [line for line in block.splitlines() if line.strip()]
+            self.assertEqual(len(lines), 1, block)
+            self.assertFalse(lines[0].startswith("$"), block)
+            self.assertNotIn(" #", lines[0])
+
+    def test_the_sign_off_is_the_last_line(self):
         self.assertTrue(
-            readme.rstrip("\n").endswith(
+            self.readme().rstrip("\n").endswith(
                 "Built by [Yateesh R](https://github.com/yatysh), founder of "
                 "[Nyladic Labs](https://nyladic.com)."
             )
