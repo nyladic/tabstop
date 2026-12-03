@@ -59,6 +59,10 @@ class Triggers(unittest.TestCase):
         self.assertIn("grep -qx 'release/next'", block)
         self.assertLess(block.index("grep -qx"), block.index("release.py next"))
 
+    def test_a_merge_cannot_displace_its_own_tag_run_in_the_queue(self):
+        group = re.search(r"(?m)^concurrency:\n  group: (.*)$", TEXT).group(1)
+        self.assertIn("github.event_name", group)  # one pending run per group, so one group each
+
     def test_the_force_push_uses_the_same_token_as_gh_so_checks_run_on_updates(self):
         block = job("pull-request")
         checkout = block[block.index("actions/checkout") : block.index("actions/setup-python")]
