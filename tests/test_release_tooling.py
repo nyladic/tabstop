@@ -8,6 +8,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -101,6 +102,15 @@ class Places(Tree):
             ["src/tabstop/CHANGELOG.md", "src/tabstop/__init__.py"],
         )
         self.assertEqual(sync.disagreements(self.copy), [])
+
+    def test_unreleased_names_no_version_newer_than_the_last_release(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        last = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", text).group(1)
+        body = text.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+        for found in re.findall(r"\d+\.\d+\.\d+", body):
+            self.assertLessEqual(
+                tuple(map(int, found.split("."))), tuple(map(int, last.split("."))), found
+            )
 
     def test_the_shipped_changelog_leaves_out_unreleased(self):
         shipped = (ROOT / "src/tabstop/CHANGELOG.md").read_text()

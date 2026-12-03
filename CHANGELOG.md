@@ -27,7 +27,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `tabstop status` keeps what it showed before in the new layout. A quiet project's unrun or failed tests are a `tests` row in the header, the notes another session wrote today are pointed at in a grey line, and `--all` says how many commits and unnoted turns came after the stopped note.
 - A command in a hint stays whole on one line at any width, also a long one such as `tabstop status <name> --decisions --all`. The line may run past the width, so the command copies and runs. Before, a narrow terminal split it at a dash.
 - An error that offers a command, such as "Run it again with one of those names, such as tabstop status <path>.", breaks its line before the command and never inside it, because a command split across two lines no longer copies and runs. Error messages now keep commands whole the same way hints do.
-- `tabstop status --tests` and `--all` say the tests proof as a sentence, such as "Tests not run since 1 file changed" or "Passed after the last edit at 09:12". Before, 0.4.0 dropped it from these views. Only the short view leaves out a proof that is fine.
+- `tabstop status --tests` and `--all` say the tests proof as a sentence, such as "Tests not run since 1 file changed" or "Passed after the last edit at 09:12". Before this release these views left it out. Only the short view leaves out a proof that is fine.
 - `tabstop status --problems` lists the tests that need you and says how many problems it leaves out, with the command for the rest.
 - `tabstop show` of a note keeps its history in the new layout. A forgotten or brought back note says so, and a replacement says which note it replaces and which replaced it, also when the note has no other version.
 - `tabstop search` of every project names the project of each result, also when all results are from one project.
@@ -51,7 +51,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - Status and `tabstop --all` list a folder that holds only to-do items and show its To do section. Why: they reported nothing recorded for it.
 - `todo add` and `add` refuse text that holds a secret even when it also holds the word `[redacted]`. Why: the check looked for the marker, so a text that already had one passed.
 - `tabstop todo remove --json` prints one JSON document for yes and for no, with the question on stderr, and the document says `removed`. Why: the question went to stdout, so the output was not JSON.
-- Contract `--json` reads of a store from 0.4.0 answer instead of `not_ready`. Why: the to-do table raised the schema number, and a read that may not write refused until a plain command had upgraded the store. The to-do table is the only change, and no contract call reads it.
+- Contract `--json` reads of a store that has not yet been upgraded for the to-do table answer instead of `not_ready`. Why: the to-do table raised the schema number, and a read that may not write refused until a plain command had upgraded the store. The to-do table is the only change, and no contract call reads it.
 
 ### Unchanged
 
