@@ -1,9 +1,13 @@
 name: release
 # A merge to main opens or updates one release pull request. Merging that pull request tags the
 # version, creates the GitHub release from the changelog section and runs the suite on the tag.
+# Only that pull request being merged tags. A push to main never tags, whatever its title says.
 # scripts/release.py holds the bump rule and the changelog edit, and has its own tests.
 on:
   push:
+    branches: [main]
+  pull_request:
+    types: [closed]
     branches: [main]
 permissions:
   contents: read
@@ -12,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pull-request:
-    if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): v') }}"
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,6 +33,13 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
+          # The merge of the release pull request also pushes to main, and the tag job handles
+          # it. Decide from the pull requests of this commit, never from its title.
+          merged_from=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[].head.ref')
+          if printf '%s\n' "$merged_from" | grep -qx 'release/next'; then
+            echo "This push is the merge of the release pull request, so the tag job handles it."
+            exit 0
+          fi
           version=$(python scripts/release.py next)
           if [ -z "$version" ]; then
             echo "No release is due."
@@ -49,7 +60,12 @@ jobs:
             gh pr create --base main --head release/next --title "$title" --body-file "$RUNNER_TEMP/notes.md"
           fi
   tag:
-    if: "${{ startsWith(github.event.head_commit.message, 'chore(release): v') }}"
+    if: >-
+      ${{ github.event_name == 'pull_request'
+      && github.event.pull_request.merged == true
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.ref == 'release/next'
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,6 +73,8 @@ jobs:
       version: ${{ steps.make.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -64,7 +82,8 @@ jobs:
         id: make
         env:
           GH_TOKEN: ${{ github.token }}
-          SUBJECT: ${{ github.event.head_commit.message }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SUBJECT: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
@@ -74,7 +93,7 @@ jobs:
           esac
           python scripts/version_sync.py --check
           python scripts/release.py notes "$version" > "$RUNNER_TEMP/notes.md"
-          gh release create "v${version}" --target "$GITHUB_SHA" --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v${version}" --target "$MERGE_SHA" --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
   test-tag:
     needs: tag

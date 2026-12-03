@@ -1,0 +1,73 @@
+"""The release workflow tags only when the release pull request itself is merged. A push to main,
+whatever its commit title says, never tags. The file is read as text, since the standard library
+has no YAML parser, and each job block is cut out by its two-space name line."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+import re
+import unittest
+from pathlib import Path
+
+TEXT = (Path(__file__).resolve().parent.parent / ".github/workflows/release.yml").read_text()
+
+
+def job(name: str) -> str:
+    found = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|\Z)", TEXT)
+    assert found, name
+    return found.group(1)
+
+
+def condition(block: str) -> str:
+    found = re.search(r"(?ms)^    if: (.*?)(?=^    [a-z-]+:)", block)
+    assert found, "no if"
+    return re.sub(r"\s+", " ", found.group(1).replace(">-", "")).strip()
+
+
+class Triggers(unittest.TestCase):
+    def test_it_listens_to_pushes_to_main_and_closed_pull_requests_into_main(self):
+        on = TEXT.split("permissions:", 1)[0]
+        self.assertRegex(on, r"(?s)push:\s+branches: \[main\]")
+        self.assertRegex(on, r"(?s)pull_request:\s+types: \[closed\]\s+branches: \[main\]")
+
+    def test_the_tag_job_needs_the_merged_release_pull_request(self):
+        when = condition(job("tag"))
+        for need in (
+            "github.event_name == 'pull_request'",
+            "github.event.pull_request.merged == true",
+            "github.event.pull_request.base.ref == 'main'",
+            "github.event.pull_request.head.ref == 'release/next'",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+        ):
+            self.assertIn(need, when)
+        self.assertNotIn("head_commit", when)
+        self.assertNotIn("push", when)
+
+    def test_the_release_branch_is_the_one_the_prepare_job_creates(self):
+        self.assertIn("git switch -C release/next", job("pull-request"))
+        self.assertIn("--head release/next", job("pull-request"))
+
+    def test_no_job_decides_from_a_commit_title(self):
+        self.assertNotIn("head_commit", TEXT)
+        self.assertNotIn("startsWith(", TEXT)
+
+    def test_the_prepare_job_runs_on_pushes_only_and_skips_the_release_merge(self):
+        block = job("pull-request")
+        self.assertEqual(condition(block), "${{ github.event_name == 'push' }}")
+        self.assertIn("/commits/${GITHUB_SHA}/pulls", block)
+        self.assertIn("grep -qx 'release/next'", block)
+        self.assertLess(block.index("grep -qx"), block.index("release.py next"))
+
+    def test_the_tag_is_made_at_the_merge_commit_of_the_pull_request(self):
+        block = job("tag")
+        self.assertIn("ref: ${{ github.event.pull_request.merge_commit_sha }}", block)
+        self.assertIn('--target "$MERGE_SHA"', block)
+
+    def test_the_jobs_after_the_tag_hang_off_it(self):
+        self.assertIn("needs: tag", job("test-tag"))
+        self.assertIn("needs: [tag, test-tag]", job("mark-failed"))
+
+
+if __name__ == "__main__":
+    unittest.main()
