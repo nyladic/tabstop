@@ -771,6 +771,28 @@ class Review(TodoTest):
         self.assertEqual(len(turns), 8)
         self.assertEqual(len(set(turns)), 8, turns)
 
+    def test_a_log_file_removed_while_the_store_is_opened_is_not_an_error(self):
+        import os
+        from unittest import mock
+
+        self.run_tabstop("status", "shop")
+        real = os.chmod
+        for suffix in ("-wal", "-shm"):
+            with self.subTest(suffix):
+                side = Path(f"{self.db_path}{suffix}")
+                side.touch()
+                removed = []
+
+                def vanishing(target, mode, _side=side, _removed=removed):
+                    if str(target) == str(_side):
+                        _side.unlink()  # the last other connection closed just now
+                        _removed.append(target)
+                    real(target, mode)
+
+                with mock.patch.object(os, "chmod", vanishing):
+                    connection.connect(self.db_path).close()
+                self.assertTrue(removed)
+
     def test_an_ignored_folder_is_refused_without_project_too(self):
         inst = self.folder("inst")
         self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
