@@ -92,10 +92,10 @@ class Places(Tree):
             self.assertTrue(any(name in line for line in found), (name, found))
 
     def test_sync_writes_the_places_and_then_the_check_passes(self):
-        self.edit(
-            "pyproject.toml", f'version = "{sync.source_version(self.copy)}"', 'version = "7.7.7"'
-        )
-        self.edit("CHANGELOG.md", "## [0.3.1]", "## [7.7.7]")
+        current = sync.source_version(self.copy)
+        self.edit("pyproject.toml", f'version = "{current}"', 'version = "7.7.7"')
+        # The newest released heading is the current version, on main and on a release branch alike.
+        self.edit("CHANGELOG.md", f"## [{current}]", "## [7.7.7]")
         changed = sync.sync(self.copy)
         self.assertEqual(
             sorted(changed),
