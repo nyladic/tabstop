@@ -51,12 +51,21 @@ class TodoTest(Screen):
                 "Done.\ntabstop now: Started the work"
             )
 
+    def assertReturned(self, done, want, note=None):
+        """The exit code is `want`, and a failure says what the command printed."""
+        if done.returncode != want:
+            self.fail(
+                f"exit {done.returncode}, not {want}"
+                + (f" ({note})" if note is not None else "")
+                + f"\nstdout: {done.stdout!r}\nstderr: {done.stderr!r}"
+            )
+
     def todo(self, *arguments, cwd=None, **kwargs):
         return self.run_tabstop("todo", *arguments, cwd=cwd or self.shop, **kwargs)
 
     def add(self, text="Ask the bank about the invoice", *extra):
         done = self.todo("add", text, *extra)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertReturned(done, 0)
         return re.search(ID, done.stdout).group(0)
 
     def rows(self, sql="SELECT * FROM todos"):
@@ -68,7 +77,7 @@ class TodoTest(Screen):
 class Basics(TodoTest):
     def test_todo_add_lists_with_who(self):
         added = self.todo("add", "Ask the bank about the GST invoice")
-        self.assertEqual(added.returncode, 0, added.stderr)
+        self.assertReturned(added, 0)
         ident = re.search(ID, added.stdout).group(0)
         self.assertEqual(
             added.stdout.splitlines(),
@@ -114,14 +123,14 @@ class Basics(TodoTest):
         self.assertIn(ident, shown)
         self.assertIn("Done", shown.splitlines())
         reopened = self.todo("reopen", ident)
-        self.assertEqual(reopened.returncode, 0, reopened.stderr)
+        self.assertReturned(reopened, 0)
         self.assertIn(ident, self.todo().stdout)
         self.assertNotIn("Done", self.todo("--done").stdout.splitlines())
 
     def test_todo_edit_keeps_id(self):
         ident = self.add()
         edited = self.todo("edit", ident, "Ask the other bank")
-        self.assertEqual(edited.returncode, 0, edited.stderr)
+        self.assertReturned(edited, 0)
         self.assertIn(f"1. Ask the other bank.  today · you · {ident}", self.todo().stdout)
         self.assertEqual(len(self.rows()), 1)
 
@@ -131,26 +140,26 @@ class Basics(TodoTest):
         self.assertIn("Nothing was changed.", kept.stdout)
         self.assertEqual(len(self.rows()), 1)
         gone = self.todo("remove", ident, stdin="y\n", tty=True)
-        self.assertEqual(gone.returncode, 0, gone.stderr)
+        self.assertReturned(gone, 0)
         self.assertEqual(self.rows(), [])
         ident = self.add("Another one")
-        self.assertEqual(self.todo("remove", ident, "--yes").returncode, 0)
+        self.assertReturned(self.todo("remove", ident, "--yes"), 0)
         self.assertEqual(self.rows(), [])
 
     def test_unknown_id_is_refused(self):
         refused = self.todo("done", "t00000000")
-        self.assertEqual(refused.returncode, 2)
+        self.assertReturned(refused, 2)
         self.assertIn("t00000000", refused.stderr)
 
     def test_todo_refuses_bad_text(self):
         key = "api_key=" + "A1b2C3d4E5f6G7h8I9j0"
         for text in ("x" * 201, f"Use {key} for the bank", "", "two\nlines"):
             refused = self.todo("add", text)
-            self.assertEqual(refused.returncode, 2, text)
+            self.assertReturned(refused, 2, text)
             self.assertNotIn(key, refused.stderr + refused.stdout)
         self.assertEqual(self.rows(), [])
         ident = self.add()
-        self.assertEqual(self.todo("edit", ident, "x" * 201).returncode, 2)
+        self.assertReturned(self.todo("edit", ident, "x" * 201), 2)
         self.assertEqual(self.rows()[0]["text"], "Ask the bank about the invoice")
 
     def test_home_path_in_text_is_never_stored(self):
@@ -179,16 +188,16 @@ class Basics(TodoTest):
     def test_todo_project_flag(self):
         folder = self.dir
         added = self.todo("add", "Elsewhere", "--project", "other", cwd=folder)
-        self.assertEqual(added.returncode, 0, added.stderr)
+        self.assertReturned(added, 0)
         self.assertIn("other's to do list", added.stdout)
         self.assertIn("Elsewhere.", self.todo("--project", "other", cwd=folder).stdout)
         self.assertNotIn("Elsewhere", self.todo().stdout)  # shop has none
         missing = self.todo("--project", "nowhere", cwd=folder)
-        self.assertEqual(missing.returncode, 2)
+        self.assertReturned(missing, 2)
 
     def test_todo_wrap_not_silent(self):
         refused = self.todo("--wrap")
-        self.assertEqual(refused.returncode, 2)
+        self.assertReturned(refused, 2)
         self.assertIn("--wrap", refused.stderr)
         words = " ".join(f"word{n:02d}" for n in range(1, 25))
         self.todo("add", words)
@@ -221,15 +230,13 @@ class Basics(TodoTest):
 class Notes(TodoTest):
     def test_add_note_types(self):
         added = self.run_tabstop("add", "The export works", cwd=self.shop)
-        self.assertEqual(added.returncode, 0, added.stderr)
+        self.assertReturned(added, 0)
         self.assertRegex(added.stdout, r"^Added now s[0-9a-f]{8} to shop\.\n$")
-        self.assertEqual(
-            self.run_tabstop("add", "rule", "Never touch the real store", cwd=self.shop).returncode,
-            0,
+        self.assertReturned(
+            self.run_tabstop("add", "rule", "Never touch the real store", cwd=self.shop), 0
         )
-        self.assertEqual(
-            self.run_tabstop("add", "decided", "We keep one store", "--project", "shop").returncode,
-            0,
+        self.assertReturned(
+            self.run_tabstop("add", "decided", "We keep one store", "--project", "shop"), 0
         )
         data = json.loads(self.run_tabstop("status", "shop", "--json", "--rich").stdout)
         self.assertEqual([n["text"] for n in data["state"]][-1:], ["The export works"])
@@ -239,7 +246,7 @@ class Notes(TodoTest):
 
     def test_add_records_who(self):
         self.env["CLAUDECODE"] = "1"
-        self.assertEqual(self.run_tabstop("add", "Claude wrote this", cwd=self.shop).returncode, 0)
+        self.assertReturned(self.run_tabstop("add", "Claude wrote this", cwd=self.shop), 0)
         sessions = {
             r[0]
             for r in self.rows("SELECT session FROM note_rows WHERE text = 'Claude wrote this'")
@@ -251,10 +258,10 @@ class Notes(TodoTest):
         key = "password=" + "hunter2hunter2xx"
         for text in (words, f"Set {key}", "First. Second sentence here", "has: a colon"):
             refused = self.run_tabstop("add", text, cwd=self.shop)
-            self.assertEqual(refused.returncode, 2, text)
+            self.assertReturned(refused, 2, text)
             self.assertNotIn("hunter2", refused.stdout + refused.stderr)
         self.assertEqual(self.rows("SELECT * FROM note_rows WHERE session LIKE 'add-%'"), [])
-        self.assertEqual(self.run_tabstop("add", "bogus", "x y", cwd=self.shop).returncode, 2)
+        self.assertReturned(self.run_tabstop("add", "bogus", "x y", cwd=self.shop), 2)
 
     def test_added_notes_are_not_in_todo(self):
         self.run_tabstop("add", "A fact", cwd=self.shop)
@@ -359,17 +366,17 @@ class Review(TodoTest):
         folder = (parent or self.dir) / name
         folder.mkdir(parents=True, exist_ok=True)
         done = self.run_tabstop("install", "--here", tty=True, cwd=folder)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertReturned(done, 0)
         return folder
 
     def test_f1_notes_added_in_two_projects_stay_apart(self):
         first = self.run_tabstop("add", "Shop fact", cwd=self.shop)
         second = self.run_tabstop("add", "Other fact", cwd=self.other)
         shown = self.run_tabstop("show", first.stdout.split()[2], cwd=self.dir)
-        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertReturned(shown, 0)
         self.assertIn("Shop fact", shown.stdout)
         self.assertNotIn("Other fact", shown.stdout)
-        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertReturned(second, 0)
         turns = [
             r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")
         ]
@@ -378,14 +385,14 @@ class Review(TodoTest):
     def test_f2_an_ignored_project_is_shut_out_of_todo_and_add(self):
         inst = self.folder("inst")
         self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
-        self.assertEqual(self.run_tabstop("ignore", str(inst), tty=True).returncode, 0)
+        self.assertReturned(self.run_tabstop("ignore", str(inst), tty=True), 0)
         for command in (
             ("todo", "--project", "inst"),
             ("todo", "add", "Second", "--project", "inst"),
             ("add", "A fact", "--project", "inst"),
         ):
             done = self.run_tabstop(*command, cwd=self.dir)
-            self.assertEqual(done.returncode, 2, command)
+            self.assertReturned(done, 2, command)
             self.assertNotIn("Call the bank", done.stdout)
         self.assertEqual(len(self.rows()), 1)
         self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
@@ -394,9 +401,7 @@ class Review(TodoTest):
         from tabstop.store import reader
 
         self.folder("inst")
-        self.assertEqual(
-            self.run_tabstop("add", "Kept after rebuild", "--project", "inst").returncode, 0
-        )
+        self.assertReturned(self.run_tabstop("add", "Kept after rebuild", "--project", "inst"), 0)
         self.assertIn("Kept after rebuild", self.run_tabstop("status", "inst").stdout)
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
@@ -407,8 +412,8 @@ class Review(TodoTest):
 
     def test_f4_a_project_with_only_tasks_is_in_status_and_overview(self):
         self.folder("inst")
-        self.assertEqual(
-            self.run_tabstop("todo", "add", "Call the bank", "--project", "inst").returncode, 0
+        self.assertReturned(
+            self.run_tabstop("todo", "add", "Call the bank", "--project", "inst"), 0
         )
         status = self.run_tabstop("status", "inst")
         self.assertIn("To do", status.stdout.splitlines())
@@ -456,7 +461,7 @@ class Review(TodoTest):
 
     def add_in(self, folder, text):
         done = self.run_tabstop("todo", "add", text, "--project", folder.name, cwd=self.dir)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertReturned(done, 0)
         return re.search(ID, done.stdout).group(0)
 
     def test_a_project_with_only_old_items_is_still_in_status_and_overview(self):
@@ -555,7 +560,7 @@ class Review(TodoTest):
             done = self.run_tabstop(
                 "todo", "add", "Call", "--project", str(self.dir / parent / "app"), cwd=self.dir
             )
-            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertReturned(done, 0)
         shown = self.run_tabstop("--all", cwd=self.dir).stdout
         self.assertIn("client-a/app", shown)
         self.assertIn("client-b/app", shown)
@@ -675,7 +680,7 @@ class Review(TodoTest):
             )
         for command in (("todo",), ("todo", "add", "Check"), ("add", "A fact")):
             done = self.run_tabstop(*command, "--project", "demo", cwd=self.dir)
-            self.assertEqual(done.returncode, 2, command)
+            self.assertReturned(done, 2, command)
             self.assertIn(
                 f"tabstop {command[0]} --project ", " ".join(done.stderr.split()), command
             )
@@ -692,7 +697,7 @@ class Review(TodoTest):
         second = self.folder("twin", self.dir / "b")
         for command in (("todo", "add", "Check invoice"), ("add", "A fact")):
             done = self.run_tabstop(*command, "--project", "twin", cwd=self.dir)
-            self.assertEqual(done.returncode, 2, command)
+            self.assertReturned(done, 2, command)
             self.assertIn("2 folders are named twin", done.stderr)
             self.assertIn(f"tabstop {command[0]} --project ", " ".join(done.stderr.split()) + " ")
         self.assertEqual(self.rows(), [])
@@ -700,24 +705,24 @@ class Review(TodoTest):
         done = self.run_tabstop(
             "todo", "add", "Check invoice", "--project", str(second), cwd=self.dir
         )
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertReturned(done, 0)
         self.assertTrue(first.is_dir())
 
     def test_f6_a_marker_in_the_text_does_not_hide_a_secret(self):
         text = "Keep [redacted] and password=" + "hunter2hunter2xx"
         for command in (("todo", "add"), ("add",)):
             done = self.run_tabstop(*command, text, cwd=self.shop)
-            self.assertEqual(done.returncode, 2, command)
+            self.assertReturned(done, 2, command)
             self.assertNotIn("hunter2", done.stdout + done.stderr)
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
-        self.assertEqual(self.todo("add", "Keep [redacted] as a word").returncode, 0)
+        self.assertReturned(self.todo("add", "Keep [redacted] as a word"), 0)
 
     def test_f7_remove_json_is_one_document_for_yes_and_no(self):
         for answer, removed in (("n\n", False), ("y\n", True)):
             ident = self.add(f"Item {answer.strip()}")
             done = self.todo("remove", ident, "--json", stdin=answer, tty=True)
-            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertReturned(done, 0)
             data = json.loads(done.stdout)
             self.assertEqual(data["item"]["id"], ident)
             self.assertEqual(data["removed"], removed)
@@ -758,8 +763,8 @@ class Review(TodoTest):
             for n in range(8)
         ]
         for run in runs:
-            run.communicate(timeout=60)
-            self.assertEqual(run.returncode, 0)
+            run.stdout, run.stderr = run.communicate(timeout=60)
+            self.assertReturned(run, 0)
         turns = [
             r["turn"] for r in self.rows("SELECT turn FROM event_rows WHERE session LIKE 'add-%'")
         ]
@@ -769,20 +774,20 @@ class Review(TodoTest):
     def test_an_ignored_folder_is_refused_without_project_too(self):
         inst = self.folder("inst")
         self.run_tabstop("todo", "add", "Call the bank", "--project", "inst")
-        self.assertEqual(self.run_tabstop("ignore", str(inst), tty=True).returncode, 0)
+        self.assertReturned(self.run_tabstop("ignore", str(inst), tty=True), 0)
         for command in (("todo",), ("todo", "add", "Second"), ("add", "A fact")):
             done = self.run_tabstop(*command, cwd=inst)
-            self.assertEqual(done.returncode, 2, (command, done.stdout, done.stderr))
+            self.assertReturned(done, 2, (command, done.stdout, done.stderr))
             self.assertNotIn("Call the bank", done.stdout)
         self.assertEqual(len(self.rows()), 1)
         self.assertEqual(self.rows("SELECT 1 FROM note_rows WHERE session LIKE 'add-%'"), [])
 
     def test_an_ignored_folder_with_sessions_is_refused_without_project(self):
         FakeSession(self.root, "s-ign", cwd=str(self.other), at=RECENT).ai("Done.\ntabstop now: x")
-        self.assertEqual(self.run_tabstop("ignore", str(self.other), tty=True).returncode, 0)
+        self.assertReturned(self.run_tabstop("ignore", str(self.other), tty=True), 0)
         for command in (("todo",), ("todo", "add", "Second"), ("add", "A fact")):
             done = self.run_tabstop(*command, cwd=self.other)
-            self.assertEqual(done.returncode, 2, (command, done.stdout, done.stderr))
+            self.assertReturned(done, 2, (command, done.stdout, done.stderr))
         self.assertEqual(self.rows(), [])
 
     def test_an_upgraded_store_answers_contract_reads_before_a_plain_command(self):
@@ -793,7 +798,7 @@ class Review(TodoTest):
         db.commit()
         db.close()
         done = self.run_tabstop("status", "--json")
-        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertReturned(done, 0)
         self.assertEqual(json.loads(done.stdout)["contract"], 2)
         raw = sqlite3.connect(self.db_path)  # connect() would upgrade it, so look without it
         self.addCleanup(raw.close)

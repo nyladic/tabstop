@@ -1,5 +1,5 @@
 """Run the acceptance tests of one tag: python tests/tagrun.py preserves|api|new|all [-v] [-j N]
-[module ...]. Prints a one-line digest per
+[module ...]. Prints the id and traceback of each failure, then a one-line digest per
 failure class. READPATH_IMPL=legacy / READPATH_API=legacy change what is under test (see
 readlib.py).
 
@@ -114,6 +114,17 @@ def classes_of(result) -> collections.Counter:
     return kinds
 
 
+def details_of(result) -> list:
+    """Each failed or errored test as [id, full traceback], for the log of a run."""
+    return [[test.id(), trace.rstrip()] for test, trace in result.failures + result.errors]
+
+
+def print_details(details) -> None:
+    """The id and the whole traceback of every failure, so a CI log names its test."""
+    for ident, trace in details:
+        print(f"FAILED {ident}\n{trace}\n")
+
+
 def summary(want, ran, failures, errors, kinds) -> None:
     print(f"TAG {want}: ran {ran}, failures {failures}, errors {errors}")
     for (module, reason), count in sorted(kinds.items(), key=lambda kv: -kv[1])[:25]:
@@ -166,6 +177,7 @@ def main(argv):
         result = unittest.TextTestRunner(
             stream=sys.stderr if verbose else devnull, verbosity=2 if verbose else 0
         ).run(chosen)
+    print_details(details_of(result))
     summary(want, result.testsRun, len(result.failures), len(result.errors), classes_of(result))
     return 0 if result.wasSuccessful() else 1
 
@@ -186,6 +198,7 @@ def worker(argv, report: Path) -> int:
     alone = "--alone" in argv  # this worker runs only the tests of SERIAL classes, else only others
     loader = unittest.TestLoader()
     totals = {"ran": 0, "failures": 0, "errors": 0, "kinds": collections.Counter(), "seconds": {}}
+    details = []
     ok = True
     with open(os.devnull, "w") as devnull:
         for name in [a for a in argv[1:] if not a.startswith("-")]:
@@ -206,9 +219,10 @@ def worker(argv, report: Path) -> int:
             totals["failures"] += len(result.failures)
             totals["errors"] += len(result.errors)
             totals["kinds"].update(classes_of(result))
+            details += details_of(result)
             ok = ok and result.wasSuccessful()
     totals["kinds"] = [[module, reason, n] for (module, reason), n in totals["kinds"].items()]
-    report.write_text(json.dumps({**totals, "ok": ok}))
+    report.write_text(json.dumps({**totals, "details": details, "ok": ok}))
     return 0 if ok else 1
 
 
@@ -365,6 +379,7 @@ class Run:
         self.id = f"tagrun run {uuid.uuid4().hex}"
         self.temp = Path(tempfile.gettempdir())
         self.totals = {"ran": 0, "failures": 0, "errors": 0, "kinds": collections.Counter()}
+        self.details = []
         self.seconds, self.ok = {}, True
 
     def start(self, number: int, names, alone: bool):
@@ -456,6 +471,7 @@ class Run:
             return
         for key in ("ran", "failures", "errors"):
             self.totals[key] += found[key]
+        self.details += found.get("details", [])
         for module, reason, count in found["kinds"]:
             self.totals["kinds"][(module, reason)] += count
         for module, spent in found["seconds"].items():
@@ -554,6 +570,7 @@ def run_parallel(want: str, names, jobs: int, store: Path, verbose: bool) -> int
     wall = time.monotonic() - began
     write_times(times, want, run.seconds)
     totals = run.totals
+    print_details(run.details)
     summary(want, totals["ran"], totals["failures"], totals["errors"], totals["kinds"])
     print(f"wall {wall:.1f}s with {len(shares)} workers, then {len(SERIAL)} SERIAL entries alone")
     if lock:
