@@ -9,8 +9,10 @@ from typing import Any, NoReturn
 
 from tabstop.cli import emit
 from tabstop.render import grid
+from tabstop.render import prose as render_prose
 from tabstop.render import text as render_text
 
+SEMI = chr(59)  # joins the numbers of one colour escape
 COLOURS = {
     "heading": "1",
     "name": "1",
@@ -22,15 +24,22 @@ COLOURS = {
     "ok": "32",
     "bad": "31",
     "code": "36",
+    "needs": SEMI.join(("1", "31")),
 }
+BLUE = (91, 108, 255)  # the one colour Tabstop has, for section headings
 
 
-def ambiguous(command: str, name: str, matches: list[str], code: int = 2) -> NoReturn:
-    """Refuse a name two folders share, with the exact command for the first of them."""
+def ambiguous(
+    command: str, name: str, matches: list[str], code: int = 2, flag: str = ""
+) -> NoReturn:
+    """Refuse a name two folders share, with the exact command for the first of them. A command
+    that takes the folder through a flag, such as todo --project, names that flag in the hint."""
+    shown = [render_text.printable(one) for one in matches]
+    way = f"{flag} and one of those paths" if flag else "one of those names"
     fail(
-        f"{len(matches)} folders are named {name} ({', '.join(matches)})",
-        f"Run it again with one of those names, such as tabstop {command} "
-        f"{shlex.quote(matches[0])}.",
+        f"{len(matches)} folders are named {render_text.printable(name)} ({', '.join(shown)})",
+        f"Run it again with {way}, such as tabstop {command} "
+        f"{flag + ' ' if flag else ''}{shlex.quote(matches[0])}.",
         code=code,
     )
 
@@ -113,11 +122,26 @@ def colour_allowed(stream) -> bool:
     )
 
 
+def section_code() -> str:
+    """The escape for a section heading, bold with the blue the terminal can show.
+
+    24-bit colour when COLORTERM says so, else the nearest of 256 colours, else bold alone, since
+    the blue of a 16-colour terminal is unreadable on many dark themes.
+    """
+    if os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit"):
+        return SEMI.join(("1", "38", "2", *map(str, BLUE)))
+    if "256color" in os.environ.get("TERM", ""):
+        return SEMI.join(("1", "38", "5", "63"))
+    return "1"
+
+
 def styler(stream):
     """Colour only where colour_allowed, deciding for each stream on its own."""
     if not colour_allowed(stream):
         return render_text.plain
-    return lambda kind, text: f"\033[{COLOURS[kind]}m{text}\033[0m"
+    return lambda kind, text: (
+        f"\033[{section_code() if kind == 'section' else COLOURS[kind]}m{text}\033[0m"
+    )
 
 
 def match_style(stream):
@@ -186,13 +210,20 @@ def error_text(text: str, width: int) -> str:
     """One error in plain sentences, with no prefix, wrapped to the width.
 
     A new line in the text starts a line of its own. A path or an indented command on one is kept
-    whole.
+    whole, and so is a command inside a sentence.
     """
     first, *rest = text.split("\n")
-    lines = render_text.wrap_cells(first, width)
+    lines = held_wrap(first, width)
     for paragraph in rest:
-        lines += [paragraph] if verbatim(paragraph) else render_text.wrap_cells(paragraph, width)
+        lines += [paragraph] if verbatim(paragraph) else held_wrap(paragraph, width)
     return "\n".join(lines)
+
+
+def held_wrap(text: str, width: int) -> list[str]:
+    """Wrap one paragraph, never inside a command it offers, so the command copies whole."""
+    held = render_prose.hold_commands(text)
+    lines = render_text.wrap_cells(held, width, render_prose.GLUE)
+    return [line.replace(render_prose.GLUE, " ") for line in lines]
 
 
 def say(text: str = "") -> None:
@@ -204,6 +235,12 @@ def say_laid_out(text: str) -> None:
     """Print a screen that wrapped its own lines to the terminal, untouched. A line left long on
     purpose, such as a restore command, then wraps only on screen and still copies whole."""
     emit.line(text)
+
+
+def prose_width() -> int:
+    """The width format D wraps to: the terminal's, or 80 when it cannot tell (a pipe, or none)."""
+    columns = shutil.get_terminal_size((80, 24)).columns or 80
+    return max(columns, 30)
 
 
 def screen_width(stream=None) -> int:

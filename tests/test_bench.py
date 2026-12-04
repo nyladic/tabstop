@@ -431,7 +431,7 @@ class SourcesBySession(Case):
         again = self.E.store_connection.connect(path)
         self.addCleanup(again.close)
         self.assertTrue(set(names) <= have(again), "a store made before them gets them on connect")
-        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 14)
+        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 15)
 
 
 class Slim(Case):
@@ -854,7 +854,7 @@ class ScenarioRegressions(Case):
             self.assertEqual(since.from_codex(self.db, project, ""), " (1 from Codex)")
             self.assertIn(
                 "1 message from Codex sessions",
-                " ".join(text for _label, text in render_status.codex_item(self.db, project)),
+                render_status.codex_line(self.db, project),
             )
         finally:
             ctx.close()

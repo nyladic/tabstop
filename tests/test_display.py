@@ -81,8 +81,8 @@ class ShortIds(Screen):
 
     def test_search_shows_the_first_eight_characters_of_a_message_id(self):
         self.hit()
-        row = self.run_tabstop("search", "pineapple").stdout.splitlines()[2]
-        self.assertRegex(row, r"^alpha +asked +.* +3f2b8c1e +(today|yesterday|\d+ \w{3})$")
+        row = self.run_tabstop("search", "pineapple").stdout.splitlines()[5]
+        self.assertRegex(row, r"^1\. You · .*  (today|yesterday|\d+ \w{3}) · 3f2b8c1e$")
         self.assertNotIn(UUID, row)
 
     def test_the_show_hint_is_short(self):
@@ -168,11 +168,11 @@ class StatusLook(Screen):
     def test_a_long_state_hangs_under_its_first_line(self):
         self.session().ai("tabstop state: " + "word " * 40)
         lines = plain(self.run_tty("status", "alpha", columns=60)).splitlines()
-        starts = [n for n, line in enumerate(lines) if line.startswith("now         - word")]
-        self.assertTrue(starts, lines)
-        start = starts[0]
-        rows = lines[start : start + 3]
-        self.assertTrue(all(row.startswith(" " * 14 + "w") for row in rows[1:]), rows)
+        top = lines.index("")
+        words = lines[top + 1 : lines.index("", top + 1)]
+        self.assertGreater(len(words), 2, lines)  # it wraps and is never cut
+        self.assertEqual(" ".join(words).count("word"), 40)
+        self.assertLessEqual(max(len(line) for line in lines), 60)
 
 
 if __name__ == "__main__":

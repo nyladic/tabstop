@@ -220,9 +220,7 @@ class Install(ScopeTest):
         here = self.run_tabstop("install", "--here", cwd=self.shop).stdout
         flat = " ".join(here.split())
         self.assertIn(
-            f"reads {self.shop}, its subfolders and its git worktrees, including ones added later. "
-            "Add another with tabstop install "
-            "<folder>",
+            f"reads {self.shop}, its subfolders and its git worktrees, including ones added later",
             flat,
         )
         self.assertNotIn("for all folders", here)
@@ -660,7 +658,7 @@ class Upgrade(ScopeTest):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}):
             db = connection.connect(path)
         try:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
             return sorted(row[0] for row in db.execute("SELECT path FROM read_scope"))
         finally:
             db.close()

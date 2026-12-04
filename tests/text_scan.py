@@ -23,12 +23,14 @@ TEXT_COLUMNS = {
     "agent_edits": ("path",),
     "reports": ("points", "facts", "name"),
     "project_paths": ("project",),
+    "todos": ("text",),
 }
 FLAG_ACTIONS = {"store_true", "store_false", "version", "count", "help"}
 MODEL_WORDS = ("run_claude", "ask_model", "model reply", "model's reply", "reply_points")
 # Text columns that hold machine values: IDs, times, paths, hashes, enums and counters. They
 # are printed only as names or IDs, never as prose, and a new column must go in one of the lists.
 MACHINE_COLUMNS = {
+    "todos": ("id", "project", "who", "added_at", "touched_at", "done_at"),
     "actions": ("ref", "at", "action"),
     "agent_commits": ("run_id", "sha", "event_ref", "at"),
     "installs": ("folder", "root", "at"),

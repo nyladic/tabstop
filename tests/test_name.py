@@ -38,8 +38,9 @@ LOGO = (
 )
 PITCH = (
     "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions "
-    "start knowing it. It shows the last status, the tests and the commits with no model call, "
-    "and the context it adds to a Claude Code session uses that session's tokens."
+    "start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and "
+    "commits with no model call. It is in alpha, and the context it adds to a Claude Code session "
+    "uses that session's tokens."
 )
 
 

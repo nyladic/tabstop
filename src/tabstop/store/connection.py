@@ -10,7 +10,7 @@ from . import checkpoint
 from .errors import Outdated, SchemaMismatch
 from .migrations import ensure_tables, migrate, settled
 from .paths import data_folder, default_db_path, refuse_real_store
-from .schema import SCHEMA_VERSION
+from .schema import READABLE_FROM, SCHEMA_VERSION
 from .transactions import LOCK_WAIT_MS
 
 WAL_WAIT_SECONDS = 30
@@ -165,7 +165,7 @@ def read_only(path: Path | None = None, deadline: float | None = None) -> sqlite
     if version > SCHEMA_VERSION:
         db.close()
         raise SchemaMismatch(f"this store is from a newer Tabstop (schema {version})")
-    if version < SCHEMA_VERSION or not settled(db):
+    if version < READABLE_FROM or not settled(db):
         db.close()
         raise Outdated(f"this store is at schema {version}")
     return db

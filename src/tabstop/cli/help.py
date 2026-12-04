@@ -8,8 +8,9 @@ ISSUES = "https://github.com/nyladic/tabstop/issues"
 
 PITCH = (
     "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions "
-    "start knowing it. It shows the last status, the tests and the commits with no model call, "
-    "and the context it adds to a Claude Code session uses that session's tokens."
+    "start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and "
+    "commits with no model call. It is in alpha, and the context it adds to a Claude Code session "
+    "uses that session's tokens."
 )
 
 
@@ -22,6 +23,8 @@ JSON_COMMANDS = (
     "resume",
     "folders",
     "whats-new",
+    "todo",
+    "add",
 )
 
 
@@ -78,6 +81,26 @@ COMMANDS = {
         "command that resumes its session.",
         "tabstop show d1a2b3c4d",
     ),
+    "todo": (
+        "a small to-do list for a project",
+        "Keep a short list of things to do for a project, with no model call. Run it alone to "
+        "see the open items, or give add, done, reopen, edit or remove with an ID or text.",
+        'tabstop todo add "Ask the bank about the invoice"\n  tabstop todo done t4a1c09e2\n'
+        "  tabstop todo --done --project shop",
+    ),
+    "add": (
+        "record a now, decided or rule note by command",
+        "Record a status note the way a session does, for a fact no session wrote down. The type "
+        "is now, decided or rule, and the note follows the rules of a session's notes.",
+        'tabstop add "The export works"\n  tabstop add rule "Never push on Friday"',
+    ),
+    "update": (
+        "update Tabstop with uv or pipx, then say what changed",
+        "Run the package manager that installed this copy, uv tool upgrade tabstop or pipx "
+        "upgrade tabstop, then print the changelog sections since your old version. If it cannot "
+        "tell which one installed it, it prints both commands and changes nothing.",
+        "tabstop update",
+    ),
     "install": (
         "turn on for one project folder",
         "Add Tabstop's hooks to Claude Code for one project folder. From then on Tabstop copies "
@@ -124,6 +147,8 @@ SECTIONS = {
     "uninstall": "turn-it-off-and-uninstall",
     "folders": "install",
     "whats-new": "json-contract-2",
+    "todo": "todo-and-add",
+    "add": "todo-and-add",
 }
 
 
@@ -139,6 +164,7 @@ PERSON_ONLY = (
     "install",
     "uninstall",
     "ignore",
+    "update",
 )
 
 
@@ -152,7 +178,13 @@ GUIDE = (
             ("resume", "where an agent stopped, and how to carry on"),
             ("search", "find anything said"),
             ("show", "read the whole turn of a message"),
-            ("whats-new", "a JSON change feed since a cursor"),
+        ],
+    ),
+    (
+        "Keep notes and a to-do list (no model call)",
+        [
+            ("todo", "a small to-do list for a project"),
+            ("add", "record a now, decided or rule note"),
         ],
     ),
     (
@@ -161,6 +193,7 @@ GUIDE = (
             ("install", "turn it on"),
             ("uninstall", "turn it off, your notes stay"),
             ("folders", "list where it is on"),
+            ("update", "update with uv or pipx"),
             ("ignore", "keep a folder out"),
         ],
     ),
@@ -173,9 +206,15 @@ GUIDE = (
         ],
     ),
     (
+        "For programs",
+        [
+            ("--json", "other programs and scripts read it, such as the Connect gateway"),
+            ("whats-new", "a JSON change feed since a cursor"),
+        ],
+    ),
+    (
         "Options",
         [
-            ("--json", "print one JSON object instead of text. Most commands take it too"),
             ("--all", "with no command, also show test folders and projects with no notes"),
             ("--version", "print the version"),
             ("-h, --help", "show this help. tabstop help <command> shows one command's help"),

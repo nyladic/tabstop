@@ -24,7 +24,7 @@ class RepeatedActions(CliTest):
     def setUp(self):
         super().setUp()
         self.session().ai("tabstop decided: hide me\ntabstop open: fix it")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.decided = self.note_id("hide me")
 
     def test_forgetting_a_forgotten_note_says_so_and_asks_nothing(self):
@@ -45,11 +45,11 @@ class EraseAsks(CliTest):
     def setUp(self):
         super().setUp()
         self.session().ai("tabstop decided: zebraword is the plan")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.ref = self.note_id("zebraword is the plan")
 
     def still_there(self):
-        return "zebraword" in self.run_tabstop("status", "alpha").stdout
+        return "zebraword" in self.run_tabstop("status", "alpha", "--all").stdout
 
     def test_n_erases_nothing_and_the_question_shows_what_goes(self):
         result = self.run_tabstop("erase", self.ref, stdin="n\n")
@@ -116,7 +116,7 @@ class DidYouMean(Screen):
         self.assertNotIn("Did you mean", result.stderr)
 
     def test_a_far_miss_flag_adds_no_line(self):
-        result = self.run_tabstop("status", "--bogus")
+        result = self.run_tabstop("status", "--bogus", "--all")
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Did you mean", result.stderr)
 
@@ -218,7 +218,7 @@ class UnforgetKeepsItsChecks(CliTest):
     def test_unforget_of_a_message_still_refuses_and_suggests_erase(self):
         full = "12345678-aaaa-bbbb-cccc-1234567890ab"
         FakeSession(self.root, "s1", cwd="/work/alpha").typed("a message", uuid=full)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         result = self.run_tabstop("unforget", "12345678", "--yes")
         self.assertEqual(result.returncode, 2)
         self.assertIn("only erase can act on a message", result.stderr)
@@ -226,7 +226,7 @@ class UnforgetKeepsItsChecks(CliTest):
     def test_a_ref_two_records_share_is_refused_even_for_a_no_op(self):
         full = "12345678-aaaa-bbbb-cccc-1234567890ab"
         FakeSession(self.root, "s1", cwd="/work/alpha").typed("a message", uuid=full)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         db.execute(

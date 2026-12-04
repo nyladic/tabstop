@@ -49,6 +49,8 @@ tabstop rule: Claude runs the tests before every commit
 
 The tags are `now`, `decided` and `rule`. The store keeps `now` as `state`. `stopped:` is still read as `now:`, and the older tags `state:` and `open:` are still read. So are the retired tags todo, ask, idea, done and dropped, which older stores and transcripts hold. They are stored as they were written and no screen, count or document lists them. We use plain lines in the reply text because every client that can show text can carry them, and because a human can read, edit and grep them. There is no tool call, no server and no format that only one program understands.
 
+Two commands write by hand instead. `tabstop add` stores a note through the same writer, as the reply of a session named `add-you`, `add-claude` or `add-codex`, which a rebuild keeps. `tabstop todo` keeps its own `todos` table, which no transcript feeds, so the retired `open:` notes never reach it.
+
 `core/notes.py` finds these lines at the very end of a reply with a regular expression and nothing else. A line that looks like a note but breaks the format is not guessed at. It is recorded as a problem and reported back to the session so the next reply can fix it.
 
 Each note gets an ID derived from where it came from (the event and its position), so IDs do not depend on the order sessions are read in.
@@ -149,7 +151,7 @@ Tabstop's rule is that it stores nothing until you say so, and then only what yo
 
 The store is one SQLite file, by default `tabstop.db` in `~/.local/share/tabstop` (or the path in `TABSTOP_DB`). It runs in WAL mode, with `secure_delete` on and owner-only file modes, which are 0600 for the files and 0700 for the default folder. A folder named by `TABSTOP_DB` that already exists keeps its own permissions (`store/connection.py`). A `-wal` and `-shm` file sit next to it, plus a `.reader.lock` file so only one background reader runs.
 
-The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_14`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
+The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_15`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
 
 An older one is upgraded in place, and your messages and notes stay. Each migration checks what already exists before it changes anything, so a run interrupted halfway can be repeated. The upgrade runs in whichever hook opens the store first, so a step whose work grows with your history only leaves a mark. Schema 14 adds its columns and the `relist_14` mark, and the readers that read the whole history (the background reader, and `tabstop agents` and `check`) list the subagent files it owes a read from their first byte, 64 sessions per committed batch, carrying on from the last batch after a kill.
 

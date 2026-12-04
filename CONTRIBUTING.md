@@ -49,6 +49,12 @@ PR titles use Conventional Commits, and CI checks the title. A PR is squash merg
 - One change per PR.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything a user would notice.
 
+## Releases
+
+The version lives in `pyproject.toml` and nowhere else by hand. `python3 scripts/version_sync.py` writes it to `tabstop.__version__` and `src/tabstop/CHANGELOG.md`, which ships in the package so `tabstop update` can print what changed. A test fails when any of them disagrees, so run the script after you change the version or release a changelog section.
+
+You do not choose the next version. After a merge to `main`, `.github/workflows/release.yml` reads the Conventional Commit titles since the last tag and opens one release pull request. While the version is 0.x, a `feat` or a breaking change bumps the minor, and a `fix`, `perf` or `refactor` bumps the patch. `docs`, `test`, `ci`, `chore`, `style` and `build` alone make no release. The pull request renames `## [Unreleased]` to the version and date, so that section must hold what changed and why, and an empty one fails the release. Merging it tags the version, creates the GitHub release and runs the suite on the tag. To see what it would open, run `python3 scripts/release.py prepare --dry-run`. The workflow needs a `RELEASE_TOKEN` secret holding a token that can open pull requests, so that CI runs on the release pull request.
+
 ## Your data in issues and tests
 
 Transcripts hold your prompts, code and sometimes secrets, so keep them out of the repo.

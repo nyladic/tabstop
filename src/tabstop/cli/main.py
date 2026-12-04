@@ -161,7 +161,26 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
         )
     add_reading_arguments(subs)
     add_action_arguments(subs)
+    add_todo_arguments(subs)
     return parser, subs
+
+
+def add_todo_arguments(subs: dict[str, Parser]) -> None:
+    """Add the options of todo and add. Both name their project the same way."""
+    for name in ("todo", "add"):
+        subs[name].add_argument(
+            "--project", help="the project's name, instead of the current folder's"
+        )
+    subs["todo"].add_argument(
+        "words",
+        nargs="*",
+        help='add, done, reopen, edit or remove, then an ID or "text"',
+    )
+    subs["todo"].add_argument("--done", action="store_true", help="also list the closed items")
+    subs["todo"].add_argument(
+        "--yes", action="store_true", help="with remove, skip the question, for scripts"
+    )
+    subs["add"].add_argument("words", nargs="+", help='now, decided or rule, then "text"')
 
 
 def add_reading_arguments(subs: dict[str, Parser]) -> None:
@@ -172,15 +191,15 @@ def add_reading_arguments(subs: dict[str, Parser]) -> None:
         "--all",
         action="store_true",
         dest="all_notes",
-        help="show every row, not the newest few of each section",
+        help="show every row, or every row of the sections you name",
     )
-    for section in ("decisions", "rules", "commits", "tests"):
+    for section in ("progress", "problems", "decisions", "rules", "commits", "tests"):
         subs["status"].add_argument(
             f"--{section}",
             action="append_const",
             const=section,
             dest="sections",
-            help=f"show only the {'test runs' if section == 'tests' else section}, in full",
+            help=f"show only the {'test runs' if section == 'tests' else section}, newest 5",
         )
     subs["status"].add_argument(
         "--with-unclear",
@@ -259,6 +278,7 @@ def add_action_arguments(subs: dict[str, Parser]) -> None:
         help="remove an older install that read every project",
     )
     subs["ignore"].add_argument("folder", help="the folder to keep out")
+    subs["update"].add_argument("--changes-since", help=argparse.SUPPRESS)
     for name in ("forget", "unforget", "erase"):
         subs[name].add_argument("id", help="the ID shown by status or search")
     for name in ("forget", "unforget", "erase"):
@@ -403,8 +423,10 @@ def check_options(subs, command: str, options, as_json: bool, arguments: list[st
 GUARD_WHY = "This keeps an agent from changing your notes or settings for you."
 
 
-def guarded(command: str, options) -> bool:  # noqa: ARG001
+def guarded(command: str, options) -> bool:
     """The commands only a person at a terminal may run: those that change notes or settings."""
+    if command == "update" and getattr(options, "changes_since", None):
+        return False  # the new copy only reads its changelog, and a program starts it
     return command in PERSON_ONLY
 
 
@@ -418,6 +440,10 @@ def dispatch(command: str, options, as_json: bool) -> None:
         from tabstop.cli.commands.folders import folders
 
         folders(as_json, options.all_rows)
+    elif command == "update":
+        from tabstop.cli.commands.update import update
+
+        update(options.changes_since)
     elif command == "ignore":
         from tabstop.cli.commands.ignore import keep_out
 
@@ -432,7 +458,13 @@ def refuse_while_off(db, command: str) -> None:
 
     if contract_mode():
         contract_error("not_ready", "Tabstop is not installed in any folder")
-    if command in ("check", "agents", "resume"):  # nothing was read, so nothing can be said
+    if command in (
+        "check",
+        "agents",
+        "resume",
+        "todo",
+        "add",
+    ):  # nothing was read, so nothing can be said
         if holds_notes(db):
             fail(KEPT, TURN_ON_AGAIN, code=2)
         fail(
@@ -591,6 +623,10 @@ def run_command(db, command: str, options, as_json: bool) -> None:
             tuple(getattr(options, "sections", None) or ()),
             getattr(options, "with_unclear", False),
         )
+    elif command in ("todo", "add"):
+        from tabstop.cli.commands import todo as todo_commands
+
+        getattr(todo_commands, command)(db, options, as_json)
     elif command == "check":
         from tabstop.cli.commands.check import check
 

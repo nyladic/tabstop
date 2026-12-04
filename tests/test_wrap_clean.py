@@ -38,6 +38,27 @@ def leaks(shown: str) -> list[str]:
     return [part for part in (FIRST, LAST, NAME) if part in flat or part in shown]
 
 
+class ErrorKeepsCommandsWhole(unittest.TestCase):
+    """An error's hint offers a command to copy, so a wrapped error never breaks inside it."""
+
+    COMMANDS = (
+        "tabstop status /srv/work/apps/billing-service/app",
+        "tabstop todo --project /srv/work/apps/billing-service/app",
+        "tabstop forget d12345678 --project billing-service",
+    )
+    LEADS = ("Run it again with one of those names, such as", "Then run", "Try it again with")
+
+    def test_a_command_in_an_error_stays_on_one_line_at_every_width(self):
+        for command in self.COMMANDS:
+            for lead in self.LEADS:
+                text = f"2 folders are named app. {lead} {command}."
+                for width in range(40, 97):
+                    lines = output.error_text(text, width).split("\n")
+                    self.assertTrue(
+                        any(command in line for line in lines), (width, lead, command, lines)
+                    )
+
+
 class WrapAfterClean(unittest.TestCase):
     def test_every_wrapper_cleans_before_it_cuts_at_every_narrow_width(self):
         for width in range(30, 41):

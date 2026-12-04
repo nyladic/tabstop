@@ -203,13 +203,11 @@ class Rows(unittest.TestCase):
 class Status(Store):
     def test_status_rows_carry_the_id_and_there_is_no_quiet_section(self):
         a = FakeSession(self.root, "a", cwd="/work/alpha")
-        ref = note_ref("decided", a.ai("tabstop decided: keep sqlite"), 0)
+        note_ref("decided", a.ai("tabstop decided: keep sqlite"), 0)
         later = NOW + timedelta(days=30)
         self.read(later)
-        text = status.status_view(self.db, ALPHA, later)
-        self.assertIn(
-            line(None, "decided", "- keep sqlite", ref, "1 Nov", named=False), text.splitlines()
-        )
+        text = status.status_view(self.db, ALPHA, later, everything=True)
+        self.assertIn("1. keep sqlite.  1 Nov", text.splitlines())
         self.assertNotIn("Quiet", text)
 
     def test_status_wraps_only_when_given_a_width(self):
@@ -217,10 +215,13 @@ class Status(Store):
         a.ai("tabstop decided: " + " ".join(f"word{number}" for number in range(40)))
         self.read()
         self.assertEqual(
-            sum("word0" in line for line in status.status_view(self.db, ALPHA, NOW).splitlines()),
+            sum(
+                "word0" in line
+                for line in status.status_view(self.db, ALPHA, NOW, everything=True).splitlines()
+            ),
             1,
         )
-        wrapped = status.status_view(self.db, ALPHA, NOW, width=80).splitlines()
+        wrapped = status.status_view(self.db, ALPHA, NOW, width=80, everything=True).splitlines()
         self.assertTrue(all(len(line) <= 80 for line in wrapped if "word" in line))
 
     def test_the_card_keeps_an_old_decision_and_never_says_quiet(self):

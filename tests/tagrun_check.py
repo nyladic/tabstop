@@ -48,6 +48,18 @@ class Quick(unittest.TestCase):
         pass
 """
 
+FAILING = """
+import unittest
+
+
+class Breaks(unittest.TestCase):
+    def test_fails_with_a_message(self):
+        self.assertEqual(2, 0)
+
+    def test_errors_out(self):
+        raise RuntimeError("boom from the worker")
+"""
+
 NEST = """
 import os, subprocess, sys, unittest
 from pathlib import Path
@@ -99,6 +111,7 @@ class TagrunIsolation(unittest.TestCase):
             ("quickmod", QUICK),
             ("remarkmod", REMARK),
             ("nestmod", NEST),
+            ("failmod", FAILING),
         ):
             (self.mods / f"tagrun_{name}.py").write_text(source)
         self.pids = []
@@ -280,6 +293,17 @@ class TagrunIsolation(unittest.TestCase):
         done = self.run_tagrun(self.root / "a")
         self.assert_refused(done, str(other))
         self.assertEqual((other / "b").read_text(), "another run's store")
+
+    def test_a_failure_names_its_test_and_prints_its_traceback(self):
+        done = self.run_tagrun(self.root / "s" / "tabstop.db", "failmod")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        out = done.stdout + done.stderr
+        for name in ("test_fails_with_a_message", "test_errors_out"):
+            self.assertIn(f"tagrun_failmod.Breaks.{name}", out)
+        self.assertIn("Traceback (most recent call last)", out)
+        self.assertIn("AssertionError: 2 != 0", out)
+        self.assertIn("RuntimeError: boom from the worker", out)
+        self.assertIn("tagrun_failmod.py", out)
 
     def test_cleanup_leaves_a_folder_another_run_marked(self):
         store = self.root / "s" / "tabstop.db"

@@ -7,8 +7,7 @@ can show nothing a status screen could not.
 from datetime import datetime, timezone
 
 from tabstop.core.viewtypes import View, parse_time
-from tabstop.render import phrase
-from tabstop.render.text import day_word, local_day, note_text, printable
+from tabstop.render.text import local_day, note_text
 
 EARLIEST = datetime.min.replace(tzinfo=timezone.utc)
 PERSON_WORDS = {
@@ -127,20 +126,3 @@ def source_turn(db, ref: str, allowed) -> tuple:
 
 
 STATUS_WORDS = {"standing": "still current"}  # what a status means, where its name says it poorly
-
-
-def history_items(rows: list[dict], today) -> list[tuple]:
-    """The history rows: each version's text with its ID and day, then what happened to it."""
-    items: list[tuple] = []
-    for row in rows:
-        text = printable(row["text"]) or phrase.aside(phrase.word(row["type"]))
-        items.append(("" if items else "history", text, row["id"], day_word(row["at"], today)))
-        status = STATUS_WORDS.get(row["status"], row["status"])
-        if row["requested"] and len(rows) > 1:
-            status += " (the one you asked for)"
-        items.append(("", status))
-        if row["replaces"]:
-            items.append(("", "replaces " + ", ".join(printable(one) for one in row["replaces"])))
-        for action in row["actions"]:
-            items.append(("", f"{printable(action['action'])} {day_word(action['at'], today)}"))
-    return items

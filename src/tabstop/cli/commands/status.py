@@ -9,7 +9,7 @@ from tabstop.cli.output import (
     ambiguous,
     fail,
     is_on,
-    screen_width,
+    prose_width,
     show_json,
     styler,
     unknown_project,
@@ -21,6 +21,7 @@ from tabstop.hooks.catchup import transcripts_root
 from tabstop.render import notes as render_notes
 from tabstop.render import overview, text
 from tabstop.render import status as render_status
+from tabstop.render import todo as todo_view
 from tabstop.store import connection, refs
 
 
@@ -110,6 +111,7 @@ def status_json(db, seen, project: str, now: datetime) -> dict:
             key: [render_notes.note_data(n, data["project"]) for n in group]
             for _, key, group in data["sections"]
         },
+        **todo_view.status_json(db, project, now),
     }
 
 
@@ -152,7 +154,7 @@ def status_screen(db, project: str, now: datetime, options: tuple, ctx=None) -> 
         project,
         now,
         styler(emit.stdout()),
-        screen_width(),
+        prose_width(),
         everything,
         tuple(sections),
         with_unclear,
@@ -184,6 +186,19 @@ def read_status(db, ctx, name, now, as_json: bool, options: tuple, outcome: dict
     if project and not as_json and refs.has_project(db, project):  # the screen reads one closure
         outcome["text"] = status_screen(db, project, now, options, ctx)
         return readtypes.Rendered(outcome["text"])
+    if (
+        on
+        and not as_json
+        and not options[1]
+        and (held := todo_view.only_todos(db, set(), True, named))
+    ):
+        # an installed folder that holds only to-do items still has something to show
+        mine = [h for h in held if h[0] == projects.project_id(on["folder"])]
+        if mine:
+            outcome["text"] = todo_view.only_screen(
+                mine[0][1], mine[0][2], now, prose_width(), styler(emit.stdout()), options[0]
+            )
+            return readtypes.Rendered(outcome["text"])
     # JSON, and the diagnostics for an unknown or ambiguous name, use the full view
     seen = views.view(db, now)
     matches: list = []
@@ -262,7 +277,7 @@ def overview_command(db, as_json: bool, everything: bool) -> None:
                     db,
                     now,
                     style=styler(emit.stdout()),
-                    width=screen_width(),
+                    width=prose_width(),
                     everything=everything,
                 )
             )

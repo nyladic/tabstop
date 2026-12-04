@@ -19,6 +19,21 @@ SOURCES = {
         "the user's own option value, echoed only through printable",
         frozenset({"cli/main.py"}),
     ),
+    ("argument", "--project"): Source(
+        "LABEL",
+        "the user's own option value, echoed only through printable",
+        frozenset({"cli/main.py"}),
+    ),
+    ("sql", "todos.text"): Source(
+        "NOTE",
+        "a to-do item's words, cleaned once when it is stored",
+        frozenset({"store/todos.py"}),
+    ),
+    ("argument", "--changes-since"): Source(
+        "LABEL",
+        "a version number the upgraded copy compares with, refused unless it is digits and dots",
+        frozenset({"cli/main.py"}),
+    ),
     ("argument", "--since"): Source(
         "LABEL",
         "the user's own option value, echoed only through printable",
@@ -124,6 +139,15 @@ SOURCES = {
         ),
     ),
     ("config", "NO_COLOR"): Source(
+        "LABEL",
+        "a configuration value, never printed as prose",
+        frozenset(
+            {
+                "cli/output.py",
+            }
+        ),
+    ),
+    ("config", "COLORTERM"): Source(
         "LABEL",
         "a configuration value, never printed as prose",
         frozenset(
@@ -504,12 +528,14 @@ SOURCES = {
     ("subprocess", "output"): Source(
         "COMMIT",
         "git subjects, branches and authors, and clipboard tools. install.py only compares git's "
-        "stderr and exit code to decide tracking and never prints them",
+        "stderr and exit code to decide tracking and never prints them. update.py shows what the "
+        "package manager said, through printable",
         frozenset(
             {
                 "ask/ask.py",
                 "cli/commands/init.py",
                 "cli/commands/install.py",
+                "cli/commands/update.py",
                 "core/agentgit.py",
                 "core/gitrun.py",
                 "ingest/reader.py",

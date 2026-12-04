@@ -21,7 +21,6 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from fake import seed as fake_seed
-from tabstop.core.clock import clock as time_of_day
 from tabstop.core.view import view
 from tabstop.render import delta as render_delta
 from tabstop.render import git as render_git
@@ -78,11 +77,10 @@ class Whole(Screen):
         self.session().ai(f"tabstop state: {NOTE_180}")
         lines = self.tty().splitlines()
         self.assertNotIn("…", "\n".join(lines))
-        at = next(i for i, line in enumerate(lines) if "now         - " in line)
-        self.assertTrue(lines[at].rstrip().endswith("today"), lines[at])
+        at = lines.index("1. alpha  today")
         end = next((i for i in range(at, len(lines)) if not lines[i].strip()), len(lines))
-        shown = " ".join(" ".join(lines[at:end]).split())
-        self.assertIn(NOTE_180, shown.replace("alpha now ", "").replace(" today", ""))
+        shown = " ".join(" ".join(lines[at + 1 : end]).split())
+        self.assertIn(NOTE_180.rstrip("."), shown)
 
     def test_first_sentence_follows_the_conservative_rule(self):
         first = getattr(render_text, "first_sentence", lambda text: " ".join(text.split()))
@@ -136,12 +134,15 @@ class Whole(Screen):
         self.session().ai("tabstop state: here")
         self.add_runs("alpha", ["passed"] * 23 + ["failed"] * 7)
         out = self.run_tabstop("status", "alpha").stdout
-        last = time_of_day(RECENT.isoformat())
-        self.assertIn(f"30 runs today, 7 failed, the last at {last}", out)
-        self.assertNotIn("python3 -m unittest", out)
+        self.assertNotIn("python3 -m unittest", out)  # the default view lists no runs
         self.assertNotIn("more:", out)
-        full = self.run_tabstop("status", "alpha", "--tests").stdout
+        capped = self.run_tabstop("status", "alpha", "--tests").stdout
+        self.assertIn("30 runs, 30 with a result", capped)
+        self.assertEqual(capped.count("python3 -m unittest"), 5)
+        self.assertIn("25 more runs with tabstop status alpha --tests --all.", capped)
+        full = self.run_tabstop("status", "alpha", "--tests", "--all").stdout
         self.assertEqual(full.count("python3 -m unittest"), 30)
+        self.assertEqual(len(re.findall(r"failed · today", full)), 7)
 
     def test_whole_only_folds_and_stored_text_is_capped_at_2000(self):
         whole = getattr(render_text, "whole", lambda text: text)
@@ -166,13 +167,10 @@ class Whole(Screen):
             check=True,
         ).stdout.strip()
         FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).ai("tabstop decided: write docs")
-        for arguments in (("--all",), ("status", "shop")):
+        for arguments in (("--all",), ("status", "shop", "--all")):
             with self.subTest(arguments=arguments):
                 out = self.run_tabstop(*arguments).stdout
-                self.assertRegex(
-                    out, rf"(?m)^(shop +)?last commit +- commit number 2 +{sha} +today"
-                )
-                self.assertNotIn("nothing noted yet", out)
+                self.assertIn(f"The last commit is {sha}, commit number 2.", flat(out))
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         now = datetime.now(timezone.utc)
@@ -188,11 +186,15 @@ class Whole(Screen):
             "tabstop decided: x docs"
         )
         self.session("s2").ai("tabstop decided: write docs")
-        for arguments in (("--all",), ("status", "plainfolder"), ("status", "alpha")):
+        for arguments in (
+            ("--all",),
+            ("status", "plainfolder", "--all"),
+            ("status", "alpha", "--all"),
+        ):
             with self.subTest(arguments=arguments):
                 out = self.run_tabstop(*arguments)
                 self.assertEqual(out.returncode, 0, out.stderr)
-                self.assertIn("nothing noted yet", out.stdout)
+                self.assertIn("Nothing noted yet.", out.stdout)
                 self.assertNotIn("last commit", out.stdout)
                 self.assertEqual(out.stderr.count("rror"), 0, out.stderr)
 
@@ -221,7 +223,7 @@ class Agent(Agents):
 class Search(Screen):
     def test_search_shows_the_sentence_with_the_hit(self):
         self.session().typed("Alpha one is here. The zebra crossing is wide. Third sentence ends.")
-        row = self.run_tabstop("search", "zebra").stdout.splitlines()[2]
+        row = self.run_tabstop("search", "zebra").stdout.splitlines()[5]
         self.assertIn("The zebra crossing is wide\u2026", row)  # the message goes on
         self.assertNotIn("Alpha one", row)
         self.assertNotIn("Third", row)
@@ -238,7 +240,7 @@ class Search(Screen):
     def test_search_takes_the_sentence_from_the_line_with_the_hit(self):
         text = "one two three\nsecond line has the zebra here\nthird line"
         self.session().typed(text)
-        row = self.run_tabstop("search", "zebra").stdout.splitlines()[2]
+        row = self.run_tabstop("search", "zebra").stdout.splitlines()[5]
         self.assertIn("second line has the zebra here\u2026", row)
         self.assertNotIn("one two", row)
         hit = json.loads(self.run_tabstop("search", "zebra", "--json", "--rich").stdout)["results"][
@@ -319,9 +321,26 @@ class Tests(Proof):
         self.quiet(10)
         out = self.run_tabstop().stdout
         self.assertIn("where it stopped", out)
-        self.assertNotRegex(out, r"(?m)^ *! ")
-        self.assertNotIn("need", out.splitlines()[0])
-        self.assertIn("tests not run since", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("Needs you", out)
+        self.assertNotIn("needs you", out.splitlines()[2])
+
+    def test_a_quiet_project_keeps_its_unrun_tests_in_the_status_header(self):
+        self.quiet(10)
+        for arguments in (("status", "alpha"), ("status", "alpha", "--all")):
+            out = self.run_tabstop(*arguments).stdout
+            self.assertIn("\ntests     not run since 1 file changed (a.py)\n", out)
+            self.assertNotIn("needs you", out)  # a quiet project asks nothing of you yet
+            self.assertNotIn("Needs you", out)
+        # a section view lists only its section, and check says the same as the header
+        self.assertNotIn("tests     ", self.run_tabstop("status", "alpha", "--tests").stdout)
+        self.assertIn("tests     not run since 1 file changed (a.py)", self.check("alpha").stdout)
+
+    def test_an_active_project_says_it_once_as_needs_you(self):
+        self.quiet(0)
+        out = self.run_tabstop("status", "alpha", "--all").stdout
+        self.assertIn("state     needs you", out)
+        self.assertNotIn("\ntests     ", out)
+        self.assertEqual(out.count("Tests not run since 1 file changed (a.py)"), 1)
 
     def test_the_seven_day_gate_is_exact(self):
         for back, active in (
@@ -331,8 +350,8 @@ class Tests(Proof):
             with self.subTest(back=back):
                 self.quiet(back=back)
                 out = self.run_tabstop().stdout
-                self.assertEqual(bool(re.search(r"(?m)^ *! ", out)), active, out)
-                self.assertEqual("need" in out.splitlines()[0], active, out)
+                self.assertEqual("Needs you" in out, active, out)
+                self.assertEqual("needs you" in out.splitlines()[2], active, out)
                 shutil.rmtree(self.root / "proj")
                 for found in self.dir.glob("cli.db*"):
                     found.unlink()
@@ -341,8 +360,8 @@ class Tests(Proof):
     def test_active_projects_still_raise_the_flag(self):
         self.quiet(0)
         out = self.run_tabstop().stdout
-        self.assertRegex(out, r"(?m)^ *! +tests not run since")
-        self.assertIn("1 needs you", out.splitlines()[0])
+        self.assertIn("Tests not run since", out)
+        self.assertIn("1 needs you", out.splitlines()[2])
 
     def test_changed_file_names_are_whole(self):
         name = "src/" + "/".join(f"package{n}" for n in range(8)) + "/module_name.py"  # 90 chars
@@ -394,14 +413,14 @@ class LastCommit(Screen):
     def says_nothing(self, *arguments):
         out = self.run_tabstop(*arguments)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("nothing noted yet", out.stdout)
+        self.assertIn("Nothing noted yet.", out.stdout)
         self.assertNotIn("last commit", out.stdout)
 
     def test_an_empty_repository_has_no_last_commit(self):
         folder = self.repo("empty", commits=0)
         self.stopless(folder)
         self.says_nothing("--all")
-        self.says_nothing("status", "empty")
+        self.says_nothing("status", "empty", "--all")
 
     def test_git_missing_from_the_path_has_no_last_commit(self):
         folder = self.repo("shop", commits=2)
@@ -474,9 +493,11 @@ class LastCommit(Screen):
     def test_status_with_only_a_commit_still_shows_it(self):
         folder = self.repo("shop", commits=2)
         FakeSession(self.root, "s1", cwd=str(folder), at=RECENT).typed("hello there")
-        out = self.run_tabstop("status", "shop")
+        out = self.run_tabstop("status", "shop", "--all")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertRegex(out.stdout, r"(?m)^last commit +- commit number 1 +\w+ +today")
+        self.assertRegex(
+            flat(out.stdout), r"Nothing noted yet\. The last commit is \w+, commit number 1\."
+        )
 
 
 class AgentCoverage(Agents):
@@ -542,7 +563,7 @@ class Names(Screen):
         name = "averyverylongprojectnamethatdoesnotfit"
         self.session(cwd=f"/work/{name}").ai("tabstop state: here")
         out = self.run_tabstop().stdout
-        self.assertIn(f"\n{name}\n", out)
+        self.assertIn(f"\n1. {name}  today\n   here.\n", out)
         self.assertNotIn("…", out)
 
 

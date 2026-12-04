@@ -33,14 +33,165 @@ class Codex(unittest.TestCase):
 
 
 class Readme(unittest.TestCase):
-    """The README is a short front page, and the docs hold the rest."""
+    """The README follows ~/nyladic/brand/readme-style.md: short, with the docs holding the rest."""
 
-    def test_it_is_short_and_keeps_the_front_page_parts(self):
-        readme = (ROOT / "README.md").read_text()
-        self.assertTrue(90 <= len(readme.splitlines()) <= 110, len(readme.splitlines()))
-        for heading in ("## Install", "## Quickstart", "## How it works", "## Privacy", "## Docs"):
-            self.assertIn(f"\n{heading}\n", readme)
-        self.assertIn("```console\n$ tabstop\n", readme)
+    TITLES = (
+        "Install",
+        "First run",
+        "Works with our other tools",
+        "Privacy",
+        "Status and limits",
+        "Updating",
+        "Docs",
+        "Help and license",
+    )
+    BANNED_BADGES = r"(?i)python|stars?\b|downloads?|runs-locally|chat|sponsor|discord"
+
+    def readme(self):
+        return (ROOT / "README.md").read_text()
+
+    def prose(self):
+        """Each prose sentence group, with wrapped lines joined, as the guide's rules read it."""
+        text = re.sub(r"```.*?```", "", self.readme(), flags=re.S)
+        text = re.sub(r"<h1>.*?</h1>", "", text, flags=re.S)
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+        text = re.sub(r"`[^`]*`", "CODE", text)
+        text = re.sub(r"https?://\S+", "URL", text)
+        groups = []
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", "[![", "![")):
+                groups.append("")
+            elif re.match(r"\d+\.\s", line) or not groups or not groups[-1]:
+                groups.append(re.sub(r"^\d+\.\s+", "", line))
+            else:
+                groups[-1] += " " + line
+        return [g for g in groups if g]
+
+    def test_the_sections_are_the_guides_in_the_guides_order(self):
+        titles = re.findall(r"(?m)^## (.+)$", self.readme())
+        self.assertEqual(titles, list(self.TITLES))
+
+    def test_it_is_under_100_lines_and_the_first_five_sections_fit_40(self):
+        lines = self.readme().splitlines()
+        self.assertLessEqual(len(lines), 100)
+        self.assertLessEqual(
+            lines.index("## First run"), 40
+        )  # Install and its commands end by line 40
+
+    def test_at_most_three_badges_and_none_the_guide_bans(self):
+        head = self.readme().split("\n## ", 1)[0]
+        badges = re.findall(r"!\[[^\]]*\]\(([^)]*)\)", head.split("</h1>", 1)[1])
+        self.assertLessEqual(len(badges), 3)
+        for url in badges:
+            self.assertNotRegex(url, self.BANNED_BADGES)
+            self.assertRegex(url, r"(?i)badge/license|workflows/.+/badge\.svg|pypi")
+        self.assertTrue(head.split("</h1>", 1)[1].lstrip().startswith("Press Tab"))
+
+    def test_one_sample_of_at_most_15_lines_above_install(self):
+        head = self.readme().split("\n## Install", 1)[0]
+        samples = re.findall(r"```console\n(.*?)```", head, flags=re.S)
+        self.assertEqual(head.count("```"), 2, "one fenced sample above Install")
+        self.assertNotRegex(
+            head.split("</h1>", 1)[1], r"(?m)^!\[|<img", "no image beside the sample"
+        )
+        self.assertEqual(len(samples), 1)
+        self.assertTrue(samples[0].startswith("$ tabstop\n"))
+        self.assertLessEqual(len(samples[0].splitlines()), 15)
+
+    def test_prose_sentences_are_20_words_or_fewer_with_no_colon_or_semicolon(self):
+        self.assertGreater(len(self.prose()), 15)
+        for line in self.prose():
+            with self.subTest(line=line[:50]):
+                self.assertNotRegex(line, r"[:;]")
+                for sentence in re.split(r"(?<=[.!?])\s+", line):
+                    self.assertLessEqual(len(sentence.split()), 20, sentence)
+
+    def test_what_it_is_has_at_most_three_sentences(self):
+        head = self.readme().split("\n## Install", 1)[0]
+        text = head.split("```console", 1)[0].split("</h1>", 1)[1]
+        text = "\n".join(
+            x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab"))
+        )
+        sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+        self.assertEqual(len(sentences), 3)
+        self.assertRegex(text, r"(?i)developers")
+        self.assertRegex(text, r"(?i)alpha")
+
+    def test_each_section_is_within_its_limit(self):
+        sections = dict(re.findall(r"(?ms)^## (.+?)\n(.*?)(?=^## |\Z)", self.readme()))
+
+        def lines(name):
+            return len([x for x in sections[name].splitlines() if x.strip()])
+
+        answers = re.findall(r"(?m)^\d+\. (.*)$", sections["Privacy"])
+        self.assertEqual(len(answers), 4, "the four privacy answers")
+        for answer, word in zip(
+            answers, ("reads", "stores", "sends nothing", "Run `tabstop folders`")
+        ):
+            self.assertIn(word, answer)  # reads, stores, leaves the machine, how to check
+        self.assertGreaterEqual(lines("Privacy"), 4)
+        self.assertLessEqual(lines("Privacy"), 5)
+        self.assertLessEqual(lines("Status and limits"), 4)
+        self.assertLessEqual(len(re.findall(r"\]\(", sections["Docs"])), 6)
+        self.assertLessEqual(
+            len([x for x in sections["Help and license"].splitlines() if x.strip()]), 4
+        )
+        self.assertLessEqual(len([x for x in sections["Updating"].splitlines() if x.strip()]), 3)
+
+    def test_the_pitch_sentences_are_20_words_or_fewer(self):
+        from tabstop.cli import help
+
+        for sentence in re.split(r"(?<=[.!?])\s+", help.PITCH):
+            self.assertLessEqual(len(sentence.split()), 20, sentence)
+
+    def test_no_python_badge_and_the_python_range_is_in_the_status_section(self):
+        readme = self.readme()
+        self.assertNotIn("img.shields.io/badge/python", readme)
+        status = readme.split("\n## Status and limits\n", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(status, r"Python 3\.\d+ to 3\.\d+")
+
+    SHARED = (
+        "## Works with our other tools\n\n"
+        "Nyladic Labs makes three tools that work together.\n\n"
+        "1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.\n"
+        "2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.\n"
+        "3. Stanch checks an app before you launch it.\n\n"
+        "You are reading about Tabstop. Connect reads Tabstop and serves it to claude.ai and "
+        "ChatGPT. Stanch adding its findings to Tabstop notes is planned.\n"
+    )
+
+    def test_the_shared_block_is_the_guides_word_for_word(self):
+        self.assertIn(self.SHARED, self.readme())
+
+    def test_no_hype_word_no_click_here_no_button_no_bare_url_in_prose(self):
+        readme = self.readme()
+        self.assertNotRegex(
+            readme,
+            r"(?i)seamless|powerful|blazing|revolutionary|robust|effortless|supercharge|AI-powered",
+        )
+        self.assertNotRegex(readme, r"(?i)click here|<button")
+        for line in self.prose():
+            self.assertNotIn("URL", line.replace("CODE", ""), line)
+
+    def test_every_sh_block_is_one_command_with_no_prompt_and_no_comment(self):
+        blocks = re.findall(r"(?m)^[ ]*```sh\n(.*?)^[ ]*```", self.readme(), flags=re.S)
+        self.assertGreaterEqual(len(blocks), 2)
+        for block in blocks:
+            lines = [line for line in block.splitlines() if line.strip()]
+            self.assertEqual(len(lines), 1, block)
+            self.assertFalse(lines[0].startswith("$"), block)
+            self.assertNotIn(" #", lines[0])
+
+    def test_the_sign_off_is_the_last_line(self):
+        self.assertTrue(
+            self.readme()
+            .rstrip("\n")
+            .endswith(
+                "Built by [Yateesh R](https://github.com/yatysh), founder of "
+                "[Nyladic Labs](https://nyladic.com)."
+            )
+        )
 
 
 class SourceArchive(unittest.TestCase):
@@ -67,7 +218,7 @@ class Examples(unittest.TestCase):
 
 
 class Version(unittest.TestCase):
-    """One version, in tabstop/__init__.py, read by the build, --version, help and the changelog."""
+    """One version, in pyproject.toml, written to every other place by scripts/version_sync.py."""
 
     def test_the_package_holds_the_version_and_help_reads_it(self):
         import tabstop
@@ -76,11 +227,10 @@ class Version(unittest.TestCase):
         self.assertRegex(tabstop.__version__, r"^\d+\.\d+\.\d+$")
         self.assertEqual(help.VERSION, tabstop.__version__)
 
-    def test_the_build_reads_the_version_from_the_package(self):
+    def test_pyproject_holds_the_version_and_the_package_copy_follows_it(self):
         pyproject = (ROOT / "pyproject.toml").read_text()
-        self.assertNotRegex(pyproject, r'(?m)^version = "')
-        self.assertIn('dynamic = ["version"]', pyproject)
-        self.assertIn('version = { attr = "tabstop.__version__" }', pyproject)
+        self.assertRegex(pyproject, r'(?m)^version = "\d+\.\d+\.\d+"$')
+        self.assertNotIn("dynamic", pyproject)
 
     def test_the_changelog_names_this_version_with_its_release_date(self):
         import tabstop
@@ -92,7 +242,7 @@ class Version(unittest.TestCase):
             changelog = changelog.replace("## [Unreleased]", "", 1)
         version = re.escape(tabstop.__version__)
         self.assertRegex(headings[0], rf"^\[{version}\] - 20\d\d-[01]\d-[0-3]\d$")
-        self.assertNotRegex(changelog, r"(?i)unreleased|\[0\.3\.2\]")
+        self.assertNotRegex(changelog, r"(?i)unreleased")
 
 
 class Workflows(unittest.TestCase):

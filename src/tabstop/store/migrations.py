@@ -38,6 +38,7 @@ from .schema import (
     SCHEMA_2,
     SKIPS,
     SOURCE_COLUMNS,
+    TODO_TABLES,
     TRIGGERS_10,
 )
 from .scope import bump_scope, hooked_folders, readable
@@ -387,6 +388,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (12, upgrade_12),
         (13, upgrade_13),
         (14, upgrade_14),
+        (15, upgrade_15),
     )
     for until, step in later:
         if due(until):
@@ -468,6 +470,13 @@ def upgrade_14(db: sqlite3.Connection) -> None:
     if db.execute("SELECT 1 FROM sources LIMIT 1").fetchone():  # a new store owes nothing
         set_meta(db, RELIST, 1)
     db.execute("PRAGMA user_version = 14")
+
+
+def upgrade_15(db: sqlite3.Connection) -> None:
+    """Schema 14 to 15, inside the caller's transaction: the to-do list's table. Every row stays."""
+    for statement in TODO_TABLES:
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 15")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

@@ -2,7 +2,7 @@
 
 The long form. The short version is in the [README](../README.md).
 
-Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It shows the last status, the tests and the commits with no model call, and the context it adds to a Claude Code session uses that session's tokens.
+Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
 
 **Alpha.** Claude Code, plus Codex CLI sessions read from their transcripts (Tabstop installs no Codex hooks yet, so Codex sessions get no start-up card). Developed on Linux, and the test suite runs in CI on Linux and macOS with Python 3.10, 3.11, 3.12, 3.13 and 3.14.
 
@@ -14,20 +14,26 @@ Run `tabstop`. It makes no model call, and you don't start a session.
 
 ```console
 $ tabstop
-Tabstop · overview · Thu 26 Nov · 3 projects · 1 needs you
+Tabstop
+date      Thu 26 Nov
+projects  3, and 1 needs you
 
-api      now         - rate limiting half done, tests failing                              today
-         !           tests not run since 1 file changed (limits.py)
+Where each project stopped
+1. api  today
+   rate limiting half done, tests failing.
+2. shop  today
+   delivery fee is in cart.py.
+3. blog  yesterday
+   database chosen, migration next.
 
-shop     now         - delivery fee is in cart.py                                          today
-         tests       passed after the last edit at 08:37
+Needs you
+1. api
+   Tests not run since 1 file changed (limits.py). Run the tests.
 
-blog     stopped at  - database chosen, migration next                                 yesterday
-
-Next, run tabstop status api.
+See one project with tabstop status <name>.
 ```
 
-A `!` line marks what needs you, which is only what Tabstop can show from its records, such as tests not run since a change or tests failing. Projects that need you come first, then the most recent. Every note, decision, rule and commit starts with `- `, and a wrapped line hangs under its text. Projects with nothing to show wait behind `tabstop --all`.
+Each project is one point, with its name in bold and its day in grey, and under it the note where it stopped, word for word. A project with no stopped note shows its last commit instead. Passing tests are not repeated, so only trouble shows. `Needs you` lists what Tabstop can show from its records, such as tests not run since a change or tests failing, and it is the last section. Projects are listed most recent first. Projects with nothing to show wait behind `tabstop --all`.
 
 ## Every new session starts knowing it
 
@@ -83,13 +89,10 @@ Tabstop · install · ~/proj · on
 
 changed     hooks in ~/proj/.claude/settings.local.json
             your record in ~/.local/share/tabstop
-reads       ~/proj, its subfolders and its git worktrees, including ones added later. Add
-            another with tabstop install <folder>
+reads       ~/proj, its subfolders and its git worktrees, including ones added later
 stores      the text of your conversations, on this computer only
             no model runs when you read it
 next        restart Claude Code, because open sessions are not affected
-
-To turn it off, run tabstop uninstall --here.
 ```
 
 What you turn on is a project, meaning a git repository (its worktrees count as it) or, for a folder in no repository, the folder itself. Install from a folder inside a repository and the whole repository is turned on, and the message says so, with `~/repo, its subfolders and its git worktrees, including ones added later, because ~/repo/app is inside that repository`, and with a `worktrees` row when it has any. Uninstalling removes that project.
@@ -135,12 +138,12 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 
    The AI writes each note as one short plain sentence of about 12 words at most, with no colons or semicolons inside it. A note never starts with You. Tabstop tells the session when a note breaks these rules and never rewrites the note. `now:` says where the work stands now. `stopped:` is still read as `now:`, with the same meaning, and the older tag `state:` is read as `now:` too. Screens label the note now when it is from today and stopped at when it is older.
 
-   Notes in older stores or older transcripts may also hold the retired tags `todo:`, `ask:`, `idea:`, `done:` and `dropped:`. Tabstop still reads and stores them, so nothing is lost, but it no longer asks for them and no screen, count or JSON document lists them.
+   Notes in older stores or older transcripts may also hold the retired tags `todo:`, `ask:`, `idea:`, `done:` and `dropped:`. Tabstop still reads and stores them, so nothing is lost, but it no longer asks for them and no screen, count or JSON document lists them. The to-do list is a separate table made only by `tabstop todo`.
 2. Python reads those lines from the transcript into SQLite. No model is involved and nothing is copied by hand.
 3. Code gives every note its ID, made from the message it came from, so the same note always has the same ID.
 4. Code works out what still stands. A note that names an older one with `was:` replaces it.
 
-   For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card and `tabstop status` use this same set.
+   For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card uses this set. `tabstop status` shows a short progress trail from the session that noted last, and `--all` lists the full set.
 5. The AI types the IDs in `was:`. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
 6. A change in one open session reaches the others in that project on their next prompt.
 7. A note stands until it is replaced, forgotten or erased. Nothing expires with age.
@@ -159,20 +162,23 @@ Commands are stored with leading environment settings and some secret-looking va
 
 Every command answers `--help`, and `tabstop help <command>` prints the same. A mistyped command or flag gets a `Did you mean` line. Colour appears only in a real terminal, and `NO_COLOR` turns it off. Put `--` before a word, folder or name that starts with a dash, as in `tabstop search -- --global` or `tabstop install -- -odd`.
 
-`install`, `uninstall`, `ignore`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
+`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
-- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `!` and "need you" appear only for a project active in the last 7 days, while `status` and `check` still show an older project's tests line. Tabstop's own note-format problems are shown by `status --all`, not here
-- `tabstop status [project]`: one project's current work, with the newest decisions, rules and commits, newest first, one line on the test runs of the newest day (`--tests` lists every command), and `--all` shows every row, `--decisions`, `--rules`, `--commits` and `--tests` show one kind in full, `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
+- `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
+- `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
-- `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts
+- `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts. Its edits, commits and tests are in `tabstop agents <id>`
 - `tabstop search <words>`: find messages with every word, with their IDs. It searches only this project inside a project's folder, `--all` covers every project, `--full` lists every result instead of the first 3 of each kind, `--scripts` adds sessions run by scripts
 - `tabstop show <id>`: read the whole turn a message belongs to, and how to resume its session, with its history first for a note's ID
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
+- `tabstop todo [add|done|reopen|edit|remove]`: a small to-do list for a project, kept by commands only (see [todo and add](#todo-and-add))
+- `tabstop add [now|decided|rule] "text"`: record a status note by command, for a fact no session wrote down
 - `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
 - `tabstop ignore <folder>`: keep a folder out, permanently
+- `tabstop update`: update Tabstop with the package manager that installed it, then print what changed (see [update](#update))
 - `tabstop forget <id>`: hide a wrong note and undo what it did, after showing what would change
 - `tabstop unforget <id>`: bring it back
 - `tabstop erase <id>`: remove a note's or message's text for good
@@ -202,34 +208,41 @@ Every command uses one table, as `grep` and `ripgrep` do. A [JSON contract 2](#j
 
 ```console
 $ tabstop status shop
-Tabstop · status · shop
+shop
+stopped   today
+branch    main
+changes   1 file not committed
+state     needs you
 
-now         - delivery fee is in cart.py                                                   today
-            1 commit since this note
+delivery fee settled at 40.
+1 message from you came after this note.
 
-tests       passed after the last edit at 08:37
-            1 run today, 0 failed, the last at 08:37
+Earlier today
+1. cart total checked against the owner's example.
+2. delivery fee is in cart.py.
 
-decided     - the delivery fee is 40, because the owner asked for it        de832b48b      today
-            - no GST on the delivery fee, because the owner said so         dfa07abf9      today
+Decided today
+1. Delivery is a flat fee, because zones are not needed yet.
 
-rule        - use the standard library unless the owner agrees to a         rf1ea7204      today
-              package
+Needs you
+1. Tests not run since 1 file changed (cart.py). Run the tests.
 
-changed     no uncommitted files on main
-
-commits     - add delivery fee                                              24be29e        today
+Every decision, rule, commit and test run with --all.
 ```
 
-Each view has a one-line header with the counts that matter, then rows of a left column of labels and their content, with the note ID and the date at the right. A `!` row marks what needs you. A terminal narrower than 60 columns wraps content under its own column.
+The header names the project and when it stopped, its branch, and the files not committed when there are any. `state` shows only when tests need you. The answer is the newest `now` note of the session that noted last, word for word with a full stop added when it has none. A grey line under it counts the messages you typed after it, when there are any. `Earlier today` holds the other notes of that session from its last 24 hours, newest first, up to 4 (`Earlier in that session` when that session is older). `Decided today` holds the decisions made today. `Needs you` is always the last section and holds the tests line and the count of note problems. Empty sections are left out. Earlier notes of the same session stay reachable with `--progress`.
 
-`status` shows the 5 newest decisions and rules, one line on the test runs of the newest day, and the 5 newest commits, each list newest first. A list with more ends with `and N more in <command>`, such as `and 116 more in tabstop status shop --decisions`. These flags show more.
+Each flag shows the newest 5 of one kind, newest first, the 5 newest decisions and rules and the 5 newest commits among them. A list with more ends with a hint such as `116 more notes with tabstop status shop --decisions --all.`. Add `--all` to a flag to list every row of it.
 
-- `--all` shows every row of every section.
-- `--decisions` and `--rules` show one kind of note in full.
-- `--tests` lists the full test history by day.
-- `--commits` lists all commits.
+- `--all` alone shows every row of every section, as the full view.
+- `--progress` shows the standing `now` notes of every session.
+- `--problems` shows what needs you in the notes and the project.
+- `--decisions` and `--rules` show one kind of note.
+- `--tests` lists the test history by day.
+- `--commits` lists commits.
 - `--with-unclear` adds runs whose output gave no result.
+
+The session card and `--json` are not changed by any of this.
 
 With no name, `tabstop status` uses the current folder's project. A name two folders share needs its longer form.
 
@@ -242,9 +255,14 @@ $ tabstop status api
 
 ```console
 $ tabstop check api
-Tabstop · check · api · needs you
+api
+tests     not run since 1 file changed (limits.py)
+state     needs you
 
-!           tests not run since 1 file changed (limits.py)
+Needs you
+1. Run the tests before saying the work is done.
+
+Edits made by subagents are not counted here.
 $ echo $?
 1
 ```
@@ -257,7 +275,7 @@ $ echo $?
 
 Docs edits need no test run. A file is documentation by its file ending alone, compared without case. The endings are `.md`, `.markdown`, `.mdx`, `.rst`, `.txt` and `.adoc`. One exception applies to `.txt` files. A file named like `requirements*.txt`, `constraints*.txt` or `CMakeLists.txt`, or any `.txt` file under a folder named `tests`, `fixtures`, `testdata`, `requirements` or `constraints`, is code. A docs edit never makes the tests stale or unrun and is never named as a changed file.
 
-When docs changed after the pass, the line reads `passed after the last code edit at 15:50, only docs changed since`, and with only docs ever edited `check` says `Only docs edited in api, so no test run is needed.` and exits 0. Docs edits still count as edits everywhere else, such as a run's edit count in `tabstop agents`, whose tests line follows the same rule.
+When docs changed after the pass, the line reads `passed after the last code edit at 15:50, only docs changed since`, and with only docs ever edited `check` says `Only docs were edited in api, so no test run is needed.` and exits 0. Docs edits still count as edits everywhere else, such as a run's edit count in `tabstop agents`, whose tests line follows the same rule.
 
 `--json` gives one object with `project`, `state` (`none`, `ok`, `failed`, `stale`, `unrun`, or `checking` while older test runs from an update wait to be checked), `passed_after_edit`, `edits_since_pass`, `files`, `more`, `edited_at`, `run_at`, `passed_at`, `failed`, `covers`, `docs_edits` and `unnamed_edits`. `passed_after_edit` is true when the state is `ok`. `edits_since_pass` counts the code edits after the last passing run, or all of them when there is none. `files` holds only real file names, and `unnamed_edits` counts the edits among `edits_since_pass` whose file name wasn't recorded, in every state. `edits_since_pass`, `files` and `edited_at` count code edits only, and `docs_edits` is the number of docs edits after the last pass, or all of them when there is none. `tabstop status` shows the same line in its tests section, and the session card and the next prompt tell the assistant when it is stale or failed.
 
@@ -273,46 +291,30 @@ This is evidence, not proof. Its limits.
 ### agents
 
 ```console
-$ tabstop agents --since yesterday --everywhere
-Tabstop · agents · since yesterday · 4 runs · 1 done · 3 no result
+$ tabstop agents blog --since yesterday
+blog agents
+date      since yesterday
+runs      2, with 1 done and 1 no result
 
-shop                 no result  691b053  main    make the fee 40 and no GST
-                                                 1 edit · later commit touched 1 of 1 file
-                                                 (24be29e) · tests passed · last active 15:51
+No result
+1. Main session, "which database should we use"  abc1234
+   edits     none in this project
+   active    22:50
 
-api                  no result  8386f75  main    add rate limiting to the API
-                                                 2 edits · tests older than the last edit · last
-                                                 active 04:51
+Done
+1. Worker, "draft the migration script"  k7m2x9q
+   edits     1 in this project
+   tests     not run
+   ran       1 min
 
-blog                 no result  abc1234  main    which database should we use
-                                                 no edits · last active 22:50
-                     done       k7m2x9q  worker  draft the migration script
-                                                 1 edit · tests not run · ran 1 min
-
-$ tabstop agents k7m2x9q
-Tabstop · agents · k7m2x9q · worker · blog
-
-draft the migration script
-
-status      done because the parent got a completed result
-ran         yesterday 22:48 to 22:50 · 1 min
-parent      main session abc1234
-worktree    project root
-edited      migrate.py
-changes     none
-commits     none recorded
-tests       not run
-tokens      not recorded
-children    none
-
-Tabstop check does not see subagent edits.
+To carry one on, run tabstop resume <id>.
 ```
 
-`tabstop agents` lists the runs of today, or since `--since <YYYY-MM-DD, yesterday or last-week>`. It covers main sessions, Claude Code subagents and Codex threads, with nested subagents under their parent.
+`tabstop agents` lists the runs of today, or since `--since <YYYY-MM-DD, yesterday or last-week>`. It covers main sessions, Claude Code subagents and Codex threads, in a section for each state, running first. Each project shows 3 runs across its sections, running first, and a hint says how to list the rest.
 
 Name a project to list only its runs, or an agent's id (the last 7 or more characters of it) to read one run in full. A project name wins over an id, and `--id` forces the id.
 
-- Each run's facts sit on the line under its task, and at most 3 recorded commits are named, then `+N`.
+- Each run is one point, with its type and task and its ID in grey. Its facts sit under it in a grey label column, and recorded commits are counted. Their hashes are in `tabstop agents <id>`, which prints one run as a header of its facts, then Edits, Commits, Tests and Saved work as sections of numbered points.
 - `--all` lists every row.
 - `--everywhere` ignores the current folder's project.
 - `--json` prints one object with the same keys for the list and the detail view. `duration_ms` is the time `ran` shows, `active_ms` is a subagent's turns added up (null for Codex, or before its file was read again), and `span_ms` is its first to last activity. `rereading` is true while an update still has subagent files to read again, so a run with `active_ms` null may still show its span.
@@ -322,10 +324,10 @@ Everything is a recorded fact, never a model's reading.
 - A state is `done`, `failed`, `stopped`, `running` or `no-result`.
 - Only `running` is an estimate, meaning the run's file was written to in the last 10 minutes. Silence is never called done or failed.
 - A duration reads `ran 1 min`. For a Claude Code subagent it is the run's active time, which is its turns added up, where a turn starts at a message to the agent that holds text (its brief, a resume, or a message sent while it works, while an image or other entry with no text carries on the turn) and ends at its last recorded event before the next one. A long tool call inside a turn counts, and the wait before a resume does not, however long. When the active time and the run's span differ, the detail's `ran` line names both, as in `22 Nov 01:07 to 04:40 · active 1 h 27 min over 3 h 33 min`.
-- Codex runs show the duration Codex recorded. When such a run's first and last activity are more than 12 hours apart, such as one resumed days later, the row shows `started 15 Nov · last active 22 Nov` instead. So does a subagent that an older Tabstop read, until its file has been read again after the upgrade. Until every such file is read again, the list, and the detail of a run not read again yet, end with `Agent times from before this update are still being read again, so a time not read again yet may include idle gaps.`
-- `!` marks a failure in the last 24 hours, or edited files with uncommitted changes now, and a later run of the same task does not clear it.
+- Codex runs show the duration Codex recorded. When such a run's first and last activity are more than 12 hours apart, such as one resumed days later, the `active` fact reads `15 Nov to 22 Nov` instead. So does a subagent that an older Tabstop read, until its file has been read again after the upgrade. Until every such file is read again, the list, and the detail of a run not read again yet, end with `Agent times from before this update are still being read again, so a time not read again yet may include idle gaps.`
+- Each run's tests fact reads `failed` in red when the run's last test run failed.
 - Each run's edits are its successful Edit, Write and NotebookEdit calls, which do not prove the change stayed.
-- Edits outside the project are counted apart, with no path kept. The row reads `17 edits outside the project` or `3 edits, plus 17 outside the project`, the detail's `edited` line reads `none in the project · 17 edits outside it`, and `--json` gives their number as `outside` within `edits`.
+- Edits outside the project are counted apart, with no path kept. The `edits` fact reads `none in this project, 17 outside it` or `3 in this project, 17 outside it`, the detail's `edited` line reads `none in the project · 17 edits outside it`, and `--json` gives their number as `outside` within `edits`.
 - Git is asked once per worktree. A recorded commit says the agent ran a commit command, and "later commit touched" says only that a commit changed the file, not whose.
 - Codex edits, commits and tests are not read, and say so.
 - A run's tests follow the rule of `tabstop check`, so a run that edited only docs reads `only docs edited, so no run needed` in its detail and has no tests fact in its row. `docs_edits` within `tests` counts its docs edits after its newest test run, or all of them when it has none.
@@ -337,20 +339,17 @@ Errors exit 2 with nothing on stdout. A project you turned on that has no runs y
 
 ```console
 $ tabstop resume k7m2x9q
-Tabstop · resume · k7m2x9q · worker · blog
+Worker k7m2x9q
+project   blog
+asked     draft the migration script
+status    done, the parent got a completed result
+stopped   today 09:07 on main at 3333333
 
-asked       draft the migration script
-status      done because the parent got a completed result
-stopped     last active today 09:07 · snapshot 1111111 today 09:04 · branch main · commit 3333333
-edited      migrate.py
-commits     none recorded
-changes     not a git folder
-tests       passed after its last edit at 09:06
-snapshot    blog · main · today 09:04 · 1111111
-restore     agent-snapshot restore m1/a1b2c3d4e5f6k7m2x9q /work/blog-k7m2x9q
+Saved work
+1. blog on main, today 09:04
+   agent-snapshot restore m1/a1b2c3d4e5f6k7m2x9q /work/blog-k7m2x9q
 
-Brief to paste into a new agent.
-
+Brief for a new agent
 Carry on the work of Claude Code agent k7m2x9q in /work/blog. Tabstop recorded where it stopped, so you do not need its transcript.
 
 The task it was given follows.
@@ -384,10 +383,12 @@ Snapshots come from `agent-snapshot`, a separate Claude Code hook that saves a r
 - With more than one repo, the brief names each repo, the folder its command makes and the command, and says to start in the folder of the newest snapshot. A snapshot with no head commit, as in a repo with no commits yet, names no commit. A repo whose store is gone is named in the brief as one that cannot be restored.
 - `agent-snapshot restore` takes the first store in its folder that holds the run's ref, so it is given only when it brings back exactly the snapshot shown. That means the store sits where restore looks, no other store there holds the ref and the ref points at that snapshot, as read from the stores' ref files. Otherwise each repo gets the git commands restore runs, aimed at its own store and at that exact snapshot.
 - A linked worktree's lines name the agent `<id>.wt-<worktree>`, and they join the same run.
-- With no trace file nothing changes. `tabstop agents <id>` shows no snapshot line, and `snapshots` in `--json` has `known` false. With a trace file and no line for the run, the detail says `none recorded for this run`.
+- With no trace file nothing changes. `tabstop agents <id>` has no Saved work section, and `snapshots` in `--json` has `known` false. With a trace file and no line for the run, the detail's Saved work section says none was recorded for this run.
 - `tabstop agents <id>` and its `--json` show the same `snapshot` and `restore` lines. The list view never opens the file.
 
 ### Long text
+
+Each screen is short sentences under headings, with the name in bold, headings in blue and what needs you in red. Long notes wrap to the terminal width, or 80 columns when Tabstop cannot tell, under their first letter. A command is never wrapped, so it copies whole.
 
 Lists show a long note, task or command whole. It wraps under its text column, and the ID and the day stay on the first line when the screen is 80 columns or wider. A project name wider than its column takes a line of its own above its rows. A word wider than a column breaks after its last `.`, `/`, `_`, `-`, `,`, `:` or `;` in the second half of the column, or else a column early with a `-` at the end of the line. A column narrower than 3 is taken as 3 wide, so a wide character and its `-` always fit. Piped output is not narrowed.
 
@@ -408,17 +409,22 @@ Sessions that only scripts ran (benchmarks, for example) are left out unless you
 
 ```console
 $ tabstop search fee
-Tabstop · search · "fee" · shop · 3 notes, 3 messages
+Search "fee"
+project   shop
+found     3 notes and 3 messages
 
-decided     - no GST on the delivery fee, because the owner said so         dfa07abf9      today
-decided     - the delivery fee is 40, because the owner asked for it        de832b48b      today
-now         - delivery fee is in cart.py                                    sfdc11aac      today
-answered    tabstop decided: no GST on the delivery fee, because the owner  s1-8           today
-            said so
-answered    Changed the fee to 40.                                          s1-4           today
-asked       make the fee 40 and no GST                                      s1-1           today
+Where it stopped
+1. delivery fee is in cart.py.  today · sfdc11aac
 
-To read a whole turn, run tabstop show dfa07abf9.
+Decided
+1. the delivery fee is 40, because the owner asked for it.  today · de832b48b
+2. no GST on the delivery fee, because the owner said so.  today · dfa07abf9
+
+Messages
+1. Claude · Changed the fee to 40.  today · s1-4
+2. You · make the fee 40 and no GST  today · s1-1
+
+To read a whole turn, run tabstop show sfdc11aac.
 ```
 
 A message ID is shown as its first 8 characters, a note's as its 9. `show`, `forget`, `unforget` and `erase` take any unique prefix of at least 6, and an ambiguous one lists what it could be. `--json --rich` keeps the full ID and adds `short_id` to message results in `search` and to the `show` document and its messages, but not to notes. A note an older version imported from history shows without its `(from init)` marker, but `--json --rich` still says so in `from_init`.
@@ -431,22 +437,24 @@ The ignored words are fixed and not guessed. They are `a an and any are as at be
 
 Every other word must match, with no cap on how many. A question made only of those words is searched as typed.
 
-If no message holds every word, the messages that hold some are listed under `Word matches (not an answer)`, most words first, then best match, then newest. A line `matched 1 of 2 (decide*)` starts each run, and the ignored words are listed on an `Ignored:` line.
+If no message holds every word, the messages that hold some are listed under `Word matches`, most words first, then best match, then newest. A `matched 1 of 2 (decide*)` fact sits under each point, and the ignored words are listed on an `Ignored:` line.
 
 A word of four letters or more also matches the words that begin with it (`decide*` finds `decided`), while shorter words match exactly. Word matches are only words in common, so read them as leads. A message that holds every word, but which a rule hides (a script session or an ignored folder), never stops the others from showing.
 
 ```console
 $ tabstop search what did we decide about sqlite
-Tabstop · search · "what did we decide about sqlite" · shop · 2 word matches
+Search "what did we decide about sqlite"
+project   shop
+found     2 word matches
 
 Ignored the words what, did, we, about.
 
-Word matches (not an answer)
+Word matches
 No message matches every word exactly.
-
-            matched 1 of 2 (decide*)
-answered    Understood. tabstop rule: use the standard library unless the…  54181792       today
-answered    Changed the fee to 40. No GST added. tabstop now: delivery fe…  8473eed0       today
+1. Claude · Understood. tabstop rule: use the standard library unless the…  today · 54181792
+   matched   1 of 2 (decide*)
+2. Claude · Changed the fee to 40. No GST added. tabstop now: delivery fe…  today · 8473eed0
+   matched   1 of 2 (decide*)
 
 To read a whole turn, run tabstop show 54181792.
 ```
@@ -459,18 +467,23 @@ Forgotten, erased, replaced and ignored notes never show. `--json --rich` keeps 
 
 ```console
 $ tabstop show de832b48b
-Tabstop · show · shop · today 08:33
+Note de832b48b
+type      decided
+written   today 08:33 in shop
+current   yes
 
-history     the delivery fee is 40, because the owner asked for it          de832b48b      today
-            still current
-            written today
-source      the turn that wrote de832b48b
-asked       make the fee 40 and no GST
-answered    Changed the fee to 40. No GST added.
-            tabstop now: delivery fee is in cart.py
-            tabstop decided: the delivery fee is 40, because the owner asked for it
+the delivery fee is 40, because the owner asked for it.
 
-To resume it, run claude --resume s1.
+You asked
+make the fee 40 and no GST
+
+Claude answered
+Changed the fee to 40. No GST added.
+tabstop now: delivery fee is in cart.py
+tabstop decided: the delivery fee is 40, because the owner asked for it
+
+To open that session again, run this.
+claude --resume s1
 ```
 
 ### Versions and a note's history
@@ -484,6 +497,8 @@ A version counts the notes found by following accepted `was:` references backwar
 Then the turn that wrote the note. It reads only notes `status` could show, so nothing from a turned-off or ignored folder, an erased note or an ID two notes share.
 
 ### --json
+
+`tabstop --help` lists `--json` and `whats-new` under the heading For programs, because other programs and scripts read them, such as the Connect gateway. They are not another way to view the output.
 
 `tabstop`, `tabstop status`, `tabstop check`, `tabstop agents`, `tabstop resume`, `tabstop folders`, `tabstop search` and `tabstop show` take `--json`, and stdout is one JSON object, with `"version": 1`, and nothing else (hints and progress go to stderr). It holds the same items as the text, in the same order, so forgotten, erased and ignored items stay out.
 
@@ -516,6 +531,50 @@ Exit 0 is an answer. Exit 2 is a request problem, with the code `unknown_project
 All free text goes through the credential filter every `--json` document uses, and a match becomes `[redacted]`. Outside message text, an absolute path becomes `[path]`. In message text and in every plain `--json` field, a path under a home folder (yours, or another account's under `/home` or `/Users`) starts with `~` instead. A path ends at the first whitespace, so the words after it stay, and a home folder or a user name never shows, even one with a space in it. [privacy.md](privacy.md#what-leaves-your-computer) has the whole rule. Only folders Tabstop is on for appear, and never an ignored, forgotten or erased item. A call reads only what the store already holds, which the hooks and every other command keep current. It writes nothing, starts no model and asks no question. A message ID is printed in lowercase letters and digits only.
 
 `whats-new` has no text form. The first call has no `--since` and gets the latest 50 events and a cursor, with `dropped` counting only stored entries that could not be shown (0 when every one could). A later call lists at most 50 events after its cursor, oldest first, and when more came it lists the newest 50 and says in `dropped` how many older ones were left out. Its cursor is opaque and kept by the caller. A cursor Tabstop cannot read starts over with `"reset": true`. It lists notes and test runs, not commits. A note event's text starts with its kind, which is `state`, `decided` or `rule`. [json-contract.md](json-contract.md) lists every choice and the test that holds it.
+
+### todo and add
+
+`tabstop todo` is a small list of things to do for a project, kept by commands only. You or an agent run a command and it is written. No model is called, and nothing is read out of transcripts. It is separate from the notes a session writes at the end of a reply, and the retired `todo:` and `open:` note lines never appear in it.
+
+```console
+$ tabstop todo
+shop to do
+open      3, and 1 older
+
+To do
+1. Ask the bank about the GST invoice.  today · you · t4a1c09e2
+2. Record the demo again after 0.4.0.  yesterday · Claude · t81d0b3f7
+3. Rename the backup folder.  29 Nov · you · t0c55e1a4
+
+Older
+1. Try the Hetzner volume snapshots.  14 Nov · you · t9e2f6610
+
+Close one with tabstop todo done <id>. Add one with tabstop todo add "text".
+```
+
+- `tabstop todo` lists the open items, newest first, and `--done` lists the closed ones too.
+- `tabstop todo add "text"` adds one and prints its ID.
+- `tabstop todo done <id>` closes one, and `tabstop todo reopen <id>` undoes it.
+- `tabstop todo edit <id> "text"` changes the text and keeps the ID.
+- `tabstop todo remove <id>` deletes one for good after a question, and `--yes` skips the question.
+- Every command takes `--project <name>`, which names the project from any folder, and `--json`.
+
+The text is one line of at most 200 characters. Text that looks like a key or a password is refused, as notes are, with exit 2 and nothing stored. A home path in the text is written as `~`. IDs start with `t`, so they never clash with a note's ID.
+
+Each item records who added it. It is `you` in a plain terminal, `Claude` when the command runs inside Claude Code (which sets `CLAUDECODE=1`), and `Codex` when it runs inside Codex CLI (which sets `CODEX_THREAD_ID` and `CODEX_CI`). Codex is checked first, because a Codex run started from inside Claude Code carries both.
+
+An item that is not touched for 14 days moves to Older, and a change to it brings it back. Status shows the 3 newest open items in a To do section after the decisions and before what needs you, and counts the rest. The overview shows how many are open in each project's block. `status --json --rich` gains `todo`, the open items from the last 14 days, and `todo_older`, a count. JSON contract 2 is unchanged.
+
+A folder that holds only to-do items and no session notes yet is listed in the overview and in status when Tabstop is installed for that folder by name. When Tabstop is on for everything, such a project appears there after its first session note, and `tabstop todo` works for it at once.
+
+`tabstop add [type] "text"` records a status note the way a session does. The type is `now`, `decided` or `rule`, and `now` is the default. The same rules apply as for a session's note, which are one plain sentence of at most 20 words with no secret, and a note that breaks them is refused with the reason and nothing is written. The note shows in status like any other and is hidden with `tabstop forget <id>`. It records who added it in a session named `add-you`, `add-claude` or `add-codex`, and a rebuild of the store keeps these notes, since no transcript holds them.
+
+```console
+$ tabstop add "Billing export works"
+Added now s2b81f0c4 to shop.
+```
+
+Both commands work for an agent, so neither asks for a terminal. Only `todo remove` asks, and with no terminal it changes nothing unless `--yes` is given.
 
 ### forget, unforget, erase
 
@@ -557,6 +616,29 @@ undo        none
 ```
 
 Nothing new from that folder is stored. What was already stored stops showing but is not deleted. There is no undo.
+
+### update
+
+```console
+$ tabstop update
+Updating Tabstop with uv, because this copy runs from the folder uv keeps its tabstop tool in.
+(what uv printed)
+
+Tabstop was updated from 0.3.1 to 0.4.0.
+
+0.4.0 (2026-12-09)
+Added
+
+- ...
+```
+
+Tabstop reads where it is installed from. The path of its own Python shows a uv tool (a `uv/tools/tabstop` folder) or a pipx venv (a `pipx/venvs/tabstop` folder). When the path shows neither, because the tools folder was moved, it asks `uv tool dir` and `pipx environment --value PIPX_LOCAL_VENVS` where each keeps its tools. The line it prints first says which manager it chose and why.
+
+It then runs `uv tool upgrade tabstop` or `pipx upgrade tabstop` as an exact argument list, with no shell, and shows what the manager said. If the manager fails, `update` exits 1 and says so, and the changelog is not read. If both managers or neither claim the copy, such as a copy run from a checkout, `update` prints both commands, runs neither and exits 2.
+
+When the upgrade works, the upgraded copy prints the sections of its own changelog after your old version, up to its own, newest first. Each bullet is wrapped to the screen, a heading loses its marks, and the word Why and its colon are said as "The reason is that".
+
+Tabstop makes no network call here and imports no network library. The package manager does the downloading. Like `install`, `update` runs only when its input is a terminal.
 
 ## What it writes, and where
 
@@ -621,8 +703,6 @@ $ tabstop folders
 Tabstop · folders · 1 installed
 
 shop     hooks       ~/projects/shop/.claude/settings.local.json
-
-To turn it off, run tabstop uninstall <folder>.
 ```
 
 After you turn a project off, nothing new from it is stored. A read already in progress when you do still finishes, because there is no lock between processes, so it may look at that project's file once, and everything it found that belongs to the turned-off project is discarded. Uninstall removes only Tabstop's hooks and leaves any other hooks as they are.

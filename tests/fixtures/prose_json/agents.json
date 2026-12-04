@@ -1,0 +1,1 @@
+{"version": 1, "since": "<run day>", "until": "<run time>", "scope": "project", "project": "shop", "outside": 0, "counts": {"agents": 0, "done": 0, "running": 0, "failed": 0, "stopped": 0, "no_result": 0}, "rereading": false, "agents": []}

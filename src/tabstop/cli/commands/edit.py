@@ -85,18 +85,24 @@ def confirm_after_write(db, build) -> None:
         say(delivery.text)
 
 
-def agreed(word: str, described: str, yes: bool, tail: str = "") -> bool:
-    """Ask "Word <what>? [y/N]" unless --yes was given; anything but y or yes changes nothing."""
+def agreed(word: str, described: str, yes: bool, tail: str = "", on_stderr: bool = False) -> bool:
+    """Ask "Word <what>? [y/N]" unless --yes was given; anything but y or yes changes nothing.
+    With on_stderr the question goes to stderr and nothing is said on stdout, so a --json caller
+    keeps stdout to its one document."""
     if yes:
         return True
     try:
-        answer = emit.ask(f"{word.capitalize()} {described}{tail}? [y/N] ")
+        answer = emit.ask(f"{word.capitalize()} {described}{tail}? [y/N] ", on_stderr=on_stderr)
     except EOFError:  # no answer came, so end the prompt's line before saying so
-        emit.line()
+        if on_stderr:
+            emit.err("")
+        else:
+            emit.line()
         answer = ""
     if answer.strip().lower() in ("y", "yes"):
         return True
-    say("Nothing was changed.")
+    if not on_stderr:
+        say("Nothing was changed.")
     return False
 
 

@@ -326,16 +326,17 @@ def cleaned_for_wrap(text: str) -> str:
     return textclean.home(secrets.mask_shapes(text))
 
 
-def wrap_cells(text: str, room: int) -> list[str]:
+def wrap_cells(text: str, room: int, held: str = "") -> list[str]:
     """Wrap text at spaces to `room` columns, breaking only a word wider than that (see
-    cut_point). A room under MIN_ROOM columns is taken as MIN_ROOM wide. The text is cleaned
-    first (see cleaned_for_wrap)."""
+    cut_point). A word that holds the `held` mark is never broken, so its line may be wider.
+    A room under MIN_ROOM columns is taken as MIN_ROOM wide. The text is cleaned first (see
+    cleaned_for_wrap)."""
     room = max(room, MIN_ROOM)
     text = cleaned_for_wrap(text)
     lines, line = [], ""
     for token in text.split():
         word = token
-        while cells(word) > room:
+        while cells(word) > room and not (held and held in word):
             if line:
                 lines.append(line)
                 line = ""

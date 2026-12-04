@@ -1,11 +1,10 @@
-"""Layout of every screen (design v2): labels in a 12-wide column, text next, then the ID column and
-the date, which end at column 96 on any terminal; one blank line between blocks and none inside."""
+"""Layout of every screen (format D): a header block, then sections of numbered points with the day
+and id as a grey tail; one blank line between sections and none inside."""
 
 try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import re
 import sys
 from itertools import pairwise
 from pathlib import Path
@@ -16,7 +15,6 @@ from test_cli import re_strip
 from test_output import Screen
 
 DATE = r"(today|yesterday|\d+ \w{3}( \d{4})?)"
-ID_AT = 76  # the ID column starts 20 columns before the cap of 96
 LONG = (
     "Write the landing page and README from real output of the final product, then do launch "
     "work full time and then some more words"
@@ -52,34 +50,17 @@ class Busy(Screen):
         self.add_runs("alpha", ["passed"])
 
     def status(self, columns=190, *arguments):
-        return screen(self.run_tty("status", "shop", *arguments, columns=columns))
+        return screen(self.run_tty("status", "shop", "--all", *arguments, columns=columns))
 
 
 class MetaOnTheRight(Busy):
-    def test_nothing_is_wider_than_96_and_ids_and_dates_end_at_the_cap(self):
+    def test_nothing_is_wider_than_the_terminal_and_a_pipe_wraps_at_80(self):
         self.busy()
-        lines = self.status(190)
-        dated = [line for line in lines if re.search(DATE + "$", line)]
-        self.assertTrue(dated)
-        for line in lines:
-            self.assertLessEqual(render_text.cells(line), 96, line)
-        for line in dated:
-            self.assertEqual(render_text.cells(line), 96, line)
-
-    def test_the_id_column_starts_in_one_place_and_dates_line_up(self):
-        """The ID and date columns are fixed: IDs from column 76, dates ending at 96, whatever the
-        result label or the text before them."""
-        self.busy()
-        lines = self.status(120)
-        id_starts, label = set(), ""
-        for line in lines:
-            if line[:12].strip():
-                label = line[:12].strip()
-            found = re.search(r"^(.{12}.*?\S)( {2,})(\S+)( {2,})" + DATE + "$", line)
-            if found and label in ("to do", "decided", "rules", "commits", "tests"):
-                id_starts.add(found.start(3))
-                self.assertEqual(render_text.cells(line), 96, line)
-        self.assertEqual(id_starts, {ID_AT}, lines)
+        for columns in (190, 120, 100, 60):
+            for line in self.status(columns):
+                self.assertLessEqual(render_text.cells(line), columns, line)
+        for line in self.run_tabstop("status", "shop", "--all").stdout.splitlines():
+            self.assertLessEqual(render_text.cells(line), 80, line)
 
     def test_no_trailing_spaces_anywhere(self):
         self.busy()
@@ -87,83 +68,81 @@ class MetaOnTheRight(Busy):
             for line in self.status(columns):
                 self.assertEqual(line, line.rstrip())
 
-    def test_the_text_comes_before_the_id_and_the_commit_has_a_day(self):
+    def test_the_day_and_the_id_are_a_tail_after_the_text(self):
         self.busy()
         lines = self.status(120)
-        commit = first(lines, lambda line: line.startswith("commits"))
-        self.assertRegex(commit, r"^commits {5}- commit number 5 +[0-9a-f]{7} {2,}" + DATE + "$")
-        test = first(lines, lambda line: line.startswith("tests"))
-        self.assertRegex(test, r"^tests {7}\d+ runs? today, \d+ failed, the last at \d\d:\d\d$")
+        commit = first(lines, lambda line: line.startswith("1. commit number 5"))
+        self.assertRegex(commit, r"^1\. commit number 5\.  " + DATE + r" · [0-9a-f]{7}$")
+        run = first(lines, lambda line: line.startswith("1. python3 -m unittest"))
+        self.assertRegex(run, r"^1\. python3 -m unittest  (passed|failed) · " + DATE + "$")
+        self.assertIn("2 runs, 2 with a result.", lines)
 
     def test_wide_characters_are_measured_by_cells(self):
         self.busy("界" * 30 + " " + "界" * 30)
         for line in self.status(120):
-            self.assertLessEqual(render_text.cells(line), 96, line)
+            self.assertLessEqual(render_text.cells(line), 120, line)
 
-    def test_a_long_item_wraps_and_is_never_cut(self):
+    def test_a_long_item_wraps_under_its_text_and_is_never_cut(self):
         self.busy()
         lines = self.status(100)
-        at = first(range(len(lines)), lambda i: lines[i].startswith("decided"))
-        self.assertRegex(lines[at], r"\w {2,}\w{6,} {2,}" + DATE + "$")  # the ID and day stay up
+        at = first(range(len(lines)), lambda i: lines[i].startswith("1. Write the landing"))
+        self.assertTrue(lines[at + 1].startswith("   ") and lines[at + 1][3] != " ", lines[at + 1])
         self.assertNotIn("…", " ".join(lines))
         self.assertIn(LONG.rsplit(maxsplit=1)[-1], " ".join(lines))
-        self.assertTrue(lines[at + 1].startswith(" " * 14), lines[at + 1])
+        self.assertRegex(lines[at + 1], r"\S  " + DATE + "$")
 
-    def test_a_pipe_has_the_same_cap_and_wraps_the_text(self):
+    def test_a_pipe_wraps_the_text_at_80_and_keeps_the_day(self):
         self.busy()
-        out = self.run_tabstop("status", "shop").stdout.splitlines()
-        row = first(out, lambda line: line.startswith("decided"))
-        self.assertEqual(render_text.cells(row), 96)
+        out = self.run_tabstop("status", "shop", "--all").stdout.splitlines()
+        row = first(out, lambda line: line.startswith("1. Write the landing"))
+        self.assertEqual(row[:3], "1. ")
         self.assertNotIn("…", "\n".join(out))
         self.assertIn(LONG.rsplit(maxsplit=1)[-1], "\n".join(out))
+        self.assertTrue(any(line.endswith("  today") for line in out if line.startswith("   ")))
 
-    def test_a_narrow_terminal_keeps_the_id_and_drops_the_date(self):
+    def test_a_narrow_terminal_keeps_the_whole_text_and_the_day(self):
         self.busy()
         lines = self.status(50)
-        self.assertTrue(any(line.startswith("decided") for line in lines))
-        self.assertTrue(any(re.search(r"\w{6,}$", line) for line in lines))
-        self.assertFalse(
-            any(re.search(DATE + "$", line) for line in lines if line.startswith("decided"))
-        )
+        self.assertNotIn("…", " ".join(lines))
+        self.assertIn(LONG.rsplit(maxsplit=1)[-1], " ".join(lines))
+        self.assertTrue(any(line.endswith("today") for line in lines))
         for line in lines:
             self.assertLessEqual(render_text.cells(line), 50, line)
 
 
 class Rhythm(Busy):
-    def test_one_blank_line_after_the_header_and_one_between_label_groups(self):
+    def test_one_blank_line_after_the_header_and_one_between_sections(self):
         self.busy()
         lines = self.status(120)
         self.assertEqual(lines[-1], lines[-1].rstrip())
         self.assertNotEqual(lines[-1], "")
-        self.assertEqual(lines[1], "")
-        body = lines[2:]
-        self.assertNotIn(("", ""), list(pairwise(body)), "one blank line between groups")
-        self.assertTrue(all(line[:1] != " " for line in body[:1]) and body[0] != "")
-
-    def test_a_blank_line_after_the_header(self):
-        self.busy()
-        lines = self.status(120)
-        self.assertTrue(lines[0].startswith("Tabstop · status · shop"), lines[0])
-        self.assertEqual(lines[2].split()[:2], ["now", "-"])
+        self.assertEqual(lines[:3], ["shop", "stopped   today", "branch    main"])
+        self.assertEqual(lines[3], "")
+        self.assertNotIn(("", ""), list(pairwise(lines)), "one blank line between sections")
+        for heading in ("Decided", "Rules", "Commits", "Test runs"):
+            at = lines.index(heading)
+            self.assertEqual(lines[at - 1], "", heading)
+            self.assertRegex(lines[at + 1], r"^1\. ", heading)  # the points follow at once
 
     def test_status_shows_every_row_and_never_shrinks_to_the_height(self):
         self.busy()
-        out = self.run_tabstop("status", "shop").stdout
+        out = self.run_tabstop("status", "shop", "--all").stdout
         self.assertEqual(out.count("Write the landing page"), 3 + 2)
 
 
 class Overview(Busy):
-    def test_projects_are_one_blank_line_apart(self):
+    def test_projects_are_numbered_points_in_one_section(self):
         self.busy_at("/work/alpha")
         self.session("s2", cwd="/work/beta").ai(
             "tabstop state: other here\ntabstop decided: something for later"
         )
         text = "\n".join(screen(self.run_tty(columns=120)))
         parts = text.split("\n\n")
-        self.assertTrue(parts[0].startswith("Tabstop · overview · "), parts[0])
-        names = [part.split()[0] for part in parts[1:-1]]
+        self.assertTrue(parts[0].startswith("Tabstop\n"), parts[0])
+        self.assertEqual(parts[1].splitlines()[0], "Where each project stopped")
+        names = [line.split()[1] for line in parts[1].splitlines() if line[:1].isdigit()]
         self.assertEqual(sorted(names), ["alpha", "beta"])
-        self.assertTrue(parts[-1].startswith("Next, run "), parts[-1])
+        self.assertNotIn("Next, run", text)
         self.assertNotIn("\n\n\n", text)
 
     def test_the_overview_has_no_test_command_row(self):
@@ -173,12 +152,12 @@ class Overview(Busy):
 
 
 class Lists(Busy):
-    def test_search_puts_the_id_on_the_right_and_keeps_who_before_the_text(self):
+    def test_search_puts_the_day_and_id_after_the_text(self):
         s = self.session()
         s.typed("pineapple launch readme words")
         lines = screen(self.run_tty("search", "pineapple", columns=150))
-        row = first(lines, lambda line: "pineapple" in line and line.startswith("alpha"))
-        self.assertRegex(row, r"^alpha +(asked|answered) +.*pineapple.* +\S+ +" + DATE + "$")
+        row = first(lines, lambda line: "pineapple" in line and line[:1].isdigit())
+        self.assertRegex(row, r"^1\. You · .*pineapple.*  " + DATE + r" · \S+$")
 
     def test_search_in_a_pipe_has_the_id_after_the_text(self):
         self.session().typed("pineapple launch")
@@ -186,7 +165,7 @@ class Lists(Busy):
             self.run_tabstop("search", "pineapple").stdout.splitlines(),
             lambda line: "pineapple launch" in line,
         )
-        self.assertRegex(row, r"asked +pineapple launch +\S+ +" + DATE + "$")
+        self.assertRegex(row, r"You · pineapple launch  " + DATE + r" · \S+$")
 
 
 class Report(Busy):

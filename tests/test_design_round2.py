@@ -35,8 +35,7 @@ class InstallScope(World):
         out = self.out("install", "--here", cwd=self.folder("scoped"))
         flat = " ".join(out.replace(str(self.dir), "~").split())
         self.assertIn(
-            "reads ~/proj/scoped, its subfolders and its git worktrees, including ones added "
-            "later. Add another with tabstop install <folder>",
+            "reads ~/proj/scoped, its subfolders and its git worktrees, including ones added later",
             flat,
         )
         self.assertNotIn("reads only", flat)
@@ -54,23 +53,23 @@ class StatusLists(World):
 
     def test_two_pytest_runs_show_two_rows(self):
         self.project("twice", 2)
-        got = self.out("status", "twice")
-        self.assertRegex(got, r"(?m)^tests {7}2 runs today, 0 failed, the last at \d\d:\d\d$")
+        got = self.out("status", "twice", "--all")
+        self.assertIn("2 runs, 2 with a result", got)
         self.assertEqual(self.out("status", "twice", "--tests").count("pytest -q"), 2)
         self.assertNotIn("more:", got)
 
     def test_the_three_latest_runs_show_and_the_flag_lists_all(self):
         self.project("five", 5)
-        got = self.out("status", "five")
-        self.assertRegex(got, r"(?m)^tests {7}5 runs today, 0 failed, the last at \d\d:\d\d$")
+        got = self.out("status", "five", "--all")
+        self.assertIn("5 runs, 5 with a result", got)
         every = self.out("status", "five", "--tests")
         self.assertEqual(every.count("pytest -q"), 5)
         self.assertNotIn("more:", every)
 
     def test_a_project_name_with_a_leading_dash_gives_commands_that_parse(self):
         self.project("-dash", 5)
-        got = self.out("status", "--", "-dash")
-        self.assertIn("5 runs today", got)
+        got = self.out("status", "--all", "--", "-dash")
+        self.assertIn("5 runs, 5 with a result", got)
         command = _Screen.command(SimpleNamespace(name="-dash"), "--tests")
         parser, subs = main.build_parser()
         options = main.parse_options(parser, subs, shlex.split(command)[1:])
@@ -88,11 +87,11 @@ class SearchOverflow(World):
     def test_the_overflow_line_is_a_command_that_lists_the_rest(self):
         self.messages(5)
         got = plain(self.out("search", "widget"))
-        command = re.search(r"and 2 more in (tabstop search .+)$", got, re.M).group(1)
+        command = re.search(r"2 more messages with (tabstop search .+)\.$", got, re.M).group(1)
         self.assertNotIn("<", command)
         self.assertEqual(shlex.split(command), ["tabstop", "search", "widget", "--full"])
         every = plain(self.out(*shlex.split(command)[1:]))
-        self.assertEqual(len([x for x in every.splitlines() if "answered" in x]), 5)
+        self.assertEqual(len([x for x in every.splitlines() if "Claude · widget" in x]), 5)
         self.assertNotIn("more:", every)
 
     def test_a_home_path_search_hint_never_claims_a_narrower_search(self):
@@ -104,7 +103,7 @@ class SearchOverflow(World):
         self.run_tabstop("read")
         got = plain(self.out("search", f"{path}/shop"))
         self.assertNotIn(account, got)
-        command = re.search(r"and 2 more in (tabstop search .+)$", got, re.M).group(1)
+        command = re.search(r"2 more messages with (tabstop search .+)\.$", got, re.M).group(1)
         self.assertIn("<your words>", command)
         self.assertNotIn("~", command)
         self.assertEqual(full_command("shop", False, False), "tabstop search shop --full")
@@ -129,7 +128,7 @@ class SearchOverflow(World):
         s.ai("\n".join(f"tabstop decided: gadget number {n}" for n in range(5)))
         self.run_tabstop("read")
         every = plain(self.out("search", "gadget", "--full"))
-        self.assertEqual(len(re.findall(r"^\S*\s+decided ", every, re.M)), 5)
+        self.assertEqual(len(re.findall(r"^\d\. gadget number \d\.", every, re.M)), 5)
         self.assertNotIn("more:", every)
 
     def test_words_are_quoted_for_the_shell_and_range_is_kept(self):
@@ -162,9 +161,10 @@ class EverythingOrder(World):
         fresh.ai(self.note("state", "just started"))
         self.run_tabstop("read")
         got = self.out("--all")
-        names = re.findall(r"^(fresh|web|api|ledger|notes|blog|shop)\b", got, re.M)
-        self.assertEqual(names[:3], ["web", "api", "ledger"], got)
-        self.assertLess(names.index("ledger"), names.index("fresh"))
+        listed, _, needs = got.partition("\nNeeds you\n")
+        self.assertRegex(listed, r"(?m)^1\. fresh  today$")  # projects run most recent first
+        names = re.findall(r"^\d\. (web|api|ledger|fresh)$", needs, re.M)
+        self.assertEqual(names, ["web", "api", "ledger"], got)  # what needs you, in its own section
 
 
 class JsonInit(World):

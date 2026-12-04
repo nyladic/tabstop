@@ -66,7 +66,9 @@ except SystemExit:
     pass
 sys.stderr.write('@@' + json.dumps(sorted(m for m in sys.modules if m in HEAVY)))
 """
-NO_EDITS = "No edits recorded for {0}, so no test run is needed. To see it, run tabstop status {0}."
+NO_EDITS = (
+    "No edits are recorded for {0}, so no test run is needed.\n\nTo see it, run tabstop status {0}."
+)
 FINE = "passed after the last edit at {}"
 BAD = "tests failed at {} in a"
 UNRUN = "tests not run since 1 file changed (f.py)"
@@ -112,13 +114,14 @@ class Proof(CliTest):
         return found
 
     def proof_rows(self, *arguments):
-        out = self.run_tabstop("status", "alpha", *arguments).stdout
-        found = [re.match(r"^(?:!|tests) {2,}(\S.*)$", line) for line in out.splitlines()]
-        # the history rows (command, result) stay under `tests` even with no edits; they are not
-        # the proof sentence
-        return [
-            row.group(1) for row in found if row and re.match(r"tests |passed after", row.group(1))
-        ]
+        """The proof sentences `status` gives, in the lower case of `check`'s line: a point under
+        Needs you, or for proof that is fine a sentence in the closing hints."""
+        out = self.run_tabstop("status", "alpha", *(arguments or ("--all",))).stdout
+        rows = []
+        for item in re.findall(r"^(?:\d+\. )?((?:Tests|Passed after) .*)$", out, re.M):
+            said = re.sub(r" Run (the tests|them again)\.$", "", item).rstrip(".")
+            rows.append(said[0].lower() + said[1:])
+        return rows
 
     def check(self, *arguments):
         return self.run_tabstop("check", *arguments)
@@ -133,11 +136,18 @@ class Proof(CliTest):
         )
         if text == NO_EDITS:
             want = NO_EDITS.format(project) + "\n"
-        elif code:
-            want = f"Tabstop · check · {project} · needs you\n\n!{' ' * 11}{text}\n"
-        else:
-            want = f"Tabstop · check · {project} · ok\n\ntests{' ' * 7}{text}\n"
-        self.assertEqual((out.returncode, out.stdout, quiet), (code, want, ""))
+            self.assertEqual((out.returncode, out.stdout, quiet), (code, want, ""))
+            return
+        head = out.stdout.split("\n\n")[0].splitlines()
+        rows = {line[:10].strip(): line[10:] for line in head[1:]}
+        tests = rows.get("tests", "")
+        if "test" in rows:  # a failed run names its test file on its own row
+            tests += f" in {rows['test']}"
+        state = "needs you" if code else "ok"
+        self.assertEqual(
+            (out.returncode, head[0], f"tests {tests}", rows.get("state"), quiet),
+            (code, project, text if text.startswith("tests ") else f"tests {text}", state, ""),
+        )
 
     def object(self, project="alpha"):
         out = self.check(project, "--json")
@@ -222,6 +232,22 @@ class Pairing(Proof):
         self.assertEqual(self.proof_rows(), [FINE.format(when)])
         self.verdict(0, FINE.format(when))
         self.assertEqual(self.object()[0]["state"], "ok")
+
+    def test_the_tests_flag_says_the_proof_of_an_edit_with_no_run(self):
+        s = self.make()
+        s.typed("go")
+        self.edit(s)
+        out = " ".join(self.run_tabstop("status", "alpha", "--tests").stdout.split())
+        self.assertIn("Tests not run since 1 file changed (f.py).", out)
+
+    def test_the_tests_flag_and_all_say_the_passing_proof_and_its_time(self):
+        s = self.make()
+        s.typed("go")
+        self.edit(s)
+        when, _ = self.run_tests(s)
+        for flags in (("--tests",), ("--all",)):
+            out = " ".join(self.run_tabstop("status", "alpha", *flags).stdout.split())
+            self.assertIn(f"Passed after the last edit at {when}.", out, flags)
 
     def test_pass_then_edit_is_stale(self):
         s = self.make()
@@ -534,7 +560,7 @@ class Paths(Proof):
         s.typed("go")
         self.run_tests(s)
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -549,7 +575,7 @@ class Paths(Proof):
         self.run_tests(s)
         for _ in range(3):
             self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -567,7 +593,7 @@ class Paths(Proof):
         self.run_tests(s)
         self.edit(s)
         self.run_tests(s, ok=False)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '', outside = 0")
         db.commit()
@@ -582,7 +608,7 @@ class Paths(Proof):
         self.run_tests(s)
         self.edit(s, "a.py")
         self.edit(s, "b.py")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET path = '' WHERE path LIKE '%b.py'")
         db.commit()
@@ -599,7 +625,7 @@ class Paths(Proof):
         s.typed("go")
         self.edit(s)
         when, ran = self.run_tests(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET at = 'not a time'")
         db.commit()
@@ -649,7 +675,7 @@ class Paths(Proof):
         valid = self.edit(s, "m.py")
         self.edit(s, "b.py")
         self.edit(s, "a.py")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         db.execute("UPDATE work SET at = 'garbled' WHERE path IN ('a.py', 'b.py')")
         db.commit()
@@ -667,7 +693,7 @@ class Paths(Proof):
         a.at = b.at
         when, ran = self.run_tests(a)
         self.run_tests(b)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         stamp = db.execute("SELECT at FROM test_runs WHERE session = 'b'").fetchone()[0]
         moved = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(
@@ -690,7 +716,7 @@ class Paths(Proof):
         s.typed("go")
         self.edit(s, "a.py")
         self.edit(s, "n.ipynb", tool="NotebookEdit")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.assertEqual([tuple(r) for r in self.stored()], [("a.py", 0), ("n.ipynb", 0)])
         events = self.db().execute("SELECT event_ref FROM work").fetchall()
         self.assertTrue(all(r[0] for r in events))
@@ -710,7 +736,7 @@ class Privacy(Proof):
         self.verdict(0, NO_EDITS)
         out = self.check("secret")
         self.assertEqual((out.returncode, out.stdout), (2, ""))
-        self.assertNotIn("key.py", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("key.py", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_ignoring_later_hides_stored_edits(self):
         secret = self.repo("later")
@@ -722,8 +748,8 @@ class Privacy(Proof):
             (here.returncode, here.stdout),
             (
                 1,
-                "Tabstop · check · later · needs you\n\n"
-                f"!{' ' * 11}tests not run since 1 file changed (key.py)\n",
+                "later\ntests     not run since 1 file changed (key.py)\nstate     needs you\n\n"
+                "Needs you\n1. Run the tests before saying the work is done.\n",
             ),
         )
         self.run_tabstop("ignore", str(secret))
@@ -757,7 +783,10 @@ class Privacy(Proof):
         self.entry(
             s, "ev-3", "editing", self.tool(1, "/work/alpha/a.py"), self.tool(2, "/work/alpha/b.py")
         )
-        two = f"Tabstop · check · alpha · needs you\n\n!{' ' * 11}{stale('a.py, b.py', '')}\n"
+        two = (
+            f"alpha\ntests     {stale('a.py, b.py', '')[6:]}\nstate     needs you\n\n"
+            "Needs you\n1. Run the tests before saying the work is done.\n"
+        )
         self.assertEqual(self.check("alpha").stdout, two)
         db = self.db()
         actions.erase(db, "ev-3")
@@ -795,7 +824,7 @@ class Privacy(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")  # so the patched snapshot is the check's own
+        self.run_tabstop("status", "alpha", "--all")  # so the patched snapshot is the check's own
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env),
@@ -830,7 +859,7 @@ class Privacy(Proof):
         self.assertEqual(self.check("alpha").returncode, 1)
         saved = self.env
         self.env = {**self.env, "TABSTOP_DB": str(twin)}
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.env = saved
 
         self.assertEqual(self.snapshot(self.db_path), self.snapshot(twin))
@@ -877,7 +906,9 @@ class Privacy(Proof):
         s.typed("go")
         self.edit(s)
         self.run_tests(s, ok=False)
-        self.run_tabstop("status", "alpha")  # the store is read and settled before the baseline
+        self.run_tabstop(
+            "status", "alpha", "--all"
+        )  # the store is read and settled before the baseline
         db = self.db()
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
         snapshot = {
@@ -1016,7 +1047,7 @@ class OperationalErrors(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         err = io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(os.environ, self.env))
@@ -1048,7 +1079,7 @@ class OperationalErrors(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         raw = sqlite3.connect(self.db_path)
         raw.execute("PRAGMA user_version = 99")
         raw.close()
@@ -1061,7 +1092,7 @@ class AProjectNamedCheck(Proof):
     def test_another_command_about_it_exits_two_on_an_error(self):
         s = self.make("c", cwd="/work/check")
         s.typed("go")
-        self.run_tabstop("status", "check")
+        self.run_tabstop("status", "check", "--all")
         err = io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env),
@@ -1095,7 +1126,7 @@ class Schema(Proof):
         s.typed("go")
         self.edit(s)
         self.run_tests(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         current = self.db()
         for suffix in ("", "-wal", "-shm"):
             Path(f"{self.db_path}{suffix}").unlink(missing_ok=True)
@@ -1190,7 +1221,7 @@ class Cost(Proof):
         s.typed("go")
         self.run_tests(s)
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         testruns.allow_folders(db)
@@ -1216,7 +1247,7 @@ class Cost(Proof):
         s = self.make()
         s.typed("go")
         self.edit(s)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         instant = "2026-11-01T10:00:00Z"
@@ -1255,7 +1286,7 @@ class Cost(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("done")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         db = self.db()
         owner = db.execute("SELECT project FROM work LIMIT 1").fetchone()[0]
         sql = (
@@ -1539,7 +1570,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.crowd()
         whole = self.in_process(hooks_session.hook, self.start("base"))
         self.assertIn("! tests ", whole)
@@ -1560,7 +1591,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.crowd()
         self.assertIn("! tests ", self.prompt(data))
         with self.real_deadline():
@@ -1575,7 +1606,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         whole = self.in_process(hooks_session.hook, self.start("base"))
         self.assertIn("! tests ", whole)
         self.assertIn("keep going", whole)
@@ -1604,7 +1635,7 @@ class Hooks(Proof):
                 self.run_tests(s)
                 self.edit(s)
                 s.ai("edited")
-                self.run_tabstop("status", "alpha")
+                self.run_tabstop("status", "alpha", "--all")
                 with broken:
                     text = self.in_process(hooks_prompt.prompt, data)
                 self.assertIn(f"use json {number}", text)
@@ -1616,7 +1647,7 @@ class Hooks(Proof):
         self.run_tests(s)
         self.edit(s)
         s.ai("edited")
-        self.run_tabstop("status", "alpha")  # the hook itself reads only its own session
+        self.run_tabstop("status", "alpha", "--all")  # the hook itself reads only its own session
         code = (
             CHILD.replace("SCRIPT", repr(str(ROOT / "tabstop.py")))
             .replace("HEAVY", repr(list(HEAVY)))
@@ -1631,7 +1662,9 @@ class Hooks(Proof):
 
 
 DOCS_FINE = "passed after the last code edit at {}, only docs changed since"
-DOCS_ONLY = "Only docs edited in {0}, so no test run is needed. To see it, run tabstop status {0}."
+DOCS_ONLY = (
+    "Only docs were edited in {0}, so no test run is needed.\n\nTo see it, run tabstop status {0}."
+)
 
 
 class DocsEdits(Proof):
@@ -1651,7 +1684,7 @@ class DocsEdits(Proof):
 
     def no_warning(self):
         """Neither status nor the overview raises a "!" for the project."""
-        for out in (self.run_tabstop("status", "alpha").stdout, self.run_tabstop().stdout):
+        for out in (self.run_tabstop("status", "alpha", "--all").stdout, self.run_tabstop().stdout):
             self.assertNotIn("needs you", out)
             self.assertFalse([x for x in out.splitlines() if re.match(r"^ *! ", x)], out)
 

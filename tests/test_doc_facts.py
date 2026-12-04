@@ -284,10 +284,8 @@ class PythonVersions(Facts):
             oldest,
             source,
         )
-        self.pinned("README.md", r"python-(3\.\d+)%E2%80%93(3\.\d+)")
         self.pinned("README.md", r"Python (3\.\d+) to (3\.\d+)")
         for pattern in (
-            r"python-(3\.\d+)%E2%80%93(3\.\d+)",
             r"Python (3\.\d+)–(3\.\d+)",
             r"Python (3\.\d+) to (3\.\d+)",
         ):

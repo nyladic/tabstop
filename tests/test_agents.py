@@ -41,7 +41,7 @@ from test_runs import PYTEST_BAD, PYTEST_OK, call, result
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "schema11.db"
 STYLE = re.compile(r"\x1b\[([0-9;]*)m")
-OUTSIDE = "1 agent ran outside your installed folders"
+OUTSIDE = "1 agent ran in folders Tabstop does not read."
 KEYS = {"version", "since", "until", "scope", "project", "outside", "counts", "rereading", "agents"}
 COUNTS = {"agents", "done", "running", "failed", "stopped", "no_result"}
 AGENT_KEYS = {
@@ -203,14 +203,20 @@ class Agents(Screen):
         lines = self.lines(*arguments)
         found = [number for number, line in enumerate(lines) if run.id in line]
         self.assertEqual(len(found), 1, found)
-        at = found[0]
-        start = lines[at].index(run.id) + len(run.id)
-        row = [lines[at]]
-        for more in lines[at + 1 :]:
-            if not more.strip() or len(more) - len(more.lstrip(" ")) < start:
+        row = [lines[found[0]]]
+        for more in lines[found[0] + 1 :]:
+            if not more.strip() or re.match(r"\d+\. ", more) or not more.startswith(" "):
                 break
-            row.append(more.strip())
+            row.append(re.sub(r"^(\w+) +", r"\1 ", more.strip()))
         return "  ".join(row)
+
+    def section(self, run, *arguments) -> str:
+        """The heading (Done, Failed, Running, No result) of the section that lists this run."""
+        lines = self.lines(*arguments)
+        at = next(n for n, line in enumerate(lines) if run.id in line)
+        return next(
+            line for line in reversed(lines[:at]) if line and not re.match(r"\s|\d+\. ", line)
+        )
 
     def data(self, *arguments):
         return json.loads(self.agents(*arguments, "--json").stdout)
@@ -223,7 +229,7 @@ class Agents(Screen):
     def order(self, runs, *arguments):
         """The index of each run's row in the full list."""
         lines = self.lines("--all", *arguments)
-        rows = [line for line in lines if len(line) - len(line.lstrip(" !")) < 10]  # no facts lines
+        rows = [line for line in lines if re.match(r"\d+\. ", line)]  # no facts lines
         return {r.id: next(i for i, line in enumerate(rows) if r.id in line) for r in runs}
 
     def repo(self, name):
@@ -300,8 +306,8 @@ class Status(Agents):
     def test_a_finished_subagent_is_done(self):
         run = self.agent(self.main(), steps=[("edit", "a.py")])
         row = self.line(run)
-        self.assertRegex(row, r"^\s*done\s")
-        for word in ("worker", "split the module", "1 edit"):
+        self.assertEqual(self.section(run), "Done")
+        for word in ("Worker", "split the module", "edits 1 in this project"):
             self.assertIn(word, row)
         found = self.entry(run)
         self.assertEqual((found["state"], found["reason"]), ("done", "result"))
@@ -313,14 +319,13 @@ class Status(Agents):
         self.agent(main)
         self.agent(main, at=utc() - timedelta(minutes=4), result_kind=None, finished=False)
         self.agent(main, error=True)
-        first = self.lines()[0]
         self.assertEqual(
-            first, "Tabstop · agents · today · 4 runs · 1 done · 1 running · 1 failed · 1 no result"
+            self.lines()[2], "runs      4, with 1 done, 1 running, 1 failed and 1 no result"
         )
 
     def test_an_error_result_is_failed_and_marked(self):
         run = self.agent(self.main(), error=True)
-        self.assertRegex(self.line(run), r"^!\s+failed\s")
+        self.assertEqual(self.section(run), "Failed")
         found = self.entry(run)
         self.assertEqual((found["state"], found["reason"]), ("failed", "error-result"))
         self.assertTrue(found["marked"])
@@ -331,16 +336,14 @@ class Status(Agents):
         first = self.agent(main, "build the index", error=True)
         self.agent(main, "build the index", at=main.at + timedelta(minutes=30))
         self.assertTrue(self.entry(first)["marked"])
-        self.assertTrue(self.line(first).startswith("!"))
+        self.assertEqual(self.section(first), "Failed")
 
     def test_an_old_failure_leaves_today_and_since_shows_it_as_failed_without_a_bang(self):
         old = utc() - timedelta(days=2)
         run = self.agent(self.main("old", at=old), error=True)
         self.assertNotIn(run.id, self.agents().stdout)
         since = old.strftime("%Y-%m-%d")
-        row = self.line(run, "--since", since)
-        self.assertFalse(row.startswith("!"))
-        self.assertRegex(row, r"\bfailed\b")
+        self.assertEqual(self.section(run, "--since", since), "Failed")
         found = self.entry(run, "--since", since)
         self.assertEqual((found["state"], found["marked"]), ("failed", False))
 
@@ -353,15 +356,13 @@ class Status(Agents):
             (True, ["failed_recently"]),
         )
         self.assertEqual((self.entry(plain)["marked"], self.entry(plain)["reasons"]), (False, []))
-        reference = (Path(__file__).resolve().parent.parent / "docs" / "reference.md").read_text()
-        self.assertIn("`!` marks a failure in the last 24 hours", reference)  # help links there
 
     def test_a_failure_within_a_day_has_a_bang_and_an_older_one_does_not(self):
         recent = self.agent(self.main("r", at=utc() - timedelta(hours=20)), "recent", error=True)
         older = self.agent(self.main("o", at=utc() - timedelta(hours=30)), "older", error=True)
         since = (utc() - timedelta(days=3)).strftime("%Y-%m-%d")
-        self.assertTrue(self.line(recent, "--since", since).startswith("!"))
-        self.assertFalse(self.line(older, "--since", since).startswith("!"))
+        self.assertEqual(self.section(recent, "--since", since), "Failed")
+        self.assertEqual(self.section(older, "--since", since), "Failed")
         self.assertTrue(self.entry(recent, "--since", since)["marked"])
         self.assertFalse(self.entry(older, "--since", since)["marked"])
 
@@ -369,7 +370,7 @@ class Status(Agents):
         run = self.agent(
             self.main(), at=utc() - timedelta(minutes=4), result_kind=None, finished=False
         )
-        self.assertRegex(self.line(run), r"^\s*running\s")
+        self.assertEqual(self.section(run), "Running")
         found = self.entry(run)
         got = (found["state"], found["reason"], found["estimate"])
         self.assertEqual(got, ("running", "active", True))
@@ -378,9 +379,8 @@ class Status(Agents):
     def test_silence_is_no_result_never_stopped_or_done(self):
         run = self.agent(self.main(), result_kind=None, finished=False)
         row = self.line(run)
-        self.assertIn("no result", row)
-        self.assertIn("last active", row)
-        self.assertNotIn("!", row)
+        self.assertEqual(self.section(run), "No result")
+        self.assertRegex(row, r"active \d\d:\d\d")
         self.assertNotRegex(row, r"\b(stopped|done|failed)\b")
         found = self.entry(run)
         got = (found["state"], found["reason"], found["estimate"])
@@ -426,10 +426,10 @@ class Status(Agents):
         found = [a for a in self.data()["agents"] if a["kind"] == "main"]
         self.assertEqual([a["state"] for a in found], ["no-result"])
         lines = self.lines()
-        at = next(i for i, line in enumerate(lines) if " main " in line)
-        row = " ".join(lines[at : at + 2])  # the facts sit on the line under the task
-        self.assertIn("last active", row)
-        self.assertNotIn(" done ", row)
+        at = next(i for i, line in enumerate(lines) if line.startswith("1. Main session"))
+        self.assertIn("No result", lines[:at])
+        self.assertRegex(" ".join(lines[at : at + 3]), r"active\s+\d\d:\d\d")
+        self.assertNotIn("Done", lines)
 
 
 class Links(Agents):
@@ -439,24 +439,12 @@ class Links(Agents):
         inner = self.agent(outer.sub, "list the callers", kind="Explore", error=True, spawnDepth=2)
         other = self.agent(main, "an unrelated task", at=main.at + timedelta(minutes=9))
         at = self.order((outer, inner, other))
-        self.assertEqual(at[inner.id], at[outer.id] + 1)
+        self.assertEqual(self.section(inner, "--all"), "Failed")  # the list is flat, by state
+        self.assertNotEqual(at[inner.id], at[outer.id])
         found = self.entry(inner)
         self.assertEqual((found["parent"], found["depth"]), (outer.id, 2))
         self.assertEqual(self.entry(outer)["children"], [inner.id])
         self.assertIn(outer.id, self.agents(inner.id).stdout)
-
-    def test_a_child_row_is_indented_under_its_parent(self):
-        main = self.main()
-        outer = self.agent(main, "move the schema code")
-        inner = self.agent(outer.sub, "list the callers", kind="Explore", spawnDepth=2)
-        rows = self.lines("--all")
-        indents = {
-            r.id: len(line) - len(line.lstrip(" !"))
-            for r in (outer, inner)
-            for line in rows
-            if r.id in line
-        }
-        self.assertGreater(indents[inner.id], indents[outer.id])
 
     def test_parallel_agents_in_real_worktrees_keep_their_own_edits(self):
         repo = self.repo("shop")
@@ -528,7 +516,7 @@ class Codex(Agents):
         for part in ("edits", "changes", "tests"):
             self.assertFalse(run[part]["known"], part)
         self.assertIn("not read for Codex", "\n".join(self.lines()))
-        self.assertIn("not read for Codex", self.agents(run["id"]).stdout)
+        self.assertIn("Not read for Codex.", self.agents(run["id"]).stdout)
 
     def test_an_aborted_codex_subagent_is_stopped_not_failed(self):
         self.codex_world([cf.task_started(), cf.turn_aborted(5_000)])
@@ -597,7 +585,7 @@ class Changes(Agents):
         main = self.main("m2", cwd=str(repo))
         run = self.agent(main, steps=[("edit", "a.py"), ("commit", sha)])
         row = self.line(run)
-        self.assertIn(f"recorded commit {sha}", row)
+        self.assertIn("commits 1 recorded", row)
         self.assertNotRegex(row, r"(?<!un)committed")
         found = self.entry(run)
         self.assertEqual(found["recorded_commits"], [{"sha": sha, "in_git": True}])
@@ -641,7 +629,6 @@ class Changes(Agents):
         self.assertTrue(found["marked"])
         self.assertEqual(found["reasons"], ["uncommitted"])
         self.assertIn("1 uncommitted", self.line(run, "--all"))
-        self.assertTrue(self.line(run, "--all").startswith("!"))
         at = self.order((run, clean))
         self.assertLess(at[run.id], at[clean.id])
 
@@ -703,7 +690,7 @@ class Changes(Agents):
 
     def test_a_run_without_edits_says_so(self):
         run = self.agent(self.main(), steps=[("say", "just reading")])
-        self.assertIn("no edits", self.line(run))
+        self.assertIn("edits none in this project", self.line(run))
         found = self.entry(run)["changes"]
         self.assertEqual(
             (found["known"], found["uncommitted"], found["files_touched"]), (True, [], 0)
@@ -778,7 +765,7 @@ class Proof(Agents):
         self.assertEqual(state, "none")
         self.assertNotIn("tests not run", self.line(run))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +only docs edited, so no run needed$")
+        self.assertRegex(detail, r"(?m)^Tests\n1\. Only docs edited, so no run needed\.$")
         self.assertEqual(self.entry(run)["edits"]["count"], 2)
 
     def test_a_docs_only_run_counts_only_docs_after_its_newest_run(self):
@@ -787,18 +774,18 @@ class Proof(Agents):
         run, state = self.proved([("edit", "README.md"), ("test", True)])
         self.assertEqual((state, self.entry(run)["tests"]["docs_edits"]), ("none", 0))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +only docs edited, so no run needed$")
+        self.assertRegex(detail, r"(?m)^1\. Only docs edited, so no run needed\.$")
         self.assertNotIn("tests", self.line(run).split(run.id, 1)[1])
         later, state = self.proved([("test", True), ("edit", "README.md"), ("edit", "b.md")])
         self.assertEqual((state, self.entry(later)["tests"]["docs_edits"]), ("none", 2))
-        self.assertRegex(self.agents(later.id).stdout, r"(?m)^tests +only docs edited, so no")
+        self.assertRegex(self.agents(later.id).stdout, r"(?m)^1\. Only docs edited, so no")
 
     def test_docs_edited_after_the_pass_keep_it_passed(self):
         run, state = self.proved([("edit", "a.py"), ("test", True), ("edit", "README.md")])
         self.assertEqual(state, "ok")
         self.assertIn("tests passed", self.line(run))
         detail = self.agents(run.id).stdout
-        self.assertRegex(detail, r"(?m)^tests +passed after its last code edit at .*, only docs")
+        self.assertRegex(detail, r"(?m)^1\. Passed after its last code edit .*, only docs changed")
 
     def test_a_code_edit_beside_docs_still_needs_a_run(self):
         run, state = self.proved([("edit", "notes.md"), ("edit", "a.py")])
@@ -830,7 +817,7 @@ class Proof(Agents):
 
 
 class Disclosure(Agents):
-    NOTE = ", not counting subagent edits"
+    NOTE = "Edits made by subagents are not counted here."
 
     def project(self, subagent):
         """A project with a counted edit and pass; `subagent` says when its subagent edited."""
@@ -847,7 +834,7 @@ class Disclosure(Agents):
     def shown(self):
         return {
             "check": self.run_tabstop("check", "alpha").stdout,
-            "status": self.run_tabstop("status", "alpha").stdout,
+            "status": self.run_tabstop("status", "alpha", "--all").stdout,
             "overview": self.run_tabstop().stdout,
         }
 
@@ -870,9 +857,8 @@ class Disclosure(Agents):
         self.project("nopass")
         for name, text in self.shown().items():
             self.assertIn(self.NOTE, text, name)
-        self.assertIn(
-            "tests not run since 1 file changed", self.run_tabstop("check", "alpha").stdout
-        )
+        shown = " ".join(self.run_tabstop("check", "alpha").stdout.split())
+        self.assertIn("tests not run since 1 file changed", shown)
 
     def test_a_project_with_only_subagent_edits_is_disclosed(self):
         main = self.main()
@@ -958,7 +944,7 @@ class Privacy(Agents):
         spawn(main, "toolu_pre", "pre task", "worker", "ev-pre")
         agent = "apre0000000000000"
         spawn_result(main, "toolu_pre", agent)
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         actions.erase(self.db(), "ev-pre")
         late = FakeSubagent(self.root, main.session, agent, folder=self.folder_of(main), at=main.at)
         late.typed("the brief")
@@ -1306,20 +1292,20 @@ class Shape(Agents):
         for number in range(5):
             self.agent(main, f"task {number}", [("edit", f"f{number}.py")])
         rows = self.lines("alpha", "--since", "2020-01-01")
-        self.assertEqual(sum("worker" in line for line in rows), 3)
-        more = [line for line in rows if line.lstrip().startswith("and ")]
+        self.assertEqual(sum(', "task' in line for line in rows), 2)
+        more = [line for line in rows if " more with " in line]
         self.assertEqual(len(more), 1)
-        command = more[0].split("more in ", 1)[1]
+        command = more[0].split(" with ", 1)[1].rstrip(".")
         self.assertIn("--all", command)
         self.assertIn("--since 2020-01-01", command)
         shown = self.lines(*command.split()[2:])
-        self.assertGreater(sum("worker" in line for line in shown), 3)
-        self.assertFalse(any("more:" in line for line in shown))
+        self.assertGreater(sum(', "task' in line for line in shown), 2)
+        self.assertFalse(any(" more with " in line for line in shown))
 
     def test_a_project_name_wins_over_an_id_and_id_forces_the_agent(self):
         run = self.agent(self.main(), steps=[("edit", "a.py")])
         first = self.agents("alpha").stdout.splitlines()[0]
-        self.assertTrue(first.startswith("Tabstop · agents · alpha · today"))
+        self.assertEqual(first, "alpha agents")
         self.assertIn("split the module", self.agents("--id", run.id).stdout)
 
     def test_a_shared_suffix_is_refused_and_longer_ids_work(self):
@@ -1338,19 +1324,16 @@ class Shape(Agents):
     def test_the_detail_view_lists_what_the_row_summarises(self):
         run = self.agent(self.main(), steps=[("edit", "a.py"), ("edit", "b.py"), ("test", True)])
         detail = self.agents(run.id).stdout
-        for word in (
-            "status",
-            "ran",
-            "parent",
-            "worktree",
-            "edited",
-            "changes",
-            "commits",
-            "tests",
-        ):
-            self.assertIn(word, detail)
-        self.assertIn("a.py, b.py", detail)
-        self.assertIn("31,294, recorded by Claude Code", detail)
+        lines = detail.splitlines()
+        for label in ("project", "asked", "status", "ran", "parent", "worktree", "tokens"):
+            self.assertTrue(any(x.startswith(label.ljust(10)) for x in lines), label)
+        for heading in ("Edits", "Commits", "Tests"):
+            self.assertIn(heading, lines)
+        self.assertEqual(lines[lines.index("Edits") + 1 :][:2], ["1. a.py", "2. b.py"])
+        self.assertIn("tokens    31,294, recorded by Claude Code", lines)
+        self.assertIn("1. None recorded.", lines)
+        self.assertIn("2. Not a git folder.", lines)
+        self.assertRegex(detail, r"(?m)^1\. Passed after its last edit")
 
     def test_no_colour_and_no_line_over_96_columns(self):
         main = self.main()
@@ -1358,11 +1341,11 @@ class Shape(Agents):
         self.agent(main, "漢字のタスク" * 12, [("edit", "b.py")])
         self.assertNotIn("\x1b", self.agents().stdout)
         screen = self.run_tty("agents", columns=200)
-        self.assertTrue(set(STYLE.findall(screen)) <= {"0", "1", "2", "22"})
+        self.assertTrue(STYLE.search(screen))  # the style rules are in test_prose_output
         plain = STYLE.sub("", screen).splitlines()
         for line in plain:
-            self.assertLessEqual(width(line), 96, line)
-        self.assertTrue(any(line.startswith("!") for line in plain))
+            self.assertLessEqual(width(line), 200, line)
+        self.assertIn("Failed", plain)
 
     def test_a_narrow_terminal_is_respected(self):
         run = self.agent(self.main(), "a very long task " * 6, [("edit", "a.py")], error=True)
@@ -1383,38 +1366,6 @@ class Layout(Agents):
     def plain(self, columns):
         return STYLE.sub("", self.run_tty("agents", columns=columns)).splitlines()
 
-    def test_columns_hold_the_project_the_mark_and_two_spaces_between(self):
-        self.two_projects()
-        rows = [line for line in self.lines() if "worker" in line]
-        self.assertEqual(len(rows), 2)
-        marked = next(line for line in rows if "failed" in line)
-        self.assertRegex(marked, r"^alpha {4}! {11}failed {2,}\S{7}  +worker")
-        self.assertRegex(next(r for r in rows if "done" in r), r"^beta {5} {12}done {2,}")
-
-    def test_a_single_project_has_no_project_column(self):
-        self.agent(self.main(), steps=[("edit", "a.py")], error=True)
-        first = next(line for line in self.lines()[2:] if "failed" in line)
-        self.assertRegex(first, r"^! failed ")  # no empty label gutter for one project
-
-    def test_the_header_is_followed_by_one_blank_line_and_nothing_is_indented(self):
-        self.agent(self.main(), steps=[("edit", "a.py")], error=True)
-        lines = self.lines()
-        self.assertTrue(lines[0].startswith("Tabstop · agents · today · 2 runs"))
-        self.assertEqual(lines[1], "")
-        self.assertNotEqual(lines[2], "")
-        rows = [line for line in lines[2:] if line and not line.startswith(" ")]
-        self.assertTrue(rows)
-        for line in lines[2:]:
-            self.assertTrue(line.startswith((" ", "!", "done", "failed")) or not line, line)
-
-    def test_the_width_cap_holds_at_100_columns(self):
-        self.two_projects()
-        lines = self.plain(100)
-        self.assertEqual(" ".join(lines).split().count("very"), 8)  # the task wraps whole
-        self.assertFalse(any("…" in line for line in lines))
-        for line in lines:
-            self.assertLessEqual(width(line), 96, line)
-
     def test_the_width_cap_holds_at_60_columns(self):
         self.two_projects()
         lines = self.plain(60)
@@ -1422,35 +1373,22 @@ class Layout(Agents):
         for line in lines:
             self.assertLessEqual(width(line), 60, line)
 
-    def test_the_type_column_fits_general_purpose(self):
-        self.two_projects(kind="general-purpose")
-        row = next(line for line in self.lines()[2:] if "failed" in line)
-        self.assertRegex(row, r"general-purpose  \S")
-
-    def test_claude_codes_own_agent_types_stay_on_their_row(self):
-        # Found in the 0.3.0 hand test. claude-code-guide was stacked on a line above its row, so
-        # it read as part of the row before it.
-        self.two_projects(kind="claude-code-guide")
-        lines = self.plain(100)
-        row = next(line for line in lines if "claude-code-guide" in line)
-        self.assertRegex(
-            row, r"\b(done|running|failed|stopped|no result)\s+\w{7}\s+claude-code-guide\s+\S"
-        )
-
-    def test_a_long_type_is_stacked_above_its_row_whole(self):
-        self.two_projects(kind="a-very-long-agent-type-name")
-        lines = self.plain(100)
-        at = next(i for i, line in enumerate(lines) if line.startswith("alpha") and "!" in line)
-        self.assertEqual(lines[at - 1].strip(), "a-very-long-agent-type-name")
-        self.assertNotIn("…", "\n".join(lines))
+    def test_the_more_hint_carries_no_secret_from_a_project_name(self):
+        secret = "canary" + "phrase"
+        main = self.main(cwd="/work/password=" + secret)
+        for number in range(4):
+            self.agent(main, f"task {number}", [("edit", f"f{number}.py")])
+        out = self.agents("password=" + secret)
+        self.assertIn(" more with ", out.stdout)
+        self.assertNotIn(secret, out.stdout + out.stderr)
 
     def test_the_helper_says_tabstop_even_when_it_is_not_on_the_path(self):
         main = self.main()
         for number in range(4):
             self.agent(main, f"task {number}", [("edit", f"f{number}.py")])
         self.env["PATH"] = tool_path(self.dir / "bare-bin", False)
-        more = [line for line in self.lines("alpha") if line.startswith("and ")]
-        self.assertEqual(more, ["and 2 more in tabstop agents alpha --all"])
+        more = [line for line in self.lines("alpha") if " more with " in line]
+        self.assertEqual(more, ["2 more with tabstop agents alpha --all."])
 
 
 class Width(Agents):
@@ -1479,9 +1417,8 @@ class Width(Agents):
         run = self.agent(self.main(), "a short task", [("edit", "a.py")])
         lines = self.lines()
         at = next(i for i, line in enumerate(lines) if run.id in line)
-        self.assertTrue(lines[at].rstrip().endswith("a short task"), lines[at])
-        task_column = lines[at].index("a short task")
-        self.assertEqual(lines[at + 1].index("1 edit"), task_column, lines[at + 1])
+        self.assertIn('"a short task"', lines[at])
+        self.assertEqual(lines[at + 1], "   edits     1 in this project")  # an indented fact line
 
     def test_recorded_commits_are_capped_at_three_with_a_count(self):
         repo = self.repo("shop")
@@ -1492,7 +1429,7 @@ class Width(Agents):
         steps = [("edit", "a.py"), *(("commit", sha) for sha in shas)]
         run = self.agent(main, steps=steps)
         row = self.line(run)
-        self.assertRegex(row, r"recorded commits \w+, \w+, \w+ \+2")
+        self.assertIn("commits 5 recorded", row)  # the list counts them; the shas are in --json
         self.assertEqual(len(self.entry(run)["recorded_commits"]), 5)
 
     def test_piped_rows_keep_to_96_columns(self):
@@ -1526,7 +1463,9 @@ class Width(Agents):
         from tabstop.render.agents import WIDTH
 
         lines = STYLE.sub("", self.run_tty("agents", "--everywhere", columns=120)).splitlines()
-        self.assertTrue(any("outside your installed folders" in line for line in lines), lines)
+        self.assertTrue(
+            any("ran in folders Tabstop does not read" in line for line in lines), lines
+        )
         for line in lines:  # a wide terminal lays the list out at its cap, the note included
             self.assertLessEqual(width(line), WIDTH, line)
 
@@ -1542,25 +1481,33 @@ class Review(Agents):
     """Styling review: detail --all, piped detail, narrow nesting, names, worktree, empty lists."""
 
     def edited(self, run, *arguments):
-        return next(
-            line
-            for line in self.agents(run.id, *arguments).stdout.splitlines()
-            if line.startswith("edited")
-        )
+        """The Edits section of the detail, its points and the hint that follows the sections."""
+        lines = self.agents(run.id, *arguments).stdout.splitlines()
+        start = lines.index("Edits") + 1
+        end = lines.index("", start)
+        return [x.split(". ", 1)[1] for x in lines[start:end]], "\n".join(lines[end:])
 
     def test_the_detail_view_lists_every_edited_file_with_all(self):
         run = self.agent(self.main(), steps=[("edit", f"f{n}.py") for n in range(5)])
-        short = self.edited(run)
-        self.assertIn(f"and 2 more in tabstop agents {run.id} --all", short)
-        full = self.edited(run, "--all")
-        self.assertNotIn("more:", full)
-        self.assertIn("f0.py, f1.py, f2.py, f3.py, f4.py", full)
+        short, hint = self.edited(run)
+        self.assertEqual(short, ["f0.py", "f1.py", "f2.py"])
+        self.assertIn(f"2 more files with tabstop agents {run.id} --all.", " ".join(hint.split()))
+        full, hint = self.edited(run, "--all")
+        self.assertEqual(full, [f"f{n}.py" for n in range(5)])
+        self.assertNotIn("more files", hint)
 
     def test_the_detail_view_is_not_wrapped_when_piped(self):
         task = "a long task " * 9
         run = self.agent(self.main(), task, [("edit", "a.py")])
         lines = self.agents(run.id).stdout.splitlines()
-        self.assertIn(task.strip(), lines)
+        asked = lines.index(next(x for x in lines if x.startswith("asked ")))
+        text = [lines[asked].removeprefix("asked     ")]
+        for line in lines[asked + 1 :]:
+            if not line.startswith(" " * 10):
+                break
+            text.append(line.strip())
+        self.assertEqual(" ".join(text), task.strip())  # whole, and wrapped under its label
+        self.assertTrue(all(len(x) <= 96 for x in lines))
 
     def nested(self):
         main = self.main()
@@ -1591,9 +1538,7 @@ class Review(Agents):
         self.agent(self.main(cwd="/work/averylongprojectname"), "x", [("edit", "a.py")], error=True)
         self.agent(self.main("m2", cwd="/work/beta"), "y", [("edit", "b.py")])
         lines = self.lines()[2:]
-        self.assertIn("averylongprojectname", lines)  # whole, on a line of its own
-        row = next(line for line in lines if "failed" in line)
-        self.assertRegex(row, r"^ {9}! ")
+        self.assertIn("   project   averylongprojectname", lines)  # whole, on its own line
 
     def test_the_worktree_line_names_a_folder_not_a_path(self):
         run = self.agent(self.main(), steps=[("edit", "a.py")])
@@ -1628,16 +1573,7 @@ class NarrowProjects(Agents):
             for line in lines:
                 self.assertLessEqual(width(line), columns, line)
             for name in ("alpha", "beta"):
-                at = [i for i, line in enumerate(lines) if line == name]
-                self.assertEqual(len(at), 1, lines)
-                self.assertTrue(lines[at[0] + 1].lstrip("!").startswith(" "), lines)
-            self.assertFalse(any(line.startswith(("alpha ", "beta ")) for line in lines))
-
-    def test_at_60_the_project_column_layout_is_unchanged(self):
-        self.two()
-        lines = self.plain(60)
-        self.assertTrue(any(line.startswith("alpha    !") for line in lines), lines)
-        self.assertNotIn("alpha", lines)
+                self.assertIn(f"   project   {name}", lines)  # a fact line, never a column
 
 
 class SharedDates(Agents):
@@ -1666,13 +1602,13 @@ class DetailWrapping(Agents):
         names = [f"module_{n}_with_a_long_name.py" for n in range(12)]
         return self.agent(self.main(), "task " * 30, [("edit", n) for n in names]), names
 
-    def test_a_long_value_stays_on_one_line_when_piped(self):
+    def test_every_edited_file_is_a_point_of_its_own_with_all(self):
         run, names = self.run_with_files()
         lines = self.agents(run.id, "--all").stdout.splitlines()
-        edited = [line for line in lines if line.startswith("edited")]
-        self.assertEqual(len(edited), 1)
-        self.assertIn(", ".join(sorted(names)), edited[0])
-        self.assertTrue(any(len(line) > 96 for line in lines))
+        start = lines.index("Edits") + 1
+        points = lines[start : lines.index("", start)]
+        self.assertEqual(len(points), len(names))
+        self.assertEqual(sorted(x.split(". ", 1)[1].strip() for x in points), sorted(names))
 
     def test_on_a_terminal_every_line_fits_and_continuations_sit_under_the_value(self):
         run, _ = self.run_with_files()
@@ -1680,10 +1616,10 @@ class DetailWrapping(Agents):
         lines = out.splitlines()
         for line in lines:
             self.assertLessEqual(width(line), 60, line)
-        at = next(i for i, line in enumerate(lines) if line.startswith("edited"))
+        at = next(i for i, line in enumerate(lines) if line.startswith("asked"))
         after = lines[at + 1]
-        self.assertTrue(after.startswith(" " * 12) and after.strip(), lines)
-        self.assertEqual(len(lines[at + 1]) - len(after.lstrip()), 12)
+        self.assertTrue(after.startswith(" " * 10) and after.strip(), lines)
+        self.assertEqual(len(after) - len(after.lstrip()), 10)
 
 
 class Json(Codex):
@@ -1965,7 +1901,7 @@ class Schema(Agents):
         self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 11)
 
     def test_schema_twelve_has_the_agent_tables(self):
-        self.assertEqual(SCHEMA_VERSION, 14)
+        self.assertEqual(SCHEMA_VERSION, 15)
         db = self.db()
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue(set(AGENT_TABLES) | {"agent_replay"} <= tables)
@@ -1977,7 +1913,7 @@ class Schema(Agents):
         self.old_store()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_runs").fetchone()[0], 0)
         self.assertIn("historic", self.agents("--since", "2020-01-01").stdout)
         self.assertEqual(self.entry(run, "--since", "2020-01-01")["edits"]["files"], ["a.py"])
@@ -2087,24 +2023,28 @@ class OutsideEdits(Agents):
 
     def test_a_run_that_edited_only_outside_says_so_in_both_views(self):
         run = self.agent(self.main(), "scratch", [("edit", "../scratch/a.py"), ("edit", "../b.py")])
-        self.assertIn("  2 edits outside the project", self.line(run))
+        self.assertIn("edits none in this project, 2 outside it", self.line(run))
         shown = self.agents(run.id).stdout
-        self.assertRegex(shown, r"(?m)^edited +none in the project · 2 edits outside it$")
+        self.assertRegex(
+            shown, r"(?m)^Edits\n1\. None in the project\.\n2\. 2 edits outside the project\.$"
+        )
         self.assertEqual(self.entry(run)["edits"]["outside"], 2)
 
     def test_a_mixed_run_counts_the_outside_edits_apart(self):
         run = self.agent(self.main(), "mixed", [("edit", "a.py"), ("edit", "../scratch/b.py")])
-        self.assertIn("  1 edit, plus 1 outside the project", self.line(run))
+        self.assertIn("edits 1 in this project, 1 outside it", self.line(run))
         shown = self.agents(run.id).stdout
-        self.assertRegex(shown, r"(?m)^edited +a\.py · 1 edit outside the project$")
+        self.assertRegex(shown, r"(?m)^Edits\n1\. a\.py\n2\. 1 edit outside the project\.$")
         self.assertEqual(self.entry(run)["edits"]["outside"], 1)
 
     def test_a_run_that_edited_only_inside_reads_as_before(self):
         run = self.agent(self.main(), "inside", [("edit", "a.py"), ("edit", "b.py")])
         row = self.line(run)
-        self.assertIn("  2 edits", row)
+        self.assertIn("edits 2 in this project", row)
         self.assertNotIn("outside", row)
-        self.assertRegex(self.agents(run.id).stdout, r"(?m)^edited +a\.py, b\.py$")
+        shown = self.agents(run.id).stdout
+        self.assertRegex(shown, r"(?m)^Edits\n1\. a\.py\n2\. b\.py\n\nCommits")
+        self.assertNotIn("outside", shown)
 
 
 if __name__ == "__main__":

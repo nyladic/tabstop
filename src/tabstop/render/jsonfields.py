@@ -40,6 +40,16 @@ from_init flag
 replacement_version count
 """
 
+TODO_ITEM = """
+id id
+text prose
+who enum
+done flag
+added time
+touched time
+closed time?
+"""
+
 PROOF = """
 state enum
 passed_after_edit flag
@@ -137,6 +147,25 @@ tests[].command command
 {notes("state[]")}
 {notes("rules[]")}
 {notes("decisions[]")}
+{under("todo[]", TODO_ITEM)}
+todo_older count
+""",
+    "todo": f"""
+version count
+project name
+{under("todo[]", TODO_ITEM)}
+{under("older[]", TODO_ITEM)}
+{under("done[]", TODO_ITEM)}
+{under("added", TODO_ITEM)}
+{under("item", TODO_ITEM)}
+action enum
+""",
+    "add": """
+version count
+project name
+added.id id
+added.type enum
+added.text prose
 """,
     "check": f"""
 version count

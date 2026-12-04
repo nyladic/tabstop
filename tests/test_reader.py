@@ -577,7 +577,7 @@ class Upgrade(ReaderTest):
         raw.close()
         db = connection.connect(path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
         counts = {
             table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("sources", "event_rows", "note_rows", "problems", "actions")

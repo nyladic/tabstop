@@ -233,22 +233,22 @@ class Hook(CliTest):
 class PersonOnly(CliTest):
     def test_actions_are_refused_without_a_terminal(self):
         self.session().ai("tabstop decided: keep")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         ref = self.note_id("keep")
         for action in ("forget", "unforget", "erase"):
             result = self.run_tabstop(action, ref, tty=False)
             self.assertNotEqual(result.returncode, 0, action)
             self.assertIn("own terminal", result.stderr)
-        self.assertIn("keep", self.run_tabstop("status", "alpha").stdout)
+        self.assertIn("keep", self.run_tabstop("status", "alpha", "--all").stdout)
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM actions").fetchone()[0], 0)
 
     def test_actions_work_from_a_terminal(self):
         self.session().ai("tabstop decided: hide me")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.assertEqual(self.run_tabstop("forget", self.note_id("hide me"), "--yes").returncode, 0)
-        self.assertNotIn("hide me", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("hide me", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_install_is_refused_without_a_terminal(self):
         self.assertNotEqual(self.run_tabstop("install", str(self.dir), tty=False).returncode, 0)
@@ -554,14 +554,14 @@ class Install(CliTest):
         self.global_env()
         (self.dir / "sub").mkdir()
         out = self.run_tabstop("install", str(self.dir / "sub"), tty=True).stdout
-        self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall \S*/sub\.$")
+        self.assertNotIn("To turn it off", out)
         self.assertNotIn("--here", out)
 
     def test_install_from_the_folder_itself_keeps_here(self):
         self.global_env()
         (self.dir / "sub").mkdir()
         out = self.run_tabstop("install", ".", cwd=self.dir / "sub", tty=True).stdout
-        self.assertRegex(out, r"(?m)^To turn it off, run tabstop uninstall --here.$")
+        self.assertNotIn("To turn it off", out)
 
 
 # macOS maps /home to a system folder, so a made-up home there resolves to another path. A
@@ -607,8 +607,8 @@ class SharedName(CliTest):
         output = self.run_tabstop("--all").stdout
         self.assertIn("~/api", output)
         self.assertIn("one/api", output)
-        self.assertIn("my own decision", self.run_tabstop("status", "~/api").stdout)
-        self.assertNotIn("employer", self.run_tabstop("status", "~/api").stdout)
+        self.assertIn("my own decision", self.run_tabstop("status", "~/api", "--all").stdout)
+        self.assertNotIn("employer", self.run_tabstop("status", "~/api", "--all").stdout)
 
     def test_a_new_folder_with_no_transcript_yet_sees_nothing_from_the_other(self):
         solo = self.session("c1", cwd="/work/client/web")
@@ -769,7 +769,7 @@ class Init(CliTest):
         fake_session.ai("Agreed.")
 
     def status(self):
-        return self.run_tabstop("status", "alpha").stdout
+        return self.run_tabstop("status", "alpha", "--all").stdout
 
     def test_refused_without_a_terminal(self):
         self.assertNotEqual(self.run_tabstop("init", "alpha", tty=False).returncode, 0)
@@ -795,7 +795,7 @@ class Overview(CliTest):
         fake = self.session()
         fake.ai("tabstop open: a task")
         fake.typed("x")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         fake.ai(f"tabstop done: {self.note_id('a task')}")
         self.assertNotIn(" open", self.run_tabstop().stdout.splitlines()[0])
 
@@ -803,7 +803,7 @@ class Overview(CliTest):
         self.session().typed("x")
         self.pin_path(False)
         output = self.run_tabstop().stdout
-        self.assertIn("and 1 more in tabstop --all", output)
+        self.assertIn("1 more project with tabstop --all.", output)
         self.assertNotIn("you said", output)
         self.assertEqual("Next, run tabstop --all.", output.splitlines()[-1])
 
@@ -819,11 +819,8 @@ class Overview(CliTest):
         day = f"{today.day} {today.strftime('%b')}"
         self.assertNotIn("problem", self.run_tabstop().stdout)  # problems live in status and review
         shown = " ".join(self.run_tabstop("status", "alpha", "--all").stdout.split())
-        self.assertIn(
-            f"problem a note line was not in the right format on {day} "
-            "(tabstop decided broken format)",
-            shown,
-        )
+        self.assertIn("Problems 1. a note line was not in the right format on " + day, shown)
+        self.assertIn("(tabstop decided broken format).", shown)
 
     def test_a_replaced_state_is_not_shown(self):
         fake = self.session()
@@ -859,12 +856,12 @@ class Overview(CliTest):
             FakeSession(self.root, f"s{number}", cwd=f"/work/p{number}", at=RECENT).ai(
                 "tabstop state: x"
             )
-        self.assertRegex(self.run_tabstop().stdout, r"(?m)^and 2 more in .*--all")
+        self.assertRegex(self.run_tabstop().stdout, r"(?m)^2 more projects with tabstop --all\.$")
 
     def test_one_older_project_reads_as_one(self):
         for number in range(overview.MAX_OVERVIEW + 1):
             self.session(f"s{number}", cwd=f"/work/p{number}").ai("tabstop state: x")
-        self.assertRegex(self.run_tabstop().stdout, r"\nand 1 more in .*--all")
+        self.assertRegex(self.run_tabstop().stdout, r"(?m)^1 more project with tabstop --all\.$")
 
     def test_empty_store_says_so(self):
         self.assertIn("Nothing recorded yet", self.run_tabstop().stdout)
@@ -876,7 +873,7 @@ class Overview(CliTest):
         self.assertIn("alpha", output)
         self.assertIn("building the reader", output)
         self.assertIn("beta", output)
-        self.assertIn("nothing noted yet", output)
+        self.assertIn("Nothing noted yet.", output)
         self.assertNotIn("hello", output)
 
 
@@ -943,7 +940,7 @@ class PromptHook(CliTest):
         fake = self.session()
         fake.typed("use sqlite")
         fake.ai("tabstop decided: use sqlite")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         ref = self.note_id("use sqlite")
         self.run_tabstop("forget", ref, "--yes")
         context = self.prompt()
@@ -1013,7 +1010,7 @@ class PromptHook(CliTest):
         mine = self.session("s1")
         mine.typed("hello")
         mine.ai("tabstop decided: use sqlite")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         old = self.note_id("use sqlite")
         mine.typed("thanks")
         mine.ai("ok")
@@ -1104,8 +1101,8 @@ class NoteInstruction(CliTest):
 class Commands(CliTest):
     def test_status_leaves_the_store_to_json(self):
         self.session().ai("tabstop decided: a")
-        result = self.run_tabstop("status", "alpha")
-        self.assertRegex(result.stdout, r"(?m)^decided +- a +\S+ +\w")  # the decision still shows
+        result = self.run_tabstop("status", "alpha", "--all")
+        self.assertRegex(result.stdout, r"(?m)^Decided\n1\. a\.  \w")  # the decision still shows
         self.assertNotIn(str(self.db_path), result.stdout)
         self.assertEqual(
             json.loads(self.run_tabstop("status", "alpha", "--json", "--rich").stdout)["store"],
@@ -1116,7 +1113,7 @@ class Commands(CliTest):
         folder = self.dir / "alpha"
         (folder / ".git").mkdir(parents=True)
         self.session(cwd=str(folder)).ai("tabstop decided: from here")
-        self.assertIn("from here", self.run_tabstop("status", cwd=folder).stdout)
+        self.assertIn("from here", self.run_tabstop("status", "--decisions", cwd=folder).stdout)
 
     def test_status_shows_everything_past_the_card_limit(self):
         self.session().ai(
@@ -1126,16 +1123,18 @@ class Commands(CliTest):
         self.assertIn("item 0 ", output)
         self.assertIn("item 99 ", output)
         self.assertEqual(output.count("item "), 100)
-        bare = self.run_tabstop("status", "alpha").stdout  # the newest 5, then the way to the rest
+        bare = self.run_tabstop(
+            "status", "alpha", "--decisions"
+        ).stdout  # the newest 5, then the way to the rest
         self.assertEqual(bare.count("item "), 5)
-        self.assertIn("and 95 more in tabstop status alpha --decisions", bare)
+        self.assertIn("95 more notes with tabstop status alpha --decisions --all.", bare)
 
     def test_status_shows_every_problem_past_the_card_cap(self):
         lines = [f"tabstop decided old {n} format" for n in range(card.MAX_PROBLEMS + 5)]
         self.session().ai("\n".join(lines))
         output = self.run_tabstop("status", "alpha", "--all").stdout
         found = re.findall(
-            r"(?m)^problem +a note line was not in the right format on \d{1,2} \w{3} "
+            r"(?m)^\d+\. a note line was not in the right format on \d{1,2} \w{3} "
             r"\(tabstop decided old ",
             output,
         )
@@ -1145,27 +1144,27 @@ class Commands(CliTest):
     def test_status_lists_old_decisions_as_standing(self):
         fake = FakeSession(self.root, "s1", cwd="/work/alpha", at=RECENT - timedelta(days=30))
         fake.ai("tabstop decided: long ago")
-        output = self.run_tabstop("status", "alpha").stdout
+        output = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("Quiet", output)
-        self.assertRegex(output, r"(?m)^decided +- long ago")
+        self.assertRegex(output, r"(?m)^Decided\n1\. long ago\.  ")
         self.assertIn("long ago", output)
 
     def test_forget_then_unforget(self):
         self.session().ai("tabstop decided: wrong note")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         ref = self.note_id("wrong note")
         self.assertEqual(self.run_tabstop("forget", ref, "--yes").returncode, 0)
-        self.assertNotIn("wrong note", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("wrong note", self.run_tabstop("status", "alpha", "--all").stdout)
         self.assertEqual(self.run_tabstop("unforget", ref, "--yes").returncode, 0)
-        self.assertIn("wrong note", self.run_tabstop("status", "alpha").stdout)
+        self.assertIn("wrong note", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_erase_removes_it(self):
         self.session().ai("tabstop decided: zebraword")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         self.assertEqual(
             self.run_tabstop("erase", self.note_id("zebraword"), "--yes").returncode, 0
         )
-        self.assertNotIn("zebraword", self.run_tabstop("status", "alpha").stdout)
+        self.assertNotIn("zebraword", self.run_tabstop("status", "alpha", "--all").stdout)
 
     def test_unknown_id_fails_clearly(self):
         result = self.run_tabstop("forget", "d00000000")
@@ -1262,7 +1261,7 @@ class Polish(CliTest):
             ("status", "a", "b"),
             ("search",),
             ("--nope",),
-            ("status", "--nope"),
+            ("status", "--nope", "--all"),
         ):
             result = self.run_tabstop(*arguments, tty=True)
             self.assertEqual(result.returncode, 2, arguments)
@@ -1312,7 +1311,7 @@ class Polish(CliTest):
     def test_an_unknown_project_is_named_once(self):
         self.session().typed("hello")
         self.env = {**self.env, "PATH": str(Path(sys.executable).parent.parent / "nothing-here")}
-        last = self.run_tabstop("status", "ghost").stderr.strip().splitlines()[-1]
+        last = self.run_tabstop("status", "ghost", "--all").stderr.strip().splitlines()[-1]
         self.assertEqual(
             last,
             "Tabstop has no notes or messages for ghost yet. To see your projects, run tabstop.",
@@ -1336,7 +1335,7 @@ class Polish(CliTest):
     def test_a_system_error_is_one_line_not_a_traceback(self):
         self.no_store()
         self.db_path.mkdir()
-        result = self.run_tabstop("status", "alpha")
+        result = self.run_tabstop("status", "alpha", "--all")
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
         self.assertTrue(result.stderr[:1].isupper())
@@ -1347,33 +1346,22 @@ class Polish(CliTest):
         output = self.run_tabstop().stdout
         self.assertIn("run tabstop status to check", output)
         self.assertNotIn(str(ROOT / "tabstop.py"), output)
-        self.assertEqual(output.splitlines()[-1], "Next, run tabstop status alpha.")
+        self.assertNotIn("Next, run", output)
 
-    def test_overview_columns_line_up(self):
-        self.session("s1", cwd="/work/a").ai("tabstop state: one")
-        self.session("s2", cwd="/work/longername").ai("tabstop state: two\ntabstop open: more")
-        lines = self.run_tabstop().stdout.splitlines()
-        rows = [line for line in lines if "now         " in line]
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(
-            {line.index("now         ") for line in rows}, {12}
-        )  # the name column widens
-        self.assertEqual({line.index("one") for line in rows if "one" in line}, {26})
-
-    def test_search_columns_line_up_and_say_what_was_left_out(self):
+    def test_search_says_what_was_left_out(self):
         fake = self.session()
         other = self.session("s2", cwd="/work/longername")
         for number in range(search.MAX_SEARCH_RESULTS + 2):
             (fake if number % 2 else other).typed(f"pineapple {number}")
         lines = self.run_tabstop("search", "pineapple").stdout.splitlines()
-        table = lines[2:5]  # three rows, then the "and N more" line
-        self.assertEqual(len(table), 3)
-        self.assertEqual(len({line.index("pineapple") for line in table}), 1)
-        self.assertIn("and 19 more in tabstop search pineapple", lines[5])
+        rows = [line for line in lines if re.match(r"\d+\. ", line)]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all("pineapple" in line for line in rows))
+        self.assertIn("19 more messages with tabstop search pineapple --full.", lines)
 
     def test_corrections_say_what_happened(self):
         self.session().ai("tabstop decided: wrong note\ntabstop decided: other note")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         ref = self.note_id("wrong note")
         forgot = self.run_tabstop("forget", ref, "--yes").stdout
         self.assertIn(f"Forgot decision {ref}.", forgot)
@@ -1386,7 +1374,7 @@ class Polish(CliTest):
 
     def test_colour_only_on_a_terminal(self):
         self.session().ai("tabstop state: working\ntabstop decided: use sqlite")
-        for arguments in ((), ("status", "alpha"), ("search", "sqlite")):
+        for arguments in ((), ("status", "alpha", "--all"), ("search", "sqlite")):
             self.assertIn("\033[", self.on_terminals(*arguments)["stdout"], arguments)
             self.assertNotIn("\033", self.run_tabstop(*arguments).stdout, arguments)
 
@@ -1407,16 +1395,6 @@ class Polish(CliTest):
         self.assertNotIn("\033", results["stderr"])
         results = self.on_terminals("status", "alpha", out=False, err=True)
         self.assertNotIn("\033", results["stdout"])
-
-    def test_alignment_ignores_colour(self):
-        self.session("s1", cwd="/work/a").ai("tabstop state: one")
-        self.session("s2", cwd="/work/longername").ai("tabstop state: two")
-        output = self.on_terminals()["stdout"]
-        heads = [re_strip(line) for line in output.splitlines() if "now     " in re_strip(line)]
-        self.assertEqual(len(heads), 2)
-        self.assertEqual({line.index("now     ") for line in heads}, {12})
-        self.assertEqual({line.index("one") for line in heads if "one" in line}, {26})
-        # the columns start at the same tab stop, whatever the colour
 
     def test_hooks_never_carry_terminal_codes(self):
         fake = self.session()
@@ -1439,7 +1417,7 @@ class Polish(CliTest):
         fake.ai(
             "tabstop state: \033[31mworking\033[0m red\ntabstop decided: \033]0;x\007use sqlite"
         )
-        for arguments in ((), ("status", "alpha"), ("search", "red", "sqlite")):
+        for arguments in ((), ("status", "alpha", "--all"), ("search", "red", "sqlite")):
             output = self.run_tabstop(*arguments).stdout
             self.assertIn("working", output, arguments)
             self.assertNotIn("\033", output, arguments)
@@ -1498,7 +1476,7 @@ class SafeDisplay(CliTest):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn(
-            "This store is from a newer Tabstop (schema 999, and this one reads 14). Install the "
+            "This store is from a newer Tabstop (schema 999, and this one reads 15). Install the "
             "matching Tabstop, or move this file aside to start a new store.",
             " ".join(result.stderr.split()),
         )
@@ -1536,7 +1514,7 @@ class Pastes(CliTest):
         self.session().typed(
             'before <pasted_content id="7">secret\npaste</pasted_content id="7"> after'
         )
-        output = self.run_tabstop("status", "alpha").stdout
+        output = self.run_tabstop("status", "alpha", "--all").stdout
         self.assertNotIn("you said", output)
         self.assertNotIn("pasted_content", output)
         self.assertNotIn("secret", output)
@@ -1549,7 +1527,7 @@ class Pastes(CliTest):
         for output in (
             self.context(),
             self.run_tabstop("--all").stdout,
-            self.run_tabstop("status", "alpha").stdout,
+            self.run_tabstop("status", "alpha", "--all").stdout,
         ):
             self.assertNotIn("pasted_content", output)
 
@@ -1586,15 +1564,15 @@ class ExitCodes(CliTest):
 
     def test_errors_exit_2_whatever_the_command(self):
         self.session().ai("tabstop state: here")
-        self.run_tabstop("status", "alpha")
+        self.run_tabstop("status", "alpha", "--all")
         for arguments in (
-            ("status", "nosuchproj"),
+            ("status", "nosuchproj", "--all"),
             ("check", "nosuchproj"),
             ("todo", "nosuchproj"),
             ("show", "zzzzzz"),
             ("forget", "d00000000", "--yes"),
             ("stauts",),
-            ("status", "--nope"),
+            ("status", "--nope", "--all"),
             ("done", "o00000000"),
         ):
             with self.subTest(arguments=arguments):

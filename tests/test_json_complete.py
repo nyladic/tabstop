@@ -78,7 +78,7 @@ class OverviewJson(Screen):
         text = self.run_tabstop().stdout
         listed, _ = self.names()
         self.assertEqual(listed[0], "p2")
-        self.assertLess(text.index("p2"), text.index("p0"))
+        self.assertRegex(text, r"(?m)^1\. p0  ")  # the text lists projects most recent first
 
     def test_all_lifts_the_cap_in_json_too(self):
         for number in range(17):

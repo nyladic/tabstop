@@ -76,7 +76,7 @@ class Runs(StoreTest):
         return self.rows("SELECT result, command FROM test_runs")
 
     def test_schema_seven_has_both_tables(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
         self.assertEqual(self.rows("SELECT COUNT(*) FROM test_runs"), [(0,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM pending_tests"), [(0,)])
 
@@ -98,7 +98,7 @@ class Runs(StoreTest):
             db.close()
             db = connection.connect(path)
             self.addCleanup(db.close)
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
             self.assertEqual(
                 [
                     db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
@@ -400,17 +400,18 @@ class Runs(StoreTest):
             result(s, f"m{number}", "")
         self.read()
         project = self.rows("SELECT project FROM event_rows")[0][0]
-        text = status.status_view(self.db, project, NOW)
-        self.assertRegex(text, r"(?m)^tests {7}7 runs today, 0 failed, the last at \d\d:\d\d$")
-        self.assertNotIn("t6.py", text)  # the section is a summary; --tests lists the commands
-        every = status.status_view(self.db, project, NOW, sections=("tests",))
+        text = status.status_view(self.db, project, NOW, sections=("tests",))
+        self.assertIn("7 runs, 7 with a result.", text)
+        self.assertEqual(text.count("pytest tests/"), 5)  # the newest 5 only
+        self.assertIn("2 more runs with tabstop status alpha --tests --all.", text)
+        every = status.status_view(self.db, project, NOW, sections=("tests",), everything=True)
         for number in range(7):
             self.assertIn(f"t{number}.py", every)
         self.assertEqual(
             sorted((f"t{n}.py" for n in range(7)), key=every.index),
             [f"t{n}.py" for n in range(6, -1, -1)],  # newest first
         )
-        self.assertNotIn("more:", every)
+        self.assertNotIn("more runs", every)
 
     def test_erase_removes_runs_linked_to_the_event(self):
         s = self.session("e")

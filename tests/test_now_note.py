@@ -1,6 +1,6 @@
 """The note on where the work stands is written `tabstop now:`. `tabstop stopped:` stays accepted
 with the same meaning, the stored kind stays `state`, and screens say "now" for a note from today
-and "stopped at" for an older one."""
+and the day for an older one."""
 
 try:  # pins the local zone to noon; see clock.py
     import clock
@@ -19,7 +19,6 @@ from tabstop.hooks import session
 from test_card import CardTest
 from test_cli import RECENT
 from test_output import Screen
-from v2kit import row
 
 ROOT = Path(__file__).resolve().parent.parent
 OLD = RECENT - timedelta(days=3)
@@ -45,25 +44,27 @@ class Labels(Screen):
             f"Done.\ntabstop {tag}: {text}"
         )
 
-    def test_status_says_now_for_a_note_from_today(self):
+    def test_status_says_today_for_a_note_from_today(self):
         self.write("export works")
         lines = self.run_tabstop("status", "shop").stdout.splitlines()
-        self.assertEqual(
-            lines[2], row(None, "now", "- export works", date_="today", named=False)[0]
+        self.assertEqual(lines[1], "stopped   today")
+        self.assertIn("export works.", lines)
+
+    def test_status_says_the_day_for_an_older_note(self):
+        self.write("export works", at=OLD, tag="stopped")
+        lines = self.run_tabstop("status", "shop").stdout.splitlines()
+        self.assertRegex(lines[1], r"^stopped   \d{1,2} \w{3}$")
+        self.assertIn("export works.", lines)
+
+    def test_the_overview_says_today_for_a_note_from_today(self):
+        self.write("export works")
+        self.assertIn("1. shop  today\n   export works.", self.run_tabstop("--all").stdout)
+
+    def test_the_overview_says_the_day_for_an_older_note(self):
+        self.write("export works", at=OLD, tag="stopped")
+        self.assertRegex(
+            self.run_tabstop("--all").stdout, r"1\. shop  \d{1,2} \w{3}\n   export works\."
         )
-
-    def test_status_says_stopped_at_for_an_older_note(self):
-        self.write("export works", at=OLD, tag="stopped")
-        lines = self.run_tabstop("status", "shop").stdout.splitlines()
-        self.assertTrue(lines[2].startswith("stopped at  - export works"), lines[2])
-
-    def test_the_overview_says_now_for_a_note_from_today(self):
-        self.write("export works")
-        self.assertIn("now         - export works", self.run_tabstop("--all").stdout)
-
-    def test_the_overview_says_stopped_at_for_an_older_note(self):
-        self.write("export works", at=OLD, tag="stopped")
-        self.assertIn("stopped at  - export works", self.run_tabstop("--all").stdout)
 
     def test_json_keeps_the_state_key_and_kind(self):
         self.write("export works")

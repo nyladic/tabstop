@@ -54,9 +54,9 @@ class RealSchema8Opener(Base):
         before = self.dump()
         with self.assertRaises(old.SchemaMismatch) as caught:
             old.connect(self.path)
-        self.assertIn("is schema 14, this Tabstop needs 8", str(caught.exception))
+        self.assertIn("is schema 15, this Tabstop needs 8", str(caught.exception))
         self.assertEqual(self.dump(), before)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
 
     NARROW = "action TEXT NOT NULL CHECK (action IN ('forget', 'unforget', 'erase'))"
     EVENT = (
@@ -140,7 +140,7 @@ class RealSchema8Opener(Base):
             self.assertEqual(
                 [name for name in steps if started[name].called], list(expected), start
             )
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)  # schema 14
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
             self.assertEqual(
                 [
                     tuple(r)

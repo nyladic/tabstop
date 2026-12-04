@@ -28,22 +28,6 @@ def checking(db, project: str) -> bool:  # noqa: ARG001 -- every project waits a
     return proof.waiting(db)
 
 
-def has_tests_or_edits(db, project: str) -> bool:
-    """Whether a project has any edit or test run stored, shown or not, so a tests line is due."""
-    return any(
-        db.execute(f"SELECT 1 FROM {table} WHERE project = ? LIMIT 1", (project,)).fetchone()
-        for table in ("work", "test_runs")
-    )
-
-
-def proof_item(db, project: str) -> tuple | None:
-    """The tests row of a project that has edits."""
-    if checking(db, project) and has_tests_or_edits(db, project):
-        return ("tests", CHECKING)
-    found = proof.read(db, project)
-    return proof_text(found, agentproof.disclose(db, project, found))
-
-
 def is_active(last: str, now: datetime) -> bool:
     """Whether a project's newest authorized activity is less than ACTIVE_DAYS * 24 hours old.
 
@@ -89,17 +73,39 @@ def problem_text(finding) -> str:
     return f"{reason}{f' on {day}' if day else ''} ({detail})"
 
 
-def problem_items(
-    details: list[str],
-    name: str,
-    listed: int | None = LISTED,
-    hint=lambda text: text,
-    point: bool = True,
-) -> list[tuple]:
-    """Problem rows: a plain label (a malformed note is not a "!"), each ending with the way on,
-    unless the reader is already on the page the way leads to."""
-    way = f" (see {hint(f'tabstop status {name}')})" if point else ""
-    items = [("problem", f"{detail}{way}") for detail in details[:listed]]
-    if listed is not None and len(details) > listed:
-        items.append(("", f"and {len(details) - listed} more in tabstop status {name}"))
-    return items
+def verdict(found) -> tuple[str, str]:
+    """What the tests say as one sentence, then what to do about it, for "Needs you". The words that
+    are the trouble come first in the sentence, so a terminal can paint them red. Empty when the
+    tests ask nothing of you."""
+    line = proof.sentence(found)
+    if not proof.needs_you(found) or not line:
+        return "", ""
+    first = line[0].upper() + line[1:]
+    red = next((p for p in RED_WORDS if first.startswith(p)), "")
+    again = "Run them again." if found.state == "failed" else "Run the tests."
+    return red, f"{prose_end(first)} {again}"
+
+
+RED_WORDS = ("Tests failed", "Tests not run", "No test runs recorded")
+
+
+def prose_end(text: str) -> str:
+    from .prose import with_stop
+
+    return with_stop(text)
+
+
+def has_tests_or_edits(db, project: str) -> bool:
+    """Whether a project has any edit or test run stored, shown or not, so a tests line is due."""
+    return any(
+        db.execute(f"SELECT 1 FROM {table} WHERE project = ? LIMIT 1", (project,)).fetchone()
+        for table in ("work", "test_runs")
+    )
+
+
+def proof_item(db, project: str) -> tuple | None:
+    """The tests row of a project that has edits."""
+    if checking(db, project) and has_tests_or_edits(db, project):
+        return ("tests", CHECKING)
+    found = proof.read(db, project)
+    return proof_text(found, agentproof.disclose(db, project, found))

@@ -6,7 +6,7 @@ from tabstop.core.viewtypes import Status, View
 from tabstop.render import phrase
 from tabstop.store.refs import allowed_loaded
 
-from .git import commits_after, repo_since
+from .git import repo_since
 from .text import counted
 
 IN_SCOPE = " AND cwd IN (SELECT cwd FROM allowed_folders)"
@@ -44,6 +44,23 @@ def since_note(
     return phrase.with_aside(text, unknown)
 
 
+def after_sentence(
+    messages: int = 0,
+    commits: int = 0,
+    turns: int = 0,
+    codex: str = "",
+    anchor: str = "this note",
+) -> str:
+    """What came after a note as plain sentences, such as "1 message from you and 2 commits came
+    after this note." A count of nothing is left out, and so is a sentence with nothing to say."""
+    came = [counted(messages, "message") + " from you" + codex] if messages else []
+    came += [counted(commits, "commit")] if commits else []
+    parts = [f"{phrase.listing(came)} came after {anchor}."] if came else []
+    if turns:
+        parts.append(f"{counted(turns, 'turn')} used file tools with no note.")
+    return " ".join(parts)
+
+
 def cutoff(notes: list[Status], shown: list[Status]) -> tuple[str, str] | None:
     """The moment every count starts from and how the line names it. That is the newest stopped
     note shown, which the line sits under, else the newest standing note of any type. A forgotten
@@ -78,30 +95,9 @@ def from_codex(db: sqlite3.Connection, project: str, since: str = "") -> str:
     return " " + phrase.aside(f"{found} from Codex") if found else ""
 
 
-def _unnoted(seen: View, project: str, work: str) -> int:
+def unnoted(seen: View, project: str, work: str) -> int:
     """File-tool turns with no note after `work`, the newest stopped note shown, or ever."""
     return sum(owner == project and last > work for _, _, owner, last in seen.unnoted)
-
-
-def since_then(
-    db: sqlite3.Connection, seen: View, project: str, notes: list[Status], shown: list[Status]
-) -> str:
-    """Say what happened after the note the line counts from: messages from you, commits and
-    unnoted turns. `shown` is the stopped notes the screen shows above the line.
-
-    The branch and the uncommitted files are in the header, so they are not repeated.
-    """
-    found = cutoff(notes, shown)
-    if found is None:
-        return ""
-    since, anchor = found
-    return since_note(
-        typed_since(db, project, since),
-        commits_after(seen, project, since) or 0,
-        _unnoted(seen, project, since if shown else ""),
-        from_codex(db, project, since),
-        anchor=anchor,
-    )
 
 
 def activity_line(
@@ -117,7 +113,7 @@ def activity_line(
     return since_note(
         typed_since(db, project, since),
         commits,
-        _unnoted(seen, project, since if shown else ""),
+        unnoted(seen, project, since if shown else ""),
         from_codex(db, project, since),
         files,
         unknown,

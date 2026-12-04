@@ -10,6 +10,7 @@ from .text import from_init, local_day, note_text
 
 ACTIVE_WITHIN = timedelta(hours=24)
 MAX_STATES = 3
+TRAIL = 4  # the now notes the short status shows
 PROBLEM_DAYS = 7
 BODY_TYPES = ("rule", "decided")
 TYPE_NAMES = {
@@ -82,6 +83,30 @@ def latest_states(notes: list[Status], ends: dict[str, str], now: datetime) -> l
     current = [n for n in ordered if ends.get(n.session, n.at) >= newest]
     recent = [n for n in current if (at := parse_time(n.at)) and now - at <= ACTIVE_WITHIN]
     return (recent or current[:1])[:MAX_STATES]
+
+
+def trail(notes: list[Status], now: datetime) -> tuple[list[Status], list[Status]]:
+    """Return the progress trail and the other sessions' recent notes.
+
+    The trail is the standing now notes of the session that noted last, newest first, from its
+    newest 24 hours and at most TRAIL of them. The second list holds the notes other sessions wrote
+    in the last 24 hours. A separate pick from latest_states, which the card and --json keep.
+    """
+    states = [n for n in notes if n.type == "state" and n.status == "standing"]
+    ordered = states[::-1]  # the reducer's order is time, then position in the reply
+    if not ordered:
+        return [], []
+    session = ordered[0].session
+    mine = [n for n in ordered if n.session == session]
+    edge = parse_time(mine[0].at)
+    window = [n for n in mine if edge and (at := parse_time(n.at)) and edge - at <= ACTIVE_WITHIN]
+    shown = (window or mine[:1])[:TRAIL]
+    other = [
+        n
+        for n in ordered
+        if n.session != session and (at := parse_time(n.at)) and now - at <= ACTIVE_WITHIN
+    ]
+    return shown, other
 
 
 def real_problems(findings: list[Finding]) -> list[Finding]:

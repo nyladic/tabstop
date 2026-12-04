@@ -17,7 +17,7 @@ from tabstop.render import status
 from tabstop.render import text as render_text
 from tabstop.store import connection
 from test_output import Screen
-from v2kit import plain, row
+from v2kit import plain
 
 
 class StatusScreen(Screen):
@@ -42,23 +42,21 @@ class Header(StatusScreen):
         folder = self.repo()
         (folder / "new.txt").write_text("x")
         self.session(cwd=str(folder)).ai("tabstop state: here")
-        lines = self.lines()
+        lines = self.lines("--all")
         self.assertEqual(
             lines[:3],
-            [
-                "Tabstop · status · shop",
-                "",
-                row(None, "now", "- here", date_="today", named=False)[0],
-            ],
+            ["shop", "stopped   today", "branch    main"],
         )
-        self.assertIn("changed     1 uncommitted file on main", lines)
+        self.assertIn("changes   1 file not committed", lines)
         self.assertNotIn(str(folder), "\n".join(lines))
         self.assertNotIn(str(self.db_path), "\n".join(lines))
 
-    def test_a_clean_checkout_says_so_on_the_changed_row(self):
+    def test_a_clean_checkout_has_no_changes_line(self):
         folder = self.repo()
         self.session(cwd=str(folder)).ai("tabstop state: here")
-        self.assertIn("changed     no uncommitted files on main", self.lines())
+        lines = self.lines("--all")
+        self.assertIn("branch    main", lines)
+        self.assertFalse([line for line in lines if line.startswith("changes ")])
 
     def test_the_store_line_is_gone_even_for_a_moved_store(self):
         folder = self.repo()
@@ -81,7 +79,7 @@ class Header(StatusScreen):
 class Limits(StatusScreen):
     def test_decisions_and_rules_show_the_newest_five_like_commits(self):
         self.busy(decisions=8, rules=7)
-        out = "\n".join(self.lines())
+        out = "\n".join(self.lines("--decisions", "--rules", "--commits"))
         self.assertEqual(
             (
                 out.count("open number"),
@@ -91,16 +89,16 @@ class Limits(StatusScreen):
             ),
             (0, 5, 5, 5),
         )
-        self.assertIn("and 3 more in tabstop status shop --decisions", out)
-        self.assertIn("and 2 more in tabstop status shop --rules", out)
+        self.assertIn("3 more notes with tabstop status shop --decisions --all.", out)
+        self.assertIn("2 more notes with tabstop status shop --rules --all.", out)
 
     def test_decisions_and_rules_list_newest_first(self):
         self.busy(decisions=6, rules=6)
-        out = "\n".join(self.lines())
+        out = "\n".join(self.lines("--decisions", "--rules"))
         self.assertLess(out.index("decision number 5"), out.index("decision number 1"))
         self.assertNotIn("decision number 0", out)
         self.assertLess(out.index("rule number 5"), out.index("rule number 1"))
-        full = "\n".join(self.lines("--decisions"))
+        full = "\n".join(self.lines("--decisions", "--all"))
         self.assertLess(full.index("decision number 5"), full.index("decision number 0"))
 
     def test_json_lists_decisions_and_rules_newest_first(self):
@@ -118,7 +116,7 @@ class Limits(StatusScreen):
 
     def test_status_sections_stay_oldest_first_for_other_readers(self):
         self.busy(decisions=3)
-        self.run_tabstop("status", "shop")
+        self.run_tabstop("status", "shop", "--all")
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
         from tabstop.core.view import view
@@ -143,18 +141,18 @@ class Limits(StatusScreen):
 class SectionFlags(StatusScreen):
     def test_a_flag_shows_the_header_and_only_that_section_in_full(self):
         self.busy()
-        out = "\n".join(self.lines("--decisions"))
-        self.assertTrue(out.startswith("Tabstop · status · shop"))
-        self.assertIn("decided     ", out)
+        out = "\n".join(self.lines("--decisions", "--all"))
+        self.assertTrue(out.startswith("shop\nstopped   today\n"))
+        self.assertIn("\nDecided\n1. ", out)
         self.assertEqual(out.count("decision number"), 6)
-        for other in ("stopped at", "to do", "rule ", "commits", "more"):
+        for other in ("Rules", "Commits", "more"):
             self.assertNotIn(other, out)
 
     def test_a_flag_works_without_the_project_name(self):
         folder = self.busy()
         out = self.run_tabstop("status", "--rules", cwd=folder).stdout
-        self.assertIn("rule        ", out)
-        self.assertNotIn("to do", out)
+        self.assertIn("\nRules\n1. ", out)
+        self.assertNotIn("Decided", out)
 
     def test_json_is_unchanged_by_flags(self):
         self.busy()
@@ -172,7 +170,7 @@ class SectionFlags(StatusScreen):
 class LongRows(StatusScreen):
     def test_the_decision_cap_is_the_same_whatever_the_terminal(self):
         self.busy()
-        out = plain(self.run_tty("status", "shop", columns=60))
+        out = plain(self.run_tty("status", "shop", "--decisions", columns=60))
         self.assertEqual(out.count("decision number"), 5)
 
 

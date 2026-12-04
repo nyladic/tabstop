@@ -61,7 +61,7 @@ class Default(Case):
         self.retarget_during_first_render()
         out = io.StringIO()
         with redirect_stdout(out):
-            status.status(self.db, "", NOW)
+            status.status(self.db, "", NOW, everything=True)
         self.assertIn("BETAITEM", out.getvalue())
         self.assertNotIn(
             "ALPHAITEM", out.getvalue(), "the default project was chosen before the snapshot"
@@ -73,7 +73,7 @@ class Default(Case):
         self.retarget_during_first_render()
         out = io.StringIO()
         with redirect_stdout(out):
-            status.status(self.db, "alpha", NOW)
+            status.status(self.db, "alpha", NOW, everything=True)
         self.assertIn("ALPHAITEM", out.getvalue())
         self.assertNotIn("BETAITEM", out.getvalue())
 

@@ -3,17 +3,12 @@
 import re
 
 from tabstop.core import textclean
-from tabstop.store.refs import short_ref
-from tabstop.store.search import term_label
 
-from .grid import Grid, point
 from .text import (
     cells,
-    day_word,
     note_text,
     sentence_end,
     shown,
-    state_label,
     without_pastes,
 )
 
@@ -108,58 +103,3 @@ def marker(pattern, mark):
     if pattern is None:
         return lambda text: text
     return lambda text: pattern.sub(lambda found: mark(found.group(0)), text)
-
-
-def note_items(notes: list, distinct: int, mode: str, today, names: dict) -> list[tuple]:
-    """Rows for the notes a search found: the type as the label, then text, ID and day."""
-    items = []
-    for note, held, _version in notes:
-        said = f" (matched {len(held)} of {distinct})" if mode == "partial" else ""
-        text = note_text(note.text, note.session) + said
-        project = names.get(note.project, "-")
-        label = state_label(note.at, today) if note.type == "state" else NOTE_LABELS[note.type]
-        items.append((project, label, point(text), note.ref, day_word(note.at, today)))
-    return items
-
-
-def message_items(rows: list[dict], today, pattern) -> list[tuple]:
-    """Rows for messages: who said it, the sentence with the match, ID and day."""
-    items = []
-    for row in rows:
-        ident = short_ref(row["ref"]) + (" codex" if row["codex"] else "")
-        text = search_excerpt(row["text"], pattern)
-        day = day_word(row["at"], today)
-        items.append((row["project"], MESSAGE_LABELS[row["who"]], text, ident, day))
-    return items
-
-
-def more_item(count: int, command: str) -> list[tuple]:
-    """The line saying how many results were left out, and the command that lists them."""
-    return [("", "", f"and {count} more in {command}")] if count > 0 else []
-
-
-def word_match_items(
-    results: list, distinct: int, today, pattern, hidden: frozenset | set = frozenset()
-) -> list[list[tuple]]:
-    """Messages that hold only some of the words, one group for each run of the same words."""
-    groups: list[list[tuple]] = []
-    last = None
-    for row, held in results:
-        if held != last:
-            words = ", ".join(term_label(term) for term in held if term.lower() not in hidden)
-            shown = f" ({words})" if words else ""
-            groups.append([("", "", f"matched {len(held)} of {distinct}{shown}")])
-            last = held
-        groups[-1] += message_items([row], today, pattern)
-    return groups
-
-
-def lay_out(lay: Grid, items: list[tuple], paint, shorten) -> list[str]:
-    """Print items as rows. Any with an ID are marked with `paint`; "and N more" rows are not."""
-    lines: list[str] = []
-    for name, label, text, *right in items:
-        shown_name = shorten(name) if name else ""
-        lines += lay.row(  # type: ignore[misc]  # `right` is at most ident and date
-            label, text, *right, name=shown_name, paint=paint if right else None
-        )
-    return lines

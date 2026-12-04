@@ -48,7 +48,7 @@ class Active(base.Agents):
         found = self.entry(run)
         self.assertEqual((found["active_ms"], found["span_ms"]), (240_000, 240_000))
         self.assertEqual(found["duration_ms"], 240_000)
-        self.assertRegex(self.line(run), r"ran 4 min$")
+        self.assertRegex(self.line(run), r"ran\s+4 min$")
         shown = detail_ran(self.agents(run.id).stdout)
         self.assertRegex(shown, r"· 4 min$")
         self.assertNotIn("over", shown)
@@ -66,7 +66,7 @@ class Active(base.Agents):
         self.assertEqual(found["active_ms"], 6 * 60_000)  # 3 + 2 + 1 minutes
         self.assertEqual(found["span_ms"], 132 * 60_000)
         self.assertEqual(found["duration_ms"], 6 * 60_000)
-        self.assertRegex(self.line(run), r"ran 6 min$")
+        self.assertRegex(self.line(run), r"ran\s+6 min$")
         self.assertNotIn("last active", self.line(run))
         shown = detail_ran(self.agents(run.id).stdout)
         self.assertRegex(shown, r"· active 6 min over 2 h 12 min$")
@@ -82,7 +82,7 @@ class Active(base.Agents):
         run.sub.ai("built it")
         found = self.entry(run)
         self.assertEqual((found["active_ms"], found["span_ms"]), (42 * 60_000, 42 * 60_000))
-        self.assertRegex(self.line(run), r"ran 42 min$")
+        self.assertRegex(self.line(run), r"ran\s+42 min$")
 
     def test_a_user_entry_with_no_text_inside_a_turn_does_not_split_it(self):
         """Only a text message to the agent starts a turn: an image or another block with no text,
@@ -110,7 +110,7 @@ class Active(base.Agents):
         run.sub.ai("built it")
         found = self.entry(run)
         self.assertEqual((found["active_ms"], found["span_ms"]), (42 * 60_000, 42 * 60_000))
-        self.assertRegex(self.line(run), r"ran 42 min$")
+        self.assertRegex(self.line(run), r"ran\s+42 min$")
 
     def test_a_running_run_shows_its_last_activity_not_a_duration(self):
         at = datetime.now(timezone.utc) - timedelta(minutes=20)
@@ -122,8 +122,8 @@ class Active(base.Agents):
         self.assertEqual(found["state"], "running")
         self.assertEqual((found["duration_ms"], found["span_ms"]), (None, None))
         self.assertEqual(found["active_ms"], 2 * 60_000)
-        self.assertRegex(self.line(run), r"last active \d\d:\d\d$")
-        self.assertNotIn("ran ", self.line(run))
+        self.assertRegex(self.line(run), r"active\s+\d\d:\d\d$")
+        self.assertNotRegex(self.line(run), r"\bran\s")
 
     def test_a_schema_13_store_reads_its_agent_files_again(self):
         run = self.agent(
@@ -218,7 +218,7 @@ class Active(base.Agents):
         ):
             db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
         self.assertEqual(self.rows("agent_replay"), [])
         self.assertEqual(meta.meta_value(db, migrations.RELIST), 1)
 
@@ -268,9 +268,8 @@ class CodexActive(base.Codex):
         self.codex_world([cf.task_started(), cf.token_count(4200), cf.task_complete(90_000)])
         found = self.sub()
         self.assertEqual((found["duration_ms"], found["active_ms"]), (90_000, None))
-        lines = self.lines()
-        at = next(i for i, line in enumerate(lines) if found["id"] in line)
-        self.assertRegex(lines[at + 1], r"ran 1 min$")  # the facts sit on the line under the task
+        # the list shows only "edits  not read for Codex" for it (render/agents.py run_facts)
+        self.assertRegex(detail_ran(self.agents(found["id"]).stdout), r"ran\s*.*1 min")
 
 
 if __name__ == "__main__":

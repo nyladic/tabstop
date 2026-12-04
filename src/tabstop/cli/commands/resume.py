@@ -4,7 +4,7 @@ and no model is called."""
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
-from tabstop.cli.output import fail, say_laid_out, show_json, styler, terminal_width
+from tabstop.cli.output import fail, prose_width, say_laid_out, show_json, styler
 from tabstop.cli.snapshot import in_snapshot
 from tabstop.core import agents as core
 from tabstop.core import snapshots
@@ -57,5 +57,5 @@ def show(db, word: str, as_json: bool, now: datetime) -> None:
     found = render.facts(entry, row)
     if as_json:
         return show_json(found)
-    style, width = styler(emit.stdout()), terminal_width()
+    style, width = styler(emit.stdout()), prose_width()
     return say_laid_out(render.screen(found, entry, now.astimezone().date(), style, width))

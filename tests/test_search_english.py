@@ -19,8 +19,6 @@ from tabstop.cli import main
 from tabstop.store import connection, scope
 from tabstop.store import search as store_search
 from test_output import Screen
-from v2kit import header
-from v2kit import line as v2line
 
 STOP_WORDS = (
     "a an and any are as at be been but by can could did do does for from had has have here how i "
@@ -65,25 +63,31 @@ class English(Screen):
         s.typed("launch the readme today")
         s.ai("the readme is ready to launch")
         out = self.search("launch", "readme")
+        lines = out.splitlines()
         self.assertEqual(
-            out.splitlines(),
+            lines[:5],
             [
-                header("search", '"launch readme"', "all projects", "2 messages"),
+                'Search "launch readme"',
+                "project   all projects",
+                "found     2 messages",
                 "",
-                v2line("alpha", "answered", "the readme is ready to launch", "s1-2", "today"),
-                v2line("alpha", "asked", "launch the readme today", "s1-1", "today"),
-                "",
-                "To read a whole turn, run tabstop show s1-2.",
+                "Messages",
             ],
+        )
+        self.assertRegex(lines[5], r"^1\. .* the readme is ready to launch +today · s1-2$")
+        self.assertEqual(lines[6], "   project   alpha")
+        self.assertRegex(lines[7], r"^2\. .* launch the readme today +today · s1-1$")
+        self.assertEqual(
+            lines[8:], ["   project   alpha", "", "To read a whole turn, run tabstop show s1-2."]
         )
 
     def test_decided_only_shows_fallback_where_today_printed_nothing(self):
         self.session().typed("we decided to use sqlite")
         out = self.search("decide")
         self.assertNotIn("Nothing matches", out)
-        self.assertIn("Word matches (not an answer)", out)
+        self.assertIn("Word matches", out.splitlines())
         self.assertIn("No message matches every word exactly.", out)
-        self.assertIn("matched 1 of 1 (decide*)", out)
+        self.assertIn("matched 1 of 1 (decide*)", " ".join(out.split()))
         self.assertIn("we decided to use sqlite", out)
 
     def test_all_terms_kept_no_cap(self):
@@ -122,12 +126,12 @@ class English(Screen):
         self.fruit()
         out = self.search("apple", "banana", "cherry")
         lines = out.splitlines()
-        headers = [line.strip() for line in lines if line.strip().startswith("matched ")]
+        headers = [" ".join(line.split()) for line in lines if line.strip().startswith("matched ")]
         self.assertEqual(headers[0], "matched 2 of 3 (apple*, banana*)", out)
         self.assertEqual(
-            headers[1:], ["matched 1 of 3 (cherry*)"], out
-        )  # one header per run of the same words, and only three rows are shown
-        self.assertIn("and 2 more in tabstop search apple banana cherry --full", out)
+            set(headers[1:]), {"matched 1 of 3 (cherry*)"}, out
+        )  # each row names its own match, and only three rows are shown
+        self.assertRegex(out, r"2 more .*with tabstop search apple banana cherry --full\.")
         texts = [row["text"] for row in self.data("apple", "banana", "cherry")["results"]]
         self.assertLess(
             next(i for i, t in enumerate(texts) if t.startswith("apple filler")),
@@ -140,7 +144,7 @@ class English(Screen):
         ]
         self.assertIn("s1-3", body[0])  # two of three first
         self.assertTrue(
-            all(re.search(r"(today|\d+ [A-Z][a-z]{2})$", line) for line in body),
+            all(re.search(r"(today|\d+ [A-Z][a-z]{2}) · \S+$", line) for line in body),
             "the day sits at the end of each row",
         )
         self.assertFalse(
@@ -170,7 +174,7 @@ class English(Screen):
         self.search("apple")
         scope.ignore(db, "/work/secret")
         out = self.search("apple", "banana", "cherry")
-        self.assertIn("Word matches (not an answer)", out)
+        self.assertIn("Word matches", out.splitlines())
         self.assertIn("apple on its own", out)
         self.assertNotIn("secret", out)
         self.assertNotIn("matched 3 of 3", out)
@@ -183,7 +187,7 @@ class English(Screen):
         self.assertEqual(partial["mode"]["messages"], "partial")
         self.assertEqual(partial["results"][0]["terms"], ["decide*"])
         short = self.search("use", "sql")  # three letters: no star, so sql does not match sqlite
-        self.assertIn("matched 1 of 2 (use", short)
+        self.assertIn("matched 1 of 2 (use", " ".join(short.split()))
         self.assertNotIn("use*", short)
         overlap = self.data("deploy", "deployed")
         self.assertEqual((overlap["results"][0]["matched"], overlap["results"][0]["of"]), (2, 2))
@@ -222,8 +226,8 @@ class English(Screen):
     def test_notes_first_and_modes(self):
         self.notes_session()
         out = self.search("sqlite")
-        notes = re.search(r"(?m)^alpha {4}(?:decided|to do) ", out)
-        messages = re.search(r"(?m)^alpha {4}(?:asked|answered) ", out)
+        notes = re.search(r"(?m)^(?:Decided|To do)$", out)
+        messages = re.search(r"(?m)^Messages$", out)
         self.assertLess(notes.start(), messages.start())  # the notes sit above the messages
         self.assertIn("Use SQLite for the store", out)
         data = self.data("sqlite")
@@ -248,7 +252,7 @@ class English(Screen):
         self.assertEqual(data["mode"], {"messages": "none", "notes": "all"})
         out = self.search("postgres")
         note = data["notes"][0]["id"]
-        self.assertRegex(out, r"(?m)^alpha {4}decided {5}- Use postgres for the cache +\S+ +today$")
+        self.assertRegex(out, r"(?m)^1\. Use postgres for the cache\. +today · \S+$")
         self.assertEqual(out.splitlines()[-1], f"To read a whole turn, run tabstop show {note}.")
 
     def test_messages_authorization_unchanged_in_fallback(self):
@@ -393,6 +397,4 @@ class NoteVersionMark(Screen):
         self.assertNotIn("v1", first)
         self.assertNotRegex(first, r"\(v\d\)")
         later = self.run_tabstop("search", "pitch").stdout
-        self.assertRegex(
-            later, r"(?m)^alpha {4}decided {5}- keep the pitch very short +\S+ +today$"
-        )
+        self.assertRegex(later, r"(?m)^1\. keep the pitch very short\. +today · \S+$")

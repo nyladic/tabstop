@@ -2109,19 +2109,19 @@ class Cli(CliTest):
         )
         result = self.run_tabstop("install", str(self.repo))
         self.assertEqual(result.returncode, 0, result.stderr)
-        status = self.run_tabstop("status", "shop")
+        status = self.run_tabstop("status", "shop", "--all")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn("use zebras", status.stdout)
         self.assertIn("from Codex", status.stdout)
         self.assertIn(
-            "tests and file changes come from Claude sessions only", " ".join(status.stdout.split())
+            "tests and file changes come from claude sessions only",
+            " ".join(status.stdout.split()).lower(),
         )
         search = self.run_tabstop("search", "zebra")
         self.assertIn("codex zebra question", search.stdout)
-        self.assertRegex(search.stdout, r"codex zebra question.*\n|codex zebra question.* codex")
         self.assertTrue(
             any(
-                re.search(r" codex +(?:today|\d+ \w{3})$", line.rstrip())
+                re.search(r"  (?:today|\d+ \w{3}) \u00b7 codex \u00b7 \S+$", line.rstrip())
                 for line in search.stdout.splitlines()
                 if "zebra" in line
             ),
@@ -2202,7 +2202,7 @@ class Cli(CliTest):
 
     def test_nothing_read_without_codex_install(self):
         self.run_tabstop("install", str(self.repo))
-        result = self.run_tabstop("status", "shop")
+        result = self.run_tabstop("status", "shop", "--all")
         self.assertNotIn("zebra", result.stdout)
 
 

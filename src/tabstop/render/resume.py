@@ -3,7 +3,8 @@
 from tabstop.core import textclean
 from tabstop.core.viewtypes import parse_time
 from tabstop.render import agents as shown
-from tabstop.render.text import printable
+from tabstop.render.prose import Doc, Fact, Point
+from tabstop.render.text import counted, printable, wrap_cells
 
 TESTS = {
     "ok": "Its last test run passed after its last edit.",
@@ -156,59 +157,74 @@ def start_lines(found: dict, where: str) -> list[str]:
     return out
 
 
-def stopped_line(found: dict, today) -> str:
+def stopped_words(found: dict, today) -> str:
+    """When and where the run stopped, as "today 09:44 on main at a commit"."""
     stop, newest = found["stopped"], found["stopped"]["snapshot"]
-    parts = [
-        f"last active {shown.when_of(stop['last_active_at'], today)}"
+    words = (
+        shown.when_of(stop["last_active_at"], today)
         if stop["last_active_at"]
         else "no activity recorded"
-    ]
-    if newest:
-        parts.append(f"snapshot {newest['short']} {shown.when_of(newest['at'], today)}")
+    )
     if stop["branch"]:
-        parts.append(f"branch {printable(stop['branch'])}")
+        words += f" on {printable(stop['branch'])}"
     if stop["last_commit"]:
-        parts.append(f"commit {stop['last_commit'][:7]}")
+        words += f" at {stop['last_commit'][:7]}"
     if newest:
-        return " · ".join(parts)
+        return words
     if found["snapshots"]["outside"]:
-        parts.append("snapshots only in folders you ignored")
-    elif found["snapshots"]["known"]:
-        parts.append("no snapshot recorded")
-    else:
-        parts.append("no snapshot trace found")
-    return " · ".join(parts)
+        return words + ", snapshots only in folders you ignored"
+    if found["snapshots"]["known"]:
+        return words + ", no snapshot recorded"
+    return words + ", no snapshot trace found"
+
+
+def saved_work(entry: dict, today) -> list[Point]:
+    """One point for each repo the run saved, with its restore command kept whole."""
+    found = entry.get("snapshots")
+    if not found or not found["known"]:
+        return []
+    points = []
+    for repo in found["repos"]:
+        name = printable(textclean.folder_name(repo["repo"]))
+        branch = printable(repo["branch"] or "no branch")
+        words = f"{name} on {branch}, {shown.when_of(repo['at'], today)}"
+        if repo["store_present"]:
+            points.append(Point(words, commands=[printable(repo["restore"])]))
+        else:
+            points.append(Point(f"{words}, its store is gone, so it cannot be restored"))
+    if found["outside"]:
+        points.append(Point(f"{counted(found['outside'], 'repo')} in folders you ignored"))
+    return points
 
 
 def screen(found: dict, entry: dict, today, style, width: int | None) -> str:
-    """One screen: the task, where it stopped, what it changed, its tests, how to continue."""
-    room = None if width is None else min(width, shown.WIDTH)
-    codex = entry["tool"] == "codex"
-    facts_shown = [
-        ("asked", textclean.clean(found["task"], "NOTE")),
-        ("status", shown.WHY.get(entry["reason"]) or shown.quiet_status(entry)),
-        ("stopped", stopped_line(found, today)),
-        ("edited", shown.edited_line(entry, lambda x: x, True)),
-        (
-            "commits",
-            "not read for Codex"
-            if codex
-            else ", ".join(f"recorded commit {c}" for c in found["changed"]["commits"])
-            or "none recorded",
-        ),
-        ("changes", shown.changes_line(entry)),
-        ("tests", shown.tests_line(entry)),
-    ]
-    parts = [entry["id"], printable(entry["type"]), entry["project"] or "no project"]
-    head = style("heading", "Tabstop") + style(
-        "dim", "".join(f" · {p}" for p in ["resume", *parts])
+    """One screen: the task, where it stopped, how to continue. Evidence is in tabstop agents."""
+    doc = Doc(width or 80, style)
+    why = shown.WHY.get(entry["reason"]) or shown.quiet_status(entry)
+    doc.header(
+        f"{shown.kind_word(entry)} {entry['id']}",
+        [
+            Fact("project", printable(entry["project"] or "no project")),
+            Fact("asked", textclean.clean(found["task"], "NOTE")),
+            Fact("status", why.replace(" because ", ", ", 1)),
+            Fact("stopped", stopped_words(found, today)),
+        ],
     )
-    lines = [head, ""]
-    lines += shown.labelled(facts_shown, room) + shown.labelled(
-        shown.snapshot_lines(entry, today), room
+    points = saved_work(entry, today)
+    doc.section("Saved work", points)
+    commands = {c for point in points for c in point.commands}
+    lines: list[str] = [style("section", "Brief for a new agent")]
+    for line in printable_brief(found["brief"]).split("\n"):
+        lines += [line] if not line or line in commands else wrap_cells(line, doc.width)
+    doc.add(lines)
+    doc.hint(
+        *(
+            ["Each command brings back one repo into a new folder. Nothing is overwritten."]
+            if commands
+            else []
+        )
     )
-    lines += ["", "Brief to paste into a new agent.", "", printable_brief(found["brief"])]
-    return "\n".join(lines)
+    return doc.render()
 
 
 def printable_brief(text: str) -> str:

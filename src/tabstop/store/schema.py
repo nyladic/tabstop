@@ -1,6 +1,9 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
+# The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
+# which no contract call reads, so a contract read need not wait for a plain command to upgrade.
+READABLE_FROM = 14
 
 
 CODEX_TABLES = (
@@ -335,4 +338,15 @@ AGENT_INDEXES = (
     "CREATE INDEX IF NOT EXISTS agent_runs_time ON agent_runs (project, last_at)",
     "CREATE INDEX IF NOT EXISTS agent_runs_spawn ON agent_runs (session, spawn_ref)",
     "CREATE INDEX IF NOT EXISTS agent_edits_event ON agent_edits (event_ref)",
+)
+
+
+# The to-do list, kept by commands only. touched_at moves on every change, so an item untouched for
+# 14 days can be told from one that is still being worked on. done_at is empty while an item
+# is open.
+TODO_TABLES = (
+    "CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, project TEXT NOT NULL, "
+    "text TEXT NOT NULL, who TEXT NOT NULL, added_at TEXT NOT NULL, touched_at TEXT NOT NULL, "
+    "done_at TEXT)",
+    "CREATE INDEX IF NOT EXISTS todos_project ON todos (project, done_at)",
 )

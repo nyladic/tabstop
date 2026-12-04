@@ -18,17 +18,17 @@ from tabstop.cli import help as helptext
 from tabstop.hooks import session
 from test_cli import ROOT, CliTest
 
-REMOVED = ("todo", "done", "reopen", "review", "watch", "report", "standup", "ask", "init")
+REMOVED = ("done", "reopen", "review", "watch", "report", "standup", "ask", "init")
 KEPT = (
     "status check agents resume search show whats-new install uninstall folders ignore forget "
-    "unforget erase"
+    "unforget erase todo add update"
 ).split()
 OLD_LINES = (
     "tabstop todo: Wire the zebra exporter.",
     "tabstop ask: Pick the quokka currency.",
     "tabstop idea: Try a narwhal theme.",
 )
-TODO_WORDS = re.compile(r"to do|to-do|todo|needs? you|\bidea|zebra|quokka|narwhal", re.I)
+TODO_WORDS = re.compile(r"needs? you|\bidea|zebra|quokka|narwhal", re.I)
 
 
 class Commands(CliTest):
@@ -51,15 +51,11 @@ class Commands(CliTest):
             self.assertRegex(out, rf"(?m)^{re.escape(name)}\s")
         for name in REMOVED:
             self.assertNotRegex(out, rf"(?m)^{name}\s")
-        self.assertNotRegex(
-            out, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea|your Claude\b(?! Code)"
-        )
+        self.assertNotRegex(out, r"(?i)to do item|\bidea|your Claude\b(?! Code)")
         for name in KEPT:
             sub = self.run_tabstop(name, "--help")
             self.assertEqual(sub.returncode, 0, name)
-            self.assertNotRegex(
-                sub.stdout, r"(?i)to do item|to do list|to-do|\btodo\b|\bidea", name
-            )
+            self.assertNotRegex(sub.stdout, r"(?i)to do item|\bidea", name)
 
     def test_no_module_calls_the_model(self):
         gone = ["ask", "cli/commands/report.py", "cli/commands/init.py", "cli/commands/review.py"]
@@ -84,9 +80,9 @@ class Docs(unittest.TestCase):
     """No shipped text sends a reader to a command or a screen that no longer exists."""
 
     REMOVED = re.compile(
-        r"`?tabstop (todo|done|reopen|review|watch|report|standup|ask|init)\b"
-        r"|`(todo|review|standup|report)`"
-        r"|\bstatus and `review`|\breview --conflicts|\bto do items?\b|\bto-do\b"
+        r"`?tabstop (done|reopen|review|watch|report|standup|ask|init)\b"
+        r"|`(review|standup|report)`"
+        r"|\bstatus and `review`|\breview --conflicts"
     )
 
     def test_docs_name_no_removed_command(self):
