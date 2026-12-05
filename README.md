@@ -4,7 +4,9 @@
     <img src="docs/logo-light.svg" alt="Tabstop" height="48">
   </picture>
 </h1>
+
 Press Tab, see where you stopped.
+
 [![Tests](https://github.com/nyladic/tabstop/actions/workflows/test.yml/badge.svg)](https://github.com/nyladic/tabstop/actions/workflows/test.yml) [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
