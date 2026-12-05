@@ -61,22 +61,35 @@ def read(
     except (OSError, ImportError, ValueError):
         return False
     try:
-        ended = finished = 0
+        ended = finished = owed = 0
+        first = tally.done
         for jobs in phases(todo, left):  # a phase ends before the next one starts
             running = {pool.submit(_read_one, (*job, now)) for job in jobs}
             while running:
                 done, running = wait(running, timeout=0.1, return_when=FIRST_COMPLETED)
                 ended += _drain(sent, tally)
                 for job in done:
-                    job.result()  # a worker's error is raised here, as the serial loop raises it
+                    # a worker's error is raised here, as the serial loop raises it
+                    owed += job.result()
                 finished += len(done)
         _drain(sent, tally, finished - ended)  # each job's last message, still on its way
+        if tally.done < first + owed:  # the wait ran out: the jobs' own counts say what is missing
+            tally.moved_by(first + owed - tally.done)
+            tally = _Late()  # whatever still arrives is already counted
     except BrokenProcessPool:
         return False
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
         _drain(sent, tally)
     return True
+
+
+class _Late:
+    """Takes the progress that arrives after the read's total was settled, and drops it."""
+
+    @staticmethod
+    def moved_by(_count: int) -> None:
+        pass
 
 
 def _drain(sent, tally, owed: int = 0) -> int:
@@ -116,8 +129,8 @@ def _start(sent, store: str, gentle: bool) -> None:
     _worker["read"].__enter__()  # left open: the worker process ends with the read
 
 
-def _read_one(job: tuple) -> None:
-    """One pass over one file, as the serial loop makes it."""
+def _read_one(job: tuple) -> int:
+    """One pass over one file, as the serial loop makes it. How many bytes it moved."""
     from tabstop.store import runpass
     from tabstop.store.reader import agent_start, read_file, unread_bytes
 
@@ -133,6 +146,7 @@ def _read_one(job: tuple) -> None:
         runpass.read_runs(db, path, report)
     report.finish()
     _worker["sent"].put(None)  # after every message of this job, as one worker's queue keeps order
+    return report.limit
 
 
 class Moved:

@@ -233,15 +233,15 @@ class Parallel(ScopeTest):
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
 
-    def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
-        """A worker's queue feeder thread may flush after the worker's job is reported done."""
+    def late_progress(self, delay):
+        """Progress lines of a read whose workers' messages each show `delay` seconds late."""
         import concurrent.futures
         import queue
         import threading
         import time
 
         class Late(queue.Queue):
-            """A queue that shows each message 0.3 s after it was put, in the order put."""
+            """A queue that shows each message `delay` s after it was put, in the order put."""
 
             def __init__(self):
                 super().__init__()
@@ -249,7 +249,7 @@ class Parallel(ScopeTest):
                 threading.Thread(target=self.release, daemon=True).start()
 
             def put(self, item, *_, **__):
-                self.waiting.put((time.monotonic() + 0.3, item))
+                self.waiting.put((time.monotonic() + delay, item))
 
             def release(self):
                 while True:
@@ -288,7 +288,18 @@ class Parallel(ScopeTest):
             store_reader.read_all(
                 shared, self.root, subagents=True, on_progress=lambda *at: told.append(at)
             )
+        return told
+
+    def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
+        """A worker's queue feeder thread may flush after the worker's job is reported done."""
+        told = self.late_progress(0.3)
         self.assertEqual(told[-1][0], told[-1][1])
+
+    def test_progress_ends_at_the_total_when_the_wait_for_last_messages_runs_out(self):
+        with mock.patch.object(parallel, "END_WAIT_SECONDS", 0.2):
+            told = self.late_progress(1.5)
+        self.assertEqual(told[-1][0], told[-1][1])
+        self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
 
     def test_a_system_that_cannot_start_workers_reads_in_one_process(self):
         alone, fallback = self.store_at("alone.db"), self.store_at("fallback.db")
