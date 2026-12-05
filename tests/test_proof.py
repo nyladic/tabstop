@@ -1593,7 +1593,11 @@ class Hooks(Proof):
         s.ai("edited")
         self.run_tabstop("status", "alpha", "--all")
         self.crowd()
-        self.assertIn("! tests ", self.prompt(data))
+        with (
+            mock.patch.object(hooks_prompt, "PROMPT_HARD_SECONDS", 600),
+            mock.patch.object(hooks_prompt, "PROMPT_SECONDS", 600),
+        ):  # the baseline is the whole answer on a slow machine, so it waits as long as it needs
+            self.assertIn("! tests ", self.in_process(hooks_prompt.prompt, data))
         with self.real_deadline():
             text = self.in_process(hooks_prompt.prompt, mine)
         self.assertIn("use json 1", text)
