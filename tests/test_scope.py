@@ -658,7 +658,7 @@ class Upgrade(ScopeTest):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}):
             db = connection.connect(path)
         try:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16)  # schema 16
             return sorted(row[0] for row in db.execute("SELECT path FROM read_scope"))
         finally:
             db.close()

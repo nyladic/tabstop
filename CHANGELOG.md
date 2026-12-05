@@ -16,6 +16,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- Note IDs are a letter and 14 hex (15 characters), up from a letter and 8. Schema 16 widens every stored note ID, keeps every note and action, and an older 8-hex ID in a `was:` or on the command line still names its note, because it is the start of the new one. One that starts two notes names neither and shows as a `colliding-ref` problem. Why: two notes shared an ID about once in a hundred at 10,000 notes, and a shared ID hides the words of both.
 - The README is rewritten to the Nyladic README guide, and the long notes on git hardening, colours and wrapping moved to `docs/privacy.md` and `docs/reference.md`. A new `docs/install.md` holds the pipx steps. The pitch sentence is split in two, so each sentence is 20 words or fewer. Tests now check the README against the guide, which has no Quickstart or Python badge. Why: a stranger could not tell in one screen what Tabstop is and what to type first, and the caveats sat above the install command.
 - The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the shipped changelog. A test fails when a place disagrees. Why: the version was written by hand in several places and the README had drifted from the package.
 - The to-do list and the notes `tabstop add` writes print in format D, like the other reading commands.

@@ -3,6 +3,7 @@
 import hashlib
 import sqlite3
 
+from tabstop.core.notes import LEGACY_LENGTH, NOTE_ID
 from tabstop.core.slim import dataclass, field
 
 
@@ -14,9 +15,27 @@ def erased_event_refs(db: sqlite3.Connection) -> set[str]:
     return erased | testruns.parent_events(db, erased)
 
 
+class ErasedRefs(set):
+    """The erased IDs. A wide note ID counts as erased when its old 9-character form was erased
+    before schema 16, since an erased note left no row to widen that action by."""
+
+    def __or__(self, other):
+        return ErasedRefs(super().__or__(other))
+
+    def __contains__(self, ref: object) -> bool:
+        return super().__contains__(ref) or (
+            isinstance(ref, str)
+            and len(ref) > LEGACY_LENGTH
+            and NOTE_ID.fullmatch(ref) is not None
+            and super().__contains__(ref[:LEGACY_LENGTH])
+        )
+
+
 def erased_refs(db: sqlite3.Connection) -> set[str]:
     """Return everything the user has erased, which every read must keep erased."""
-    return {row["ref"] for row in db.execute("SELECT ref FROM actions WHERE action = 'erase'")}
+    return ErasedRefs(
+        row["ref"] for row in db.execute("SELECT ref FROM actions WHERE action = 'erase'")
+    )
 
 
 def erased_sources(db: sqlite3.Connection) -> set[str]:

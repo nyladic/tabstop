@@ -15,6 +15,7 @@ import unittest
 from datetime import timedelta
 from itertools import permutations
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -26,6 +27,7 @@ import tabstop.core.projects as tabstop_projects
 from fake import START, FakeSession
 from fake import seed as fake_seed
 from linkkit import make_link
+from tabstop.core import notes as notes_module
 from tabstop.core import view as tabstop_view
 from tabstop.core import viewprojects
 from tabstop.core.notes import note_ref
@@ -515,6 +517,13 @@ class Collisions(ChainTest):
     """Two messages whose note IDs really collide, found by Codex and checked here."""
 
     A, B = "collision-fixture-16606", "collision-fixture-63509"
+
+    def setUp(self):
+        super().setUp()
+        # the pair collides on the old 8 hex, which is the only width a search could find one at
+        patch = mock.patch.object(notes_module, "REF_HEX", 8)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def collide(self, second_session="s1"):
         self.assertEqual(note_ref("open", self.A, 0), note_ref("open", self.B, 0))

@@ -76,7 +76,7 @@ class Runs(StoreTest):
         return self.rows("SELECT result, command FROM test_runs")
 
     def test_schema_seven_has_both_tables(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 16)  # schema 16
         self.assertEqual(self.rows("SELECT COUNT(*) FROM test_runs"), [(0,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM pending_tests"), [(0,)])
 
@@ -98,7 +98,7 @@ class Runs(StoreTest):
             db.close()
             db = connection.connect(path)
             self.addCleanup(db.close)
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)  # schema 15
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16)  # schema 16
             self.assertEqual(
                 [
                     db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]

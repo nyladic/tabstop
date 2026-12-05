@@ -1476,7 +1476,7 @@ class SafeDisplay(CliTest):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn(
-            "This store is from a newer Tabstop (schema 999, and this one reads 15). Install the "
+            "This store is from a newer Tabstop (schema 999, and this one reads 16). Install the "
             "matching Tabstop, or move this file aside to start a new store.",
             " ".join(result.stderr.split()),
         )

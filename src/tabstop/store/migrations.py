@@ -389,6 +389,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (13, upgrade_13),
         (14, upgrade_14),
         (15, upgrade_15),
+        (16, upgrade_16),
     )
     for until, step in later:
         if due(until):
@@ -477,6 +478,38 @@ def upgrade_15(db: sqlite3.Connection) -> None:
     for statement in TODO_TABLES:
         db.execute(statement)
     db.execute("PRAGMA user_version = 15")
+
+
+def upgrade_16(db: sqlite3.Connection) -> None:
+    """Schema 15 to 16, inside the caller's transaction: note IDs go from a letter and 8 hex to a
+    letter and 14 hex of the same sha1. No table changes and no note is dropped.
+
+    A note's ref is rewritten only when it is that note's own old ID, so a hand-edited row stays as
+    it was. An action or saved-report row follows only when exactly one note held its old ID.
+    """
+    import hashlib
+
+    from tabstop.core.notes import LEGACY_HEX, REF_HEX
+
+    renamed: dict[str, set[str]] = {}
+    for row in db.execute("SELECT session, event_ref, position, ref FROM note_rows").fetchall():
+        old = row["ref"]
+        full = hashlib.sha1(f"{row['event_ref']}\0{row['position']}".encode()).hexdigest()
+        if len(old) == 1 + LEGACY_HEX and old[1:] == full[:LEGACY_HEX]:
+            new = old[0] + full[:REF_HEX]
+            db.execute(
+                "UPDATE note_rows SET ref = ? WHERE session = ? AND event_ref = ? AND position = ?",
+                (new, row["session"], row["event_ref"], row["position"]),
+            )
+            renamed.setdefault(old, set()).add(new)
+    for old, news in renamed.items():
+        if len(news) == 1:
+            new = next(iter(news))
+            db.execute("UPDATE actions SET ref = ? WHERE ref = ?", (new, old))
+            db.execute(
+                "UPDATE report_deps SET value = ? WHERE kind = 'note' AND value = ?", (new, old)
+            )
+    db.execute("PRAGMA user_version = 16")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

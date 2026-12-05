@@ -38,7 +38,7 @@ NOTE_INSTRUCTION = (
     "`tabstop rule:` what must always or never be done from now on.\n"
     "If a note Tabstop has shown you already says it, write nothing. When a note changes "
     "one, add its id, as in `tabstop decided: what, because why, was: <id>`. Use only an ID"
-    " Tabstop has shown you.\n"
+    " Tabstop has shown you, copied whole (a letter and 14 hex).\n"
     "After the type, write one short plain sentence of about 12 words at most, with no "
     "colons or semicolons. Two facts are two notes. Keep the name, number or file that "
     "matters.\n"

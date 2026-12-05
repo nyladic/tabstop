@@ -79,7 +79,7 @@ COMMANDS = {
         "read the whole turn a message belongs to",
         "Print the whole turn a message from search belongs to, without tool calls, and the "
         "command that resumes its session.",
-        "tabstop show d1a2b3c4d",
+        "tabstop show d1a2b3c4d5e6f70",
     ),
     "todo": (
         "a small to-do list for a project",
@@ -121,18 +121,18 @@ COMMANDS = {
     "forget": (
         "a note is wrong",
         "Hide a wrong note and undo what it did. Its record stays, so unforget can bring it back.",
-        "tabstop forget d1a2b3c4d",
+        "tabstop forget d1a2b3c4d5e6f70",
     ),
     "unforget": (
         "bring a forgotten note back",
         "Bring a forgotten note back, along with what it did.",
-        "tabstop unforget d1a2b3c4d",
+        "tabstop unforget d1a2b3c4d5e6f70",
     ),
     "erase": (
         "remove a note's text for good",
         "Remove a note's or message's text from Tabstop's store for good, with every note "
         "written in the same message. This cannot be undone.",
-        "tabstop erase d1a2b3c4d",
+        "tabstop erase d1a2b3c4d5e6f70",
     ),
 }
 

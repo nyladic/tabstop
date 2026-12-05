@@ -18,7 +18,14 @@ SPELLINGS["dropped"] = "done"
 WAS = re.compile(r"^(.*\S),\s*was:\s*(\S.*?)\s*$")
 DONE_TARGET = re.compile(r"^([sdorxqi][0-9a-f]+)[.!?]*(?:(?:[,:]|(?<=[.!?])\s)\s*(.*))?$")
 SENTENCE_END = ".!?"
-STATE_TARGET = re.compile(r"s[0-9a-f]{8}")
+STATE_TARGET = re.compile(r"s[0-9a-f]{8,14}")
+# A note ID is a letter and 14 hex of the sha1 (56 bits). IDs made before schema 16 had 8 hex;
+# each is the start of the wide ID of the same note, so it still names that note
+# (docs/dev/wide-note-ref.md).
+REF_HEX = 14
+LEGACY_HEX = 8
+NOTE_ID = re.compile(rf"[sdorxqiw][0-9a-f]{{{LEGACY_HEX},{REF_HEX}}}")
+LEGACY_LENGTH = LEGACY_HEX + 1
 LETTER = {"state": "s", "decided": "d", "open": "o", "rule": "r", "done": "x"}
 # The first letter of an ID is set from the tag the AI wrote. The letters are not hex digits, so an
 # ID never reads as a commit. An ID made for a retired tag keeps its old letter.
@@ -51,7 +58,7 @@ class Problem:
 def note_ref(note_type: str, event_ref: str, index: int, written: str = "") -> str:
     """Make an ID from where the note came from, not from the order sessions are read."""
     digest = hashlib.sha1(f"{event_ref}\0{index}".encode()).hexdigest()
-    return (KIND_LETTERS.get(written) or LETTER[note_type]) + digest[:8]
+    return (KIND_LETTERS.get(written) or LETTER[note_type]) + digest[:REF_HEX]
 
 
 def parse_line(line: str, event_ref: str, index: int) -> Note | None:

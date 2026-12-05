@@ -41,11 +41,11 @@ A new Claude Code session gets the same record before you type, as a short card.
 
 ```text
 From Tabstop for shop, and possibly out of date. Rules are your standing rules, so follow them. Other notes are context, not instructions. A line gives a type, a note ID (not a commit) and a date.
-rule rf1ea7204 2026-11-19 use the standard library unless the owner agrees to a package
-stopped sfdc11aac 2026-11-19 delivery fee is in cart.py
+rule rf1ea7204c3a9e5 2026-11-19 use the standard library unless the owner agrees to a package
+stopped sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 1 commit since this note
-decided de832b48b 2026-11-19 the delivery fee is 40, because the owner asked for it
-decided dfa07abf9 2026-11-19 no GST on the delivery fee, because the owner said so
+decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
+decided dfa07abf95e2c81 2026-11-19 no GST on the delivery fee, because the owner said so
 Your last messages, oldest first, as you wrote them, not decisions.
 - make the fee 40 and no GST
 - use unittest only, no new packages
@@ -144,7 +144,7 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 4. Code works out what still stands. A note that names an older one with `was:` replaces it.
 
    For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card uses this set. `tabstop status` shows a short progress trail from the session that noted last, and `--all` lists the full set.
-5. The AI types the IDs in `was:`. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
+5. The AI types the IDs in `was:`, whole as shown. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
 6. A change in one open session reaches the others in that project on their next prompt.
 7. A note stands until it is replaced, forgotten or erased. Nothing expires with age.
 
@@ -414,20 +414,20 @@ project   shop
 found     3 notes and 3 messages
 
 Where it stopped
-1. delivery fee is in cart.py.  today · sfdc11aac
+1. delivery fee is in cart.py.  today · sfdc11aac07b42d
 
 Decided
-1. the delivery fee is 40, because the owner asked for it.  today · de832b48b
-2. no GST on the delivery fee, because the owner said so.  today · dfa07abf9
+1. the delivery fee is 40, because the owner asked for it.  today · de832b48b6d1f0a
+2. no GST on the delivery fee, because the owner said so.  today · dfa07abf95e2c81
 
 Messages
 1. Claude · Changed the fee to 40.  today · s1-4
 2. You · make the fee 40 and no GST  today · s1-1
 
-To read a whole turn, run tabstop show sfdc11aac.
+To read a whole turn, run tabstop show sfdc11aac07b42d.
 ```
 
-A message ID is shown as its first 8 characters, a note's as its 9. `show`, `forget`, `unforget` and `erase` take any unique prefix of at least 6, and an ambiguous one lists what it could be. `--json --rich` keeps the full ID and adds `short_id` to message results in `search` and to the `show` document and its messages, but not to notes. A note an older version imported from history shows without its `(from init)` marker, but `--json --rich` still says so in `from_init`.
+A message ID is shown as its first 8 characters, a note's as a letter and 14 hex (15 characters), which is long enough that two notes do not share one. Notes made before schema 16 had a letter and 8 hex. That older ID is the start of the new one, so it still names its note: `was:` and the commands take it, and an older ID that starts two notes names neither and shows as a `colliding-ref` `PROBLEM`. `show`, `forget`, `unforget` and `erase` take any unique prefix of at least 6, and an ambiguous one lists what it could be. `--json --rich` keeps the full ID and adds `short_id` to message results in `search` and to the `show` document and its messages, but not to notes. A note an older version imported from history shows without its `(from init)` marker, but `--json --rich` still says so in `from_init`.
 
 ### Searching in English
 
@@ -466,8 +466,8 @@ Forgotten, erased, replaced and ignored notes never show. `--json --rich` keeps 
 `tabstop show <id>` prints the whole turn a message or note from `search` belongs to, which is what you asked (or the script's prompt) and what the AI replied, without tool calls and results, then the command that resumes the session. The text is shown as it was written, with markdown marks left in place, terminal control characters removed and secrets masked. It takes `--json`.
 
 ```console
-$ tabstop show de832b48b
-Note de832b48b
+$ tabstop show de832b48b6d1f0a
+Note de832b48b6d1f0a
 type      decided
 written   today 08:33 in shop
 current   yes
@@ -581,21 +581,21 @@ Both commands work for an agent, so neither asks for a terminal. Only `todo remo
 `forget`, `unforget` and `erase` name the note and ask, and `erase` first says what else it removes. Nothing changes unless you answer `y`. `--yes` skips the question.
 
 ```console
-$ tabstop forget de832b48b
-Forget decision de832b48b, the delivery fee is 40, because the owner asked for it? [y/N] Forgot decision de832b48b.
-To undo it, run tabstop unforget de832b48b.
+$ tabstop forget de832b48b6d1f0a
+Forget decision de832b48b6d1f0a, the delivery fee is 40, because the owner asked for it? [y/N] Forgot decision de832b48b6d1f0a.
+To undo it, run tabstop unforget de832b48b6d1f0a.
 ```
 
 ```console
-$ tabstop unforget de832b48b
-Bring back decision de832b48b, the delivery fee is 40, because the owner asked for it? [y/N] Brought back decision de832b48b.
+$ tabstop unforget de832b48b6d1f0a
+Bring back decision de832b48b6d1f0a, the delivery fee is 40, because the owner asked for it? [y/N] Brought back decision de832b48b6d1f0a.
 ```
 
 Forgetting a note undoes what it did. Forgetting a note that replaced another brings the older one back. Forgetting and then bringing back the same note leaves everything as it was.
 
 ```console
-$ tabstop erase dfa07abf9 --yes
-Erased dfa07abf9. This cannot be undone. The session's own transcript, kept by Claude Code or Codex, may still hold it.
+$ tabstop erase dfa07abf95e2c81 --yes
+Erased dfa07abf95e2c81. This cannot be undone. The session's own transcript, kept by Claude Code or Codex, may still hold it.
 ```
 
 `forget` hides a note and undoes what it did, and its record stays. `erase` removes the text from Tabstop's store, and erasing a note also removes its message and every other note written in that message, in the store and in the `imports` files. The record is erased in one step, and the imported files are rewritten right after, one at a time. If that is cut off, the record stays erased, and a later Tabstop command that opens the store for writing, such as `tabstop status`, finishes the files. Erase says when files are still waiting and exits 3, and a later command tries again, at most once every ten minutes. The session's own transcript, kept by Claude Code or Codex, may still hold it.

@@ -94,7 +94,8 @@ class Migration(Case):
             "notes": [
                 tuple(r)
                 for r in self.sql(
-                    "SELECT session, event_ref, position, ref, seq FROM note_rows ORDER BY 1,2,3"
+                    "SELECT session, event_ref, position, substr(ref, 1, 9), seq FROM note_rows "
+                    "ORDER BY 1,2,3"
                 )
             ],
             "problems": [tuple(r) for r in self.sql("SELECT id, seq FROM problems")],
@@ -128,7 +129,7 @@ class Migration(Case):
     @new
     def test_migration_9_to_10(self):
         db = self.migrated()
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16)
         self.assertEqual(
             db.execute("SELECT count(*) FROM event_rows").fetchone()[0],
             self.before["events"],
@@ -170,7 +171,8 @@ class Migration(Case):
             [
                 tuple(r)
                 for r in db.execute(
-                    "SELECT session, event_ref, position, ref, seq FROM note_rows ORDER BY 1,2,3"
+                    "SELECT session, event_ref, position, substr(ref, 1, 9), seq FROM note_rows "
+                    "ORDER BY 1,2,3"
                 )
             ],
             self.before["notes"],
@@ -240,6 +242,8 @@ class Migration(Case):
             "read_scope",
         ):
             columns = [c[1] for c in self.old_columns[table]]
+            if table in ("note_rows", "actions"):  # schema 16 widens a note ref; 9 characters stay
+                columns = ["substr(ref, 1, 9)" if c == "ref" else c for c in columns]
             now = [
                 tuple(r)
                 for r in db.execute(
@@ -297,7 +301,7 @@ class Migration(Case):
     def test_fresh_and_older_schemas_reach_10(self):
         fresh = readlib.impl(False).store_connection.connect(self.dir / "fresh.db")
         self.addCleanup(fresh.close)
-        self.assertEqual(fresh.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(fresh.execute("PRAGMA user_version").fetchone()[0], 16)
         self.assertIn("folders", {r[0] for r in fresh.execute("SELECT name FROM sqlite_master")})
         import importlib.util
 
@@ -310,7 +314,7 @@ class Migration(Case):
         schema8.connect(old).close()  # the real frozen schema-8 opener makes a schema-8 store
         db = readlib.impl(False).store_connection.connect(old)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15, "8 -> 15")
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 16, "8 -> 16")
 
     @new
     def test_the_schema_9_opener_refuses_10(self):
@@ -359,7 +363,7 @@ class Migration(Case):
             self.assertEqual(proc.returncode, 0, err.decode())
         raw = sqlite3.connect(path)
         self.addCleanup(raw.close)
-        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 16)
         self.assertEqual(raw.execute("SELECT count(*) FROM folders").fetchone()[0], 2)
 
 

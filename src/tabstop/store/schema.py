@@ -1,8 +1,9 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 # The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
 # which no contract call reads, so a contract read need not wait for a plain command to upgrade.
+# 15 to 16 only widens note IDs, and an older ID is the start of the wide one, so it still reads.
 READABLE_FROM = 14
 
 

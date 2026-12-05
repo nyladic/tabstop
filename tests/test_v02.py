@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tabstop.core.projects as tabstop_projects
 from fake import START, FakeSession
 from fake import seed as fake_seed
+from tabstop.core import notes as notes_module
 from tabstop.core import view as tabstop_view
 from tabstop.core.notes import note_ref
 from tabstop.store import actions, connection, errors, reader
@@ -119,6 +121,7 @@ class Preview(Store):
             [(ref, "forgotten", "standing")],
         )
 
+    @mock.patch.object(notes_module, "REF_HEX", 8)  # the pair collides on the old 8 hex only
     def test_an_unknown_or_shared_id_is_refused_before_any_preview(self):
         A, B = "collision-fixture-16606", "collision-fixture-63509"
         fake = FakeSession(self.root, "s", cwd="/work/alpha")
