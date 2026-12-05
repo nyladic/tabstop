@@ -77,6 +77,12 @@ class Name(unittest.TestCase):
         text = [line for line in lines[:10] if line and not line.startswith(("[![", "!["))]
         self.assertEqual(text[:2], [HEADLINE, PITCH])  # badges may sit between
 
+    def test_a_blank_line_ends_the_logo_html_block(self):
+        # GitHub keeps every line up to the next blank one inside an HTML block, so without it the
+        # tagline and badges after </h1> showed as raw text (5 December 2026).
+        readme = (ROOT / "README.md").read_text()
+        self.assertTrue(readme.startswith(LOGO + "\n\n" + HEADLINE + "\n\n[!["))
+
     def test_the_logo_files_name_the_product(self):
         for name in ("logo-light.svg", "logo-dark.svg"):
             svg = (ROOT / "docs" / name).read_text()
