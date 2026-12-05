@@ -9,8 +9,7 @@ except ModuleNotFoundError:
 
 import json
 
-from fakesync import Age
-from synckit import PASSPHRASE, SyncCase
+from synckit import PASSPHRASE, SyncCase, age
 
 # built from parts at run time, so no secret-shaped literal sits in the source (L15)
 KEY = "pass" + "word"
@@ -57,7 +56,7 @@ class Privacy(SyncCase):
         out = self.a.dir / "o.tsb"
         done = self.a.run("export", "shop", "-o", str(out), "--passphrase-file", str(pass_file))
         self.assertRan(done)
-        body = Age().decrypt(out.read_bytes(), PASSPHRASE).decode()
+        body = age().decrypt(out.read_bytes(), PASSPHRASE).decode()
         for leaked in (SECRET_A, TOKEN, AWS, ACCOUNT, HOME_PATH, MESSAGE, TASK, "quokka"):
             self.assertNotIn(leaked, body)
         for never in (

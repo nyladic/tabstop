@@ -157,10 +157,11 @@ def export(db, options) -> None:
 def refused() -> None:
     """End with the fixed sentence for the kind of refusal being handled."""
     kind = sys.exc_info()[0]
-    problem = {
+    names: dict[object, str] = {
         bundle.TooHeavy: bundle.HEAVY,
         bundle.Newer: bundle.NEWER,
-    }.get(kind, bundle.CANNOT_OPEN)
+    }
+    problem = names.get(kind, bundle.CANNOT_OPEN)
     fail(problem, NOTHING, code=1)
 
 

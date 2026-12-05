@@ -10,8 +10,7 @@ except ModuleNotFoundError:
 import subprocess
 import sys
 
-from fakesync import Age
-from synckit import PASSPHRASE, ROOT, SyncCase, forge, note_item
+from synckit import PASSPHRASE, ROOT, SyncCase, age, forge, note_item
 
 
 class Store(SyncCase):
@@ -19,7 +18,7 @@ class Store(SyncCase):
         self.b.say(self.shop_b, "Hello.\ntabstop state: B has started")
         self.b.read()
         bundle = self.b.dir / f"forged{len(list(self.b.dir.glob('forged*')))}.tsb"
-        bundle.write_bytes(Age().encrypt(forge(makers), PASSPHRASE))
+        bundle.write_bytes(age().encrypt(forge(makers), PASSPHRASE))
         return self.assertRan(self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n"))
 
     def test_rebuild_keeps_what_a_bundle_brought(self):
@@ -72,7 +71,7 @@ class Store(SyncCase):
         self.b.read()
         before = self.b.digest()
         bundle = self.b.dir / "liar.tsb"
-        bundle.write_bytes(Age().encrypt(forge([liar]), PASSPHRASE))
+        bundle.write_bytes(age().encrypt(forge([liar]), PASSPHRASE))
         done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cannot be opened", done.stderr)

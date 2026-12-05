@@ -52,6 +52,18 @@ BOOT = (
 )
 
 
+def age():
+    """The module that writes and reads bundles in the tests: the real one when
+    TABSTOP_TEST_SYNC=real, otherwise the fake."""
+    if REAL:
+        from tabstop.sync import cipher
+
+        return cipher.get()
+    from fakesync import Age
+
+    return Age()
+
+
 def have_cryptography() -> bool:
     try:
         import cryptography  # noqa: F401
@@ -245,13 +257,27 @@ def forge(items, *, device_seed=b"\x05" * 32, remote="github.com/o/shop", name="
     item shape a real store would not export. Returns the plaintext body."""
     import base64
 
-    from fakesync import Signer
+    if REAL:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519
 
-    seed, public = (
-        Signer.generate()
-        if device_seed is None
-        else (device_seed, hashlib.sha256(b"pub" + device_seed).digest())
-    )
+        from tabstop.sync import signing
+
+        Signer = signing.Real
+        seed = device_seed if device_seed is not None else Signer.generate()[0]
+        public = (
+            ed25519.Ed25519PrivateKey.from_private_bytes(seed)
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+    else:
+        from fakesync import Signer
+
+        seed, public = (
+            Signer.generate()
+            if device_seed is None
+            else (device_seed, hashlib.sha256(b"pub" + device_seed).digest())
+        )
     device = base64.b32encode(hashlib.sha256(public).digest()[:16]).decode().lower().rstrip("=")
     body = {
         "format": "tabstop-bundle",

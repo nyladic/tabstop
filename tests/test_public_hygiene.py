@@ -185,7 +185,7 @@ CLASSES = {
         {"NOTICE", "pyproject.toml", "tests/test_name.py", "tests/test_public_hygiene.py"},
     ),
 }
-SKIP_SUFFIX = (".gif", ".cast")
+SKIP_SUFFIX = (".gif", ".cast", ".tsb")  # .tsb: an encrypted bundle, binary
 
 
 def tracked(legacy=False):

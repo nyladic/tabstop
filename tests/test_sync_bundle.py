@@ -8,13 +8,16 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 
 import json
+import os
 import re
+import shutil
 import unittest
 from pathlib import Path
 
 from synckit import PASSPHRASE, REAL, SyncCase, have_cryptography, refs_of
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+DATA = FIXTURES.parent / "data"
 SENTENCE = "That file cannot be opened"  # the one fixed sentence every refusal says
 
 
@@ -362,7 +365,10 @@ class Golden(SyncCase):
         self.b.say(self.shop_b, "Hello.\ntabstop state: B has started")
         self.b.read()
         bundle = self.b.dir / "golden.tsb"
-        bundle.write_bytes(age.encrypt(self.golden(), PASSPHRASE))
+        if REAL:  # the frozen file, written once by the real module and opened as it is
+            bundle.write_bytes((DATA / "golden-bundle.tsb").read_bytes())
+        else:
+            bundle.write_bytes(age.encrypt(self.golden(), PASSPHRASE))
         done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n", real_sign=True)
         self.assertRan(done)
         refs = refs_of(self.b)
@@ -395,11 +401,55 @@ class Golden(SyncCase):
 
 @unittest.skipUnless(REAL, "needs the real age module: TABSTOP_TEST_SYNC=real")
 class RealAge(Export):
+    def test_frozen_golden_file_opens_to_the_golden_body(self):
+        from tabstop.sync import age
+
+        frozen = (DATA / "golden-bundle.tsb").read_bytes()
+        self.assertEqual(age.decrypt(frozen, PASSPHRASE), self.golden())
+
+    def golden(self) -> bytes:
+        return (FIXTURES / "golden-bundle-body.json").read_bytes()
+
     def test_bundle_is_a_valid_age_file(self):
         self.seed_notes()
         done, out = self.export()
         self.assertRan(done)
         self.assertTrue(out.read_bytes().startswith(b"age-encryption.org/v1\n-> scrypt "))
+
+
+@unittest.skipUnless(
+    REAL and shutil.which("age") and hasattr(os, "fork"),
+    "needs TABSTOP_TEST_SYNC=real and the age tool on PATH",
+)
+class AgeTool(Export):
+    """The age command opens what an export writes and what the frozen golden file holds."""
+
+    def test_age_opens_an_exported_bundle(self):
+        from test_sync_age import pty_run
+
+        self.seed_notes()
+        done, out = self.export()
+        self.assertRan(done)
+        code, shown = pty_run(
+            ["age", "-d", "-o", "plain.json", out.name], PASSPHRASE, str(out.parent)
+        )
+        self.assertEqual(code, 0, shown)
+        body = json.loads((out.parent / "plain.json").read_bytes())
+        self.assertEqual(body["format"], "tabstop-bundle")
+        self.assertTrue(body["items"])
+
+    def test_age_opens_the_frozen_golden_file(self):
+        from test_sync_age import pty_run
+
+        shutil.copy(DATA / "golden-bundle.tsb", self.a.dir / "golden.tsb")
+        code, shown = pty_run(
+            ["age", "-d", "-o", "plain.json", "golden.tsb"], PASSPHRASE, str(self.a.dir)
+        )
+        self.assertEqual(code, 0, shown)
+        self.assertEqual((self.a.dir / "plain.json").read_bytes(), self.golden())
+
+    def golden(self) -> bytes:
+        return (FIXTURES / "golden-bundle-body.json").read_bytes()
 
 
 if __name__ == "__main__":

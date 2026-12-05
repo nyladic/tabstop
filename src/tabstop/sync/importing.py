@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from tabstop.core import todorules
 from tabstop.core.clip import stored
-from tabstop.core.notes import KIND_LETTERS, LETTER
+from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
 from tabstop.store import actions as store_actions
 from tabstop.store import peer
@@ -60,7 +60,7 @@ SHAPES = {
     "tombstone": TOMBSTONE_FIELDS,
     "todo": TODO_FIELDS,
 }
-REF = re.compile(r"^[sdorxqiw][0-9a-f]{8}$")
+REF = re.compile(rf"^[sdorxqiw][0-9a-f]{{{REF_HEX}}}$")
 TODO_ID = re.compile(r"^t[0-9a-f]{8}$")
 HEX = re.compile(r"^[0-9a-f]{64}$")
 ACTIONS = ("forget", "unforget", "done", "reopen")
@@ -131,7 +131,7 @@ def _check_note(found: dict) -> dict:
         raise Refused
     if found["key"] != note_key(event_ref, position):
         raise Refused
-    digest = hashlib.sha1(f"{event_ref}\0{position}".encode()).hexdigest()[:8]
+    digest = hashlib.sha1(f"{event_ref}\0{position}".encode()).hexdigest()[:REF_HEX]
     if found["ref"][1:] != digest or found["ref"][0] not in LETTERS:
         raise Refused
     for name in ("text", "named", "target", "target_key", "at"):

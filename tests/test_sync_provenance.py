@@ -7,8 +7,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 
 
-from fakesync import Age
-from synckit import PASSPHRASE, SyncCase, forge, note_item
+from synckit import PASSPHRASE, SyncCase, age, forge, note_item
 
 
 class Provenance(SyncCase):
@@ -16,7 +15,7 @@ class Provenance(SyncCase):
         self.b.say(self.shop_b, "Hello.\ntabstop state: B has started")
         self.b.read()
         bundle = self.b.dir / "forged.tsb"
-        bundle.write_bytes(Age().encrypt(forge(makers), PASSPHRASE))
+        bundle.write_bytes(age().encrypt(forge(makers), PASSPHRASE))
         return self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n")
 
     def test_foreign_rule_is_a_suggestion_until_accepted(self):
