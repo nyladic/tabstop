@@ -1,0 +1,135 @@
+"""Writes for what a bundle from another machine brings. Each function is one step of an import,
+run inside the import's one write transaction."""
+
+import sqlite3
+from itertools import groupby
+
+from tabstop.core.notes import Note
+from tabstop.core.projects import project_id
+from tabstop.ingest.transcript import Event
+
+from .ingest import add_notes, insert_event
+from .sources import Stamp
+
+PREFIX = "imp-"
+COLON = chr(58)  # the note line is syntax, not a sentence of ours
+
+
+def session_of(device: str) -> str:
+    return PREFIX + device[:8]
+
+
+def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: str) -> None:
+    """Store notes as replies of a session named for the device they came from, so every reader
+    treats them like any note. A note keeps the ID it had, since that is made from where it was
+    written, not from where it was stored. Where each came from is kept in peer_notes."""
+    project = project_id(root)
+    db.execute("INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)", (root, project))
+    stamp = Stamp(db, len(notes) + 1)
+    ordered = sorted(notes, key=lambda item: (item["origin"]["device"], item["event_ref"]))
+    for (device, event_ref), group in groupby(
+        ordered, key=lambda item: (item["origin"]["device"], item["event_ref"])
+    ):
+        group_list = sorted(group, key=lambda item: item["position"])
+        session = session_of(device)
+        turn = db.execute(
+            "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
+        ).fetchone()[0]
+        lines = [f"tabstop {item['type']}{COLON} {item['text']}" for item in group_list]
+        event = Event(
+            ref=event_ref,
+            who="ai",
+            how="reply",
+            text="\n".join(lines),
+            at=group_list[0]["at"],
+            byte=0,
+            cwd=root,
+            root=root,
+            turn=turn,
+        )
+        cursor = insert_event(db, session, event, project, False, stamp)
+        db.execute(
+            "INSERT INTO events_search (rowid, text) VALUES (?, ?)", (cursor.lastrowid, event.text)
+        )
+        parsed = [
+            Note(
+                item["ref"],
+                item["named"],
+                item["type"],
+                item["text"],
+                item["target"],
+                item["position"],
+            )
+            for item in group_list
+        ]
+        add_notes(db, session, event_ref, project, event.at, parsed, set())
+        for item in group_list:
+            _remember(db, item, project, "stored", received)
+    stamp.flush()
+
+
+def _remember(db, item: dict, project: str, state: str, received: str, text: str = "") -> None:
+    """One row of provenance. The text is kept only for a suggestion: a stored note's text is in
+    note_rows, where an erase reaches it."""
+    origin = item["origin"]
+    db.execute(
+        "INSERT OR IGNORE INTO peer_notes (key, ref, project, named, type, text, target, "
+        "target_key, at, origin_device, origin_tool, origin_session, received_at, state) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            item["key"],
+            item["ref"],
+            project,
+            item["named"] if state != "stored" else "",
+            item["type"],
+            text,
+            item["target"] if state != "stored" else "",
+            item["target_key"],
+            item["at"],
+            origin["device"],
+            origin["tool"],
+            origin["session"],
+            received,
+            state,
+        ),
+    )
+
+
+def suggest_rule(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:
+    """Keep a rule from a bundle as a suggestion. It is not a note, so no card and no status shows
+    it as a rule until its owner accepts it here."""
+    _remember(db, item, project, "suggested", received, item["text"])
+
+
+def store_todo(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:
+    db.execute(
+        "INSERT INTO todos (id, project, text, who, added_at, touched_at, done_at) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (
+            item["id"],
+            project,
+            item["text"],
+            item["who"],
+            item["added_at"],
+            item["touched_at"],
+            item["done_at"],
+        ),
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO peer_todos (id, origin_device, received_at) VALUES (?,?,?)",
+        (item["id"], item["origin"]["device"], received),
+    )
+
+
+def update_todo(db: sqlite3.Connection, project: str, item: dict) -> None:
+    db.execute(
+        "UPDATE todos SET text = ?, who = ?, touched_at = ?, done_at = ? "
+        "WHERE id = ? AND project = ?",
+        (item["text"], item["who"], item["touched_at"], item["done_at"], item["id"], project),
+    )
+
+
+def mark_accepted(db: sqlite3.Connection, ref: str) -> None:
+    db.execute(
+        "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND state = 'suggested'", (ref,)
+    )

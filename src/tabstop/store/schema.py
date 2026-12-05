@@ -1,6 +1,6 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 # The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
 # which no contract call reads, so a contract read need not wait for a plain command to upgrade.
 # 15 to 16 only widens note IDs, and an older ID is the start of the wide one, so it still reads.
@@ -339,6 +339,24 @@ AGENT_INDEXES = (
     "CREATE INDEX IF NOT EXISTS agent_runs_time ON agent_runs (project, last_at)",
     "CREATE INDEX IF NOT EXISTS agent_runs_spawn ON agent_runs (session, spawn_ref)",
     "CREATE INDEX IF NOT EXISTS agent_edits_event ON agent_edits (event_ref)",
+)
+
+
+# What came from another machine's bundle, kept apart from what this machine read. `peer_notes` says
+# where each imported note came from (a claim: anyone with the bundle's passphrase can write one),
+# and holds the text only of a rule that is still a suggestion. `peer_todos` says which imported
+# to-do ID came from which device, so an ID two devices happened to pick is never merged. Neither
+# is derived, so a rebuild keeps both. Made at schema 17: 16 belongs to the wide note ID branch.
+PEER_TABLES = (
+    "CREATE TABLE IF NOT EXISTS peer_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
+    "project TEXT NOT NULL, named TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, "
+    "text TEXT NOT NULL DEFAULT '', target TEXT NOT NULL DEFAULT '', "
+    "target_key TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, origin_device TEXT NOT NULL, "
+    "origin_tool TEXT NOT NULL, origin_session TEXT NOT NULL, received_at TEXT NOT NULL, "
+    "state TEXT NOT NULL CHECK (state IN ('stored', 'suggested', 'accepted')))",
+    "CREATE INDEX IF NOT EXISTS peer_notes_ref ON peer_notes (ref)",
+    "CREATE TABLE IF NOT EXISTS peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
+    "received_at TEXT NOT NULL)",
 )
 
 

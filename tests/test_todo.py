@@ -356,7 +356,7 @@ class Store(TodoTest):
         upgraded = connection.connect(self.db_path)
         self.addCleanup(upgraded.close)
         self.assertEqual([tuple(r) for r in upgraded.execute("PRAGMA table_info(todos)")], want)
-        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 16)
+        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 17)
 
 
 class Review(TodoTest):

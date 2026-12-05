@@ -162,7 +162,7 @@ Commands are stored with leading environment settings and some secret-looking va
 
 Every command answers `--help`, and `tabstop help <command>` prints the same. A mistyped command or flag gets a `Did you mean` line. Colour appears only in a real terminal, and `NO_COLOR` turns it off. Put `--` before a word, folder or name that starts with a dash, as in `tabstop search -- --global` or `tabstop install -- -odd`.
 
-`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
+`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget`, `erase`, `export`, `import` and `accept` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
@@ -174,6 +174,10 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
 - `tabstop todo [add|done|reopen|edit|remove]`: a small to-do list for a project, kept by commands only (see [todo and add](#todo-and-add))
 - `tabstop add [now|decided|rule] "text"`: record a status note by command, for a fact no session wrote down
+- `tabstop export [project]`: write one project's notes, rules, erases and to-do items to an encrypted file for another machine (see [export and import](#export-and-import))
+- `tabstop import <file>`: read that file into the project here with the same git remote, after you type yes
+- `tabstop rules [project]`: list the rules that came from a file, which are suggestions
+- `tabstop accept <id>`: make one suggested rule a standing rule of its project, on this machine only
 - `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
@@ -575,6 +579,31 @@ Added now s2b81f0c4 to shop.
 ```
 
 Both commands work for an agent, so neither asks for a terminal. Only `todo remove` asks, and with no terminal it changes nothing unless `--yes` is given.
+
+### export and import
+
+`tabstop export [project] [-o file]` writes one project's notes, rules, erases and to-do items to an encrypted file, and `tabstop import <file>` reads it on another machine. No network is used and no model is called. The file is an age file in passphrase mode. Install the optional extra first with `pip install 'tabstop[sync]'`, which adds the `cryptography` package for the keys and the cipher.
+
+```console
+$ tabstop export shop
+Exported shop to tabstop-2026-12-05.tsb.
+3 notes, 1 rule, 0 erases and 2 to-do items.
+The passphrase is 4f0a-91c2-be77-0d3a-6c15-e8f2
+$ tabstop import tabstop-2026-12-05.tsb
+Passphrase?
+It maps to shop at ~/code/shop.
+Importing adds 3 notes, 1 rule as a suggestion, 0 erases and 2 to-do items.
+Type yes to import it: yes
+```
+
+- The passphrase is made for you and printed once by default, as `--generate-passphrase` does. `--type-passphrase` asks for one twice at the terminal, and `--passphrase-file <file>` reads one. A typed or file passphrase needs at least 12 characters, and an empty one is refused.
+- The default file name is `tabstop-` and the UTC date, so it names no project. `-o` chooses another. The file is made at mode 0600, an existing file is refused without `--overwrite`, and a cut-off write leaves no partial file.
+- The first export makes this device's signing key and key agreement key in a `sync` folder beside the store and says so. The body of the file is signed by that device, and what it says about where it came from is only a claim, because anyone with the passphrase can make a file.
+- A project is the same project on every machine when its normalized git remote is the same, whatever the path and however the remote is spelled. Import finds that project among those Tabstop is on for. A project with no remote, or one that does not match, needs `--project NAME`.
+- Import shows what it would add and waits for you to type `yes`. Anything else changes nothing. A file that cannot be opened, whether the passphrase is wrong, a byte is changed or the file is cut, is refused with one sentence and writes nothing. A file that asks for a work factor above 2^20 is refused before any work is done.
+- A note you erased stays erased. Import skips any note whose full key or ID is erased here and says how many, and a tombstone in a file erases here too, also for a note that arrives later.
+- Every rule in a file is a suggestion. `tabstop rules` lists them with where they say they came from, and `tabstop accept <id>` makes one a rule of that project on this machine only.
+- The file never holds message text, transcript offsets, inodes, folders or paths, test commands, agent tasks or problem details. Text is cleaned once, when the file is made and again when it is read.
 
 ### forget, unforget, erase
 

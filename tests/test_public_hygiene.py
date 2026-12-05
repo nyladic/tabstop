@@ -27,6 +27,7 @@ HEX_OK = {
     "d1a2b3c4d5e6f70",
     "d53edcf185cad09",
     "d53edcf18",
+    "ed25519",  # the name of the signature scheme, which is not an ID
     "aaaa1111",
     "abc123def",
     "bbbb2222",

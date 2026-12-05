@@ -162,7 +162,39 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
     add_reading_arguments(subs)
     add_action_arguments(subs)
     add_todo_arguments(subs)
+    add_transfer_arguments(subs)
     return parser, subs
+
+
+def add_transfer_arguments(subs: dict[str, Parser]) -> None:
+    """Add the options of export, import, rules and accept."""
+    export = subs["export"]
+    export.add_argument(
+        "project", nargs="?", help="the project's name, instead of the current folder's"
+    )
+    export.add_argument(
+        "-o", "--output", help="the file to write, tabstop- and today's date by default"
+    )
+    export.add_argument("--overwrite", action="store_true", help="replace the file if it exists")
+    ways = export.add_mutually_exclusive_group()
+    ways.add_argument(
+        "--generate-passphrase",
+        action="store_true",
+        help="make a passphrase and print it once (the default)",
+    )
+    ways.add_argument("--passphrase-file", help="read the passphrase from this file")
+    ways.add_argument(
+        "--type-passphrase", action="store_true", help="type a passphrase, twice, at the terminal"
+    )
+    load = subs["import"]
+    load.add_argument("file", help="the bundle file to import")
+    load.add_argument(
+        "--project", help="the project here it belongs to, when its remote cannot say"
+    )
+    load.add_argument("--passphrase-file", help="read the passphrase from this file")
+    subs["rules"].add_argument("project", nargs="?", help="the project's name")
+    subs["accept"].add_argument("id", help="the ID of a suggested rule")
+    subs["accept"].add_argument("--yes", action="store_true", help="skip the question")
 
 
 def add_todo_arguments(subs: dict[str, Parser]) -> None:
@@ -464,6 +496,10 @@ def refuse_while_off(db, command: str) -> None:
         "resume",
         "todo",
         "add",
+        "export",
+        "import",
+        "rules",
+        "accept",
     ):  # nothing was read, so nothing can be said
         if holds_notes(db):
             fail(KEPT, TURN_ON_AGAIN, code=2)
@@ -627,6 +663,10 @@ def run_command(db, command: str, options, as_json: bool) -> None:
         from tabstop.cli.commands import todo as todo_commands
 
         getattr(todo_commands, command)(db, options, as_json)
+    elif command in ("export", "import", "rules", "accept"):
+        from tabstop.cli.commands import transfer
+
+        getattr(transfer, "import_" if command == "import" else command)(db, options)
     elif command == "check":
         from tabstop.cli.commands.check import check
 

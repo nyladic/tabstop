@@ -57,6 +57,13 @@ Nyladic Labs makes three tools that work together.
 
 You are reading about Tabstop. Connect reads Tabstop and serves it to claude.ai and ChatGPT. Stanch adding its findings to Tabstop notes is planned.
 
+## Move to another machine
+
+1. Run `tabstop export shop` on the first machine. It writes one encrypted file and prints its passphrase once.
+2. Run `tabstop import <file>` on the second machine, in a clone with the same git remote. Type yes to confirm.
+3. Rules in the file arrive as suggestions. Run `tabstop rules`, then `tabstop accept <id>`.
+4. Run `pip install 'tabstop[sync]'` first. A note you erased stays erased, and messages and paths never go.
+
 ## Privacy
 
 1. Tabstop reads the conversations of the projects you install it for. Linked transcripts are not read.

@@ -33,6 +33,7 @@ from .schema import (
     NEW_COLUMNS_12,
     NEW_COLUMNS_13,
     NEW_COLUMNS_14,
+    PEER_TABLES,
     REPAIR_INDEXES,
     REPORT_SCHEMA,
     SCHEMA_2,
@@ -390,6 +391,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (14, upgrade_14),
         (15, upgrade_15),
         (16, upgrade_16),
+        (17, upgrade_17),
     )
     for until, step in later:
         if due(until):
@@ -510,6 +512,14 @@ def upgrade_16(db: sqlite3.Connection) -> None:
                 "UPDATE report_deps SET value = ? WHERE kind = 'note' AND value = ?", (new, old)
             )
     db.execute("PRAGMA user_version = 16")
+
+
+def upgrade_17(db: sqlite3.Connection) -> None:
+    """Schema 15 or 16 to 17, inside the caller's transaction: the tables for what a bundle from
+    another machine brought. Nothing that is read today changes, and every row stays."""
+    for statement in PEER_TABLES:
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 17")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

@@ -39,6 +39,7 @@ class Readme(unittest.TestCase):
         "Install",
         "First run",
         "Works with our other tools",
+        "Move to another machine",
         "Privacy",
         "Status and limits",
         "Updating",

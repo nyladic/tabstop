@@ -6,6 +6,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. Projects match by git remote, an erase stays final, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds two tables for what came from a file.
 - `tabstop update` runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, then prints the changelog sections between your old version and the new one. It says which manager it chose and why. When it cannot tell, it prints both commands and changes nothing. Why: updating meant knowing how you installed and then reading the changelog by hand. Tabstop still makes no network call, because the package manager downloads.
 - `src/tabstop/CHANGELOG.md` ships in the package, so the upgraded copy can print its own changes. Why: an installed copy had no changelog to read.
 - `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.

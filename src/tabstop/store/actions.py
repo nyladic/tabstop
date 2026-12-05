@@ -269,6 +269,7 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
         )
         db.execute("UPDATE event_rows SET text = '' WHERE ref = ?", (event_ref,))
         db.execute("DELETE FROM problems WHERE event_ref = ?", (event_ref,))
+    db.execute("UPDATE peer_notes SET text = '', target = '', named = '' WHERE ref = ?", (ref,))
     for event_ref in event_refs:
         db.execute(
             "UPDATE note_rows SET text = '', target = '', named = '' "

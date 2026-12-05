@@ -1,0 +1,270 @@
+"""Reading a verified bundle against this store: what it would add, what it must skip, and the
+writes that do it.
+
+The rules, in the order they bite.
+1. An erase here is final. A note whose ID or whose message is erased on this machine is skipped,
+   whatever the bundle says, and the preview says so.
+2. A tombstone in the bundle erases here, and the erase is kept, so a note that arrives later in
+   another bundle (or from a transcript) is skipped too.
+3. A rule from a bundle is a suggestion. It is never stored as a note.
+4. Notes are a union by their full key. A note already here is left as it is.
+5. Provenance is the bundle's claim, and every field is checked before it is trusted."""
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from tabstop.core import todorules
+from tabstop.core.clip import stored
+from tabstop.core.notes import KIND_LETTERS, LETTER
+from tabstop.core.textclean import admit
+from tabstop.store import actions as store_actions
+from tabstop.store import peer
+from tabstop.store.states import action_states, erased_refs
+from tabstop.sync.bundle import Refused
+from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
+
+NOTE_FIELDS = {
+    "kind",
+    "key",
+    "hlc",
+    "origin",
+    "ref",
+    "event_ref",
+    "position",
+    "type",
+    "named",
+    "text",
+    "target",
+    "target_key",
+    "at",
+}
+ACTION_FIELDS = {"kind", "key", "hlc", "origin", "ref", "action", "at"}
+TOMBSTONE_FIELDS = {"kind", "key", "hlc", "origin", "ref"}
+TODO_FIELDS = {
+    "kind",
+    "key",
+    "hlc",
+    "origin",
+    "id",
+    "text",
+    "who",
+    "added_at",
+    "touched_at",
+    "done_at",
+}
+SHAPES = {
+    "note": NOTE_FIELDS,
+    "action": ACTION_FIELDS,
+    "tombstone": TOMBSTONE_FIELDS,
+    "todo": TODO_FIELDS,
+}
+REF = re.compile(r"^[sdorxqiw][0-9a-f]{8}$")
+TODO_ID = re.compile(r"^t[0-9a-f]{8}$")
+HEX = re.compile(r"^[0-9a-f]{64}$")
+ACTIONS = ("forget", "unforget", "done", "reopen")
+MAX_EVENT_REF = 300
+LETTERS = {*LETTER.values(), *KIND_LETTERS.values()}
+
+
+@dataclass
+class Plan:
+    notes: list = field(default_factory=list)
+    rules: list = field(default_factory=list)
+    tombstones: list = field(default_factory=list)
+    actions: list = field(default_factory=list)
+    todos_new: list = field(default_factory=list)
+    todos_changed: list = field(default_factory=list)
+    skipped_erased: int = 0
+    already: int = 0
+    refused: int = 0
+    todos_skipped: int = 0
+
+
+def _text(value, limit: int = 4000) -> str:
+    if not isinstance(value, str) or len(value) > limit * 4:
+        raise Refused
+    return value
+
+
+def _origin(value) -> dict:
+    if not isinstance(value, dict) or set(value) != {"device", "tool", "session"}:
+        raise Refused
+    return {name: stored(_text(value[name], 200)) for name in ("device", "tool", "session")}
+
+
+def check_item(item) -> dict:
+    """One item of the body, with every field checked and the text cleaned again, or Refused. A
+    bundle is signed, not trusted: its ID must be the one its place makes, its key the one its
+    place makes, its text clean."""
+    if (
+        not isinstance(item, dict)
+        or item.get("kind") not in KINDS
+        or set(item) != SHAPES[item["kind"]]
+    ):
+        raise Refused
+    found = dict(item)
+    found["origin"] = _origin(item["origin"])
+    hlc = item["hlc"]
+    if not (isinstance(hlc, list) and len(hlc) == 3 and isinstance(hlc[0], int)):
+        raise Refused
+    if item["kind"] == "todo":
+        return _check_todo(found)
+    ref = _text(item["ref"], 20)
+    if not REF.match(ref) or not HEX.match(_text(item["key"], 80)):
+        raise Refused
+    if item["kind"] == "action" and item["action"] not in ACTIONS:
+        raise Refused
+    if item["kind"] == "action":
+        found["at"] = _text(item["at"], 80)
+    if item["kind"] == "note":
+        found = _check_note(found)
+    return found
+
+
+def _check_note(found: dict) -> dict:
+    event_ref, position = found["event_ref"], found["position"]
+    if not (isinstance(event_ref, str) and 0 < len(event_ref) <= MAX_EVENT_REF):
+        raise Refused
+    if not (isinstance(position, int) and 0 <= position < 1000) or found["type"] not in NOTE_TYPES:
+        raise Refused
+    if found["key"] != note_key(event_ref, position):
+        raise Refused
+    digest = hashlib.sha1(f"{event_ref}\0{position}".encode()).hexdigest()[:8]
+    if found["ref"][1:] != digest or found["ref"][0] not in LETTERS:
+        raise Refused
+    for name in ("text", "named", "target", "target_key", "at"):
+        found[name] = _text(found[name])
+    found["text"] = stored(clean_text(found["text"]))
+    found["named"] = stored(clean_text(found["named"]))
+    return found
+
+
+def _check_todo(found: dict) -> dict:
+    if not TODO_ID.match(_text(found["id"], 20)):
+        raise Refused
+    for name in ("text", "who", "added_at", "touched_at"):
+        found[name] = _text(found[name])
+    if found["done_at"] is not None:
+        found["done_at"] = _text(found["done_at"], 80)
+    found["text"], found["who"] = clean_text(found["text"]), clean_text(found["who"])
+    return found
+
+
+def plan_import(db, body: dict, project: str) -> Plan:
+    """What this bundle would do here, from checked items. Writes nothing."""
+    items = [check_item(item) for item in body["items"]]
+    plan = Plan()
+    erased = erased_refs(db)
+    present = {
+        (row["event_ref"], row["position"])
+        for row in db.execute("SELECT event_ref, position FROM note_rows")
+    } | {row["key"] for row in db.execute("SELECT key FROM peer_notes")}
+    local_todos = {
+        row["id"]: row for row in db.execute("SELECT id, project, touched_at FROM todos")
+    }
+    peer_todo = {row["id"]: row["origin_device"] for row in db.execute("SELECT * FROM peer_todos")}
+    held = set()
+    for item in items:
+        if item["kind"] == "note":
+            _plan_note(plan, item, erased, present)
+            held.add(item["ref"])
+        elif item["kind"] == "tombstone":
+            plan.tombstones.append(item)
+        elif item["kind"] == "action":
+            plan.actions.append(item)
+        else:
+            _plan_todo(plan, item, local_todos, peer_todo, project)
+    plan.actions = [one for one in plan.actions if one["ref"] in held or _known(db, one["ref"])]
+    plan.tombstones = [one for one in plan.tombstones if one["ref"] not in erased]
+    return plan
+
+
+def _known(db, ref: str) -> bool:
+    return (
+        db.execute("SELECT 1 FROM note_rows WHERE ref = ? LIMIT 1", (ref,)).fetchone() is not None
+    )
+
+
+def _plan_note(plan: Plan, item: dict, erased: set, present: set) -> None:
+    if item["ref"] in erased or item["event_ref"] in erased:
+        plan.skipped_erased += 1
+    elif (item["event_ref"], item["position"]) in present or item["key"] in present:
+        plan.already += 1
+    elif item["type"] != "done" and not admit(item["text"]):
+        plan.refused += 1
+    elif item["type"] == "rule":
+        plan.rules.append(item)
+    else:
+        plan.notes.append(item)
+
+
+def _plan_todo(plan: Plan, item: dict, local: dict, peers: dict, project: str) -> None:
+    clean, why = todorules.item_text(item["text"])
+    if why:
+        plan.todos_skipped += 1
+        return
+    item["text"] = clean
+    row = local.get(item["id"])
+    if row is None:
+        plan.todos_new.append(item)
+    elif peers.get(item["id"]) == item["origin"]["device"] and row["project"] == project:
+        if item["touched_at"] > row["touched_at"]:
+            plan.todos_changed.append(item)
+    else:
+        plan.todos_skipped += 1  # an ID this machine already uses for something else
+
+
+def _later(item: dict, states: dict) -> bool:
+    """Whether the bundle's action is newer than the newest this machine holds for the same
+    register of the same note."""
+    state = states.get(item["ref"])
+    if state is None:
+        return True
+    register = (
+        ("done", "reopen") if item["action"] in ("done", "reopen") else ("forget", "unforget")
+    )
+    times = [millis(at) for _, at, action in state.events if action in register]
+    return not times or millis(item["at"]) > max(times)
+
+
+def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
+    """Write the plan. Erases come first, each in its own transaction as an erase always is, so a
+    note of this bundle that the same bundle erases is already skipped. The rest is one
+    transaction: all of it or none."""
+    from tabstop.store.errors import UnknownRef
+    from tabstop.store.transactions import writing
+
+    for item in plan.tombstones:
+        try:
+            store_actions.erase(db, item["ref"], files=files)
+        except UnknownRef as refusal:
+            if refusal.reason == "collision":
+                continue
+            with writing(db):  # nothing here holds it: the erase is kept all the same
+                store_actions.record_action(db, item["ref"], "erase", admitted=True)
+                store_actions.scrub(db, item["ref"])
+    from tabstop.core.projects import project_id
+
+    project = project_id(root)
+    with writing(db):
+        erased = erased_refs(db)
+        notes = [one for one in plan.notes if one["ref"] not in erased]
+        if notes:
+            peer.store_notes(db, root, notes, received)
+        for rule in plan.rules:
+            if rule["ref"] not in erased:
+                peer.suggest_rule(db, project, rule, received)
+        states = action_states(db)
+        for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
+            if _later(action, states):
+                moment = datetime.fromtimestamp(millis(action["at"]) / 1000, timezone.utc)
+                store_actions.record_action(
+                    db, action["ref"], action["action"], moment, admitted=True
+                )
+                states = action_states(db)
+        for todo in plan.todos_new:
+            peer.store_todo(db, project, todo, received)
+        for todo in plan.todos_changed:
+            peer.update_todo(db, project, todo)

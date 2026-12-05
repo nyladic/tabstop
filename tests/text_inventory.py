@@ -24,6 +24,36 @@ SOURCES = {
         "the user's own option value, echoed only through printable",
         frozenset({"cli/main.py"}),
     ),
+    ("sql", "peer_notes.text"): Source(
+        "NOTE",
+        "a suggested rule's words, cleaned when the file was made and again when it was read",
+        frozenset({"cli/commands/transfer.py"}),
+    ),
+    ("sql", "peer_notes.named"): Source(
+        "NOTE",
+        "the project name a suggested rule's line gave, cleaned like its text",
+        frozenset({"cli/commands/transfer.py"}),
+    ),
+    ("sql", "peer_notes.target"): Source(
+        "NOTE",
+        "the ID a suggested rule says it replaces",
+        frozenset({"cli/commands/transfer.py"}),
+    ),
+    ("argument", "--passphrase-file"): Source(
+        "LABEL",
+        "a file name the user gave, opened and never echoed",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "-o"): Source(
+        "LABEL",
+        "a file name the user gave, echoed only through home_path",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "file"): Source(
+        "LABEL",
+        "a file name the user gave, opened and never echoed",
+        frozenset({"cli/main.py"}),
+    ),
     ("sql", "todos.text"): Source(
         "NOTE",
         "a to-do item's words, cleaned once when it is stored",
@@ -328,6 +358,7 @@ SOURCES = {
         "message text; FULL in show, EXCERPT on every other screen",
         frozenset(
             {
+                "sync/items.py",
                 "cli/commands/contract.py",
                 "core/evidence.py",
                 "core/reportstore.py",
@@ -357,6 +388,7 @@ SOURCES = {
         "the project a note names in brackets",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "core/projects.py",
                 "core/reportstore.py",
@@ -369,6 +401,7 @@ SOURCES = {
         "the ID a note closes or replaces",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "core/reportstore.py",
                 "store/refs.py",
@@ -380,6 +413,7 @@ SOURCES = {
         "note, agent task and init fact text",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "store/actions.py",
                 "core/reportstore.py",

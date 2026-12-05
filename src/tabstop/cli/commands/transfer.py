@@ -1,0 +1,330 @@
+"""`tabstop export` and `tabstop import` move one project's notes to another machine in an encrypted
+file, and `tabstop rules` and `tabstop accept` decide what to do with the rules that arrive. No
+network is used and no model is called."""
+
+import os
+import sys
+from datetime import datetime, timezone
+
+from tabstop.cli import emit
+from tabstop.cli.commands.edit import agreed
+from tabstop.cli.commands.todo import find_target, read_if_on, target_of
+from tabstop.cli.output import fail, say
+from tabstop.core import projects, todorules
+from tabstop.core import view as views
+from tabstop.render import text
+from tabstop.store import addnote, peer
+from tabstop.store.importfiles import scrub_imports
+from tabstop.store.transactions import writing
+from tabstop.sync import bundle, cipher, device, identity, importing, items, signing
+
+NOTHING = "Nothing was changed."
+KEEP = "Keep it somewhere safe. Without the passphrase the file cannot be opened."
+
+
+def read_secret(prompt: str) -> str:
+    """Read one line from the terminal with nothing shown as it is typed."""
+    emit.err(prompt, end="", flush=True)
+    stream = sys.stdin
+    saved = None
+    try:
+        import termios
+
+        saved = termios.tcgetattr(stream.fileno())
+        hidden = list(saved)
+        hidden[3] &= ~termios.ECHO
+        termios.tcsetattr(stream.fileno(), termios.TCSADRAIN, hidden)
+    except (ImportError, OSError, ValueError, termios.error):
+        saved = None
+    try:
+        line = stream.readline()
+    finally:
+        if saved is not None:
+            termios.tcsetattr(stream.fileno(), termios.TCSADRAIN, saved)
+            emit.err("")
+    if not line:
+        fail("No passphrase was given", NOTHING, code=1)
+    return line.rstrip("\r\n")
+
+
+def passphrase_for_export(options, age) -> tuple[str, bool]:
+    """The passphrase to use and whether it was made here, so it is printed once."""
+    if options.passphrase_file:
+        secret = from_file(options.passphrase_file)
+        generated = False
+    elif options.type_passphrase:
+        secret = read_secret("Passphrase? ")
+        if read_secret("Again? ") != secret:
+            fail("The two passphrases are not the same", NOTHING, code=1)
+        generated = False
+    else:
+        return age.generate_passphrase(), True
+    if len(secret) < age.MIN_PASSPHRASE:
+        fail(
+            f"That passphrase has {len(secret)} characters, and Tabstop needs at least "
+            f"{age.MIN_PASSPHRASE}",
+            "Use --generate-passphrase to have one made for you. " + NOTHING,
+            code=1,
+        )
+    return secret, generated
+
+
+def from_file(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.read().rstrip("\r\n")
+    except (OSError, UnicodeDecodeError):
+        fail("Tabstop cannot read the passphrase file", NOTHING, code=1)
+
+
+def missing() -> None:
+    fail("This needs the cryptography package", "Run pip install 'tabstop[sync]'.", code=1)
+
+
+def output_path(options) -> str:
+    chosen = options.output or f"tabstop-{datetime.now(timezone.utc):%Y-%m-%d}.tsb"
+    if os.path.lexists(chosen) and not options.overwrite:
+        fail(
+            f"{text.home_path(chosen)} already exists",
+            "Choose another name with -o, or replace it with --overwrite. " + NOTHING,
+            code=1,
+        )
+    return chosen
+
+
+def write_file(path: str, data: bytes, overwrite: bool) -> None:
+    """The file at `path`, whole or not at all: written beside it at mode 0600, then put in place
+    in one step."""
+    folder = os.path.dirname(os.path.abspath(path))
+    temp = os.path.join(folder, f".tabstop-export-{os.getpid()}-{os.urandom(4).hex()}.tmp")
+    try:
+        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        if overwrite:
+            os.replace(temp, path)
+        else:
+            os.link(temp, path)  # fails if the name appeared meanwhile, and never replaces
+    except OSError:
+        fail("Tabstop could not write the file", NOTHING, code=1)
+    finally:
+        if os.path.lexists(temp):
+            os.unlink(temp)
+
+
+def export(db, options) -> None:
+    """`tabstop export [project]`."""
+    try:
+        age = cipher.get()
+    except cipher.Unavailable:
+        fail("This install cannot encrypt a bundle", "Run pip install 'tabstop[sync]'.", code=1)
+    secret, generated = passphrase_for_export(options, age)
+    path = output_path(options)
+    where = target_of(db, options.project or "", "export")
+    try:
+        found, made = device.load_or_create()
+    except signing.Missing:
+        missing()
+    except device.Damaged:
+        fail("This device's key folder is not one Tabstop made", "Nothing was written.", code=1)
+    collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
+    project = {"remote": identity.remote_of(where.root), "name": where.name}
+    try:
+        data = bundle.encode(collected.items, project, found, secret)
+    except (age.MissingDependency, signing.Missing):
+        missing()
+    except age.AgeError:
+        fail("Tabstop could not encrypt the file", NOTHING, code=1)
+    write_file(path, data, options.overwrite)
+    say(f"Exported {text.printable(where.name)} to {text.home_path(os.path.abspath(path))}.")
+    say(
+        f"{text.counted(collected.notes, 'note')}, {text.counted(collected.rules, 'rule')}, "
+        f"{text.counted(collected.erases, 'erase')} and "
+        f"{text.counted(collected.todos, 'to-do item')}."
+    )
+    if made:
+        say(
+            f"Made this device's keys in {text.home_path(str(device.sync_dir()))}. They only sign "
+            "the file, and no key leaves this machine."
+        )
+    if generated:
+        say(f"The passphrase is {secret}")
+        say(KEEP)
+
+
+def refused() -> None:
+    """End with the fixed sentence for the kind of refusal being handled."""
+    kind = sys.exc_info()[0]
+    problem = {
+        bundle.TooHeavy: bundle.HEAVY,
+        bundle.Newer: bundle.NEWER,
+    }.get(kind, bundle.CANNOT_OPEN)
+    fail(problem, NOTHING, code=1)
+
+
+def decode_file(options):
+    """The checked body of the file, or an end with the fixed sentence."""
+    try:
+        with open(options.file, "rb") as file:
+            data = file.read(bundle.MAX_BYTES + 1)
+    except OSError:
+        fail("Tabstop cannot read that file", NOTHING, code=1)
+    secret = (
+        from_file(options.passphrase_file)
+        if options.passphrase_file
+        else read_secret("Passphrase? ")
+    )
+    try:
+        age = cipher.get()
+    except cipher.Unavailable:
+        fail("This install cannot open a bundle", "Run pip install 'tabstop[sync]'.", code=1)
+    try:
+        return bundle.decode(data, secret)
+    except bundle.Refused:
+        refused()
+    except (signing.Missing, age.MissingDependency):
+        missing()
+
+
+def target_project(db, body: dict, named: str) -> tuple[str, str, str]:
+    """The project here that the bundle's project is, as (id, folder, shown name)."""
+    if named:
+        where = find_target(db, named, "import")
+        return where.project, where.root, where.name
+    remote = body["project"].get("remote", "") if isinstance(body["project"], dict) else ""
+    if not remote or not isinstance(remote, str):
+        fail(
+            "This file's project has no git remote, so Tabstop cannot tell which it is here",
+            "Say which with --project NAME. " + NOTHING,
+            code=1,
+        )
+    seen = views.view(db, datetime.now(timezone.utc))
+    found = [
+        (key, root)
+        for key, root in views.visible_roots(db, seen).items()
+        if identity.remote_of(root) == remote
+    ]
+    shown = text.printable(remote)
+    if not found:
+        fail(
+            f"No project here has the git remote {shown}",
+            "Turn Tabstop on in a clone of it, or say which project with --project NAME. "
+            + NOTHING,
+            code=1,
+        )
+    if len(found) > 1:
+        names = ", ".join(text.printable(seen.names.get(key) or root) for key, root in found)
+        fail(
+            f"{len(found)} projects here have the git remote {shown}, named {names}",
+            "Say which with --project NAME. " + NOTHING,
+            code=1,
+        )
+    key, root = found[0]
+    return key, root, seen.names.get(key) or projects.base_name(root)
+
+
+def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
+    project = body["project"] if isinstance(body["project"], dict) else {}
+    held = text.printable(str(project.get("remote") or project.get("name") or "a project"))
+    say(f"This file holds {held}.")
+    say(f"It maps to {text.printable(name)} at {text.home_path(root)}.")
+    parts = [
+        text.counted(len(plan.notes), "note"),
+        text.counted(len(plan.rules), "rule") + " as a suggestion" * bool(plan.rules),
+        text.counted(len(plan.tombstones), "erase"),
+        text.counted(len(plan.todos_new) + len(plan.todos_changed), "to-do item"),
+    ]
+    say(f"Importing adds {', '.join(parts[:-1])} and {parts[-1]}.")
+    if plan.rules:
+        say("A rule from a file never binds a session until you accept it with tabstop accept.")
+    for count, reason in (
+        (plan.skipped_erased, "skipped, erased here"),
+        (plan.already, "skipped, already here"),
+        (plan.refused, "skipped, no readable words"),
+    ):
+        if count:
+            say(f"{text.counted(count, 'note')} {reason}.")
+    if plan.todos_skipped:
+        say(f"{text.counted(plan.todos_skipped, 'to-do item')} skipped.")
+
+
+def import_(db, options) -> None:
+    """`tabstop import FILE`."""
+    body = decode_file(options)
+    project, root, name = target_project(db, body, options.project or "")
+    try:
+        plan = importing.plan_import(db, body, project)
+    except bundle.Refused:
+        refused()
+    preview(plan, body, name, root)
+    try:
+        answer = emit.ask("Type yes to import it? ")
+    except EOFError:
+        answer = ""
+    if answer.strip() != "yes":
+        emit.line()
+        say(NOTHING)
+        return
+    plan = importing.plan_import(db, body, project)
+    importing.apply_import(db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports)
+    say(
+        f"Imported into {text.printable(name)}. It added {text.counted(len(plan.notes), 'note')}, "
+        f"{text.counted(len(plan.rules), 'rule')} kept as a suggestion, "
+        f"{text.counted(len(plan.tombstones), 'erase')}, "
+        f"{text.counted(len(plan.todos_new) + len(plan.todos_changed), 'to-do item')}."
+    )
+    if plan.rules:
+        say("Look at the suggested rules with tabstop rules.")
+
+
+def rules(db, options) -> None:
+    """`tabstop rules [project]`: the rules that came from a file and wait for a yes."""
+    where = target_of(db, options.project or "", "rules")
+    rows = read_if_on(
+        db,
+        where,
+        lambda: db.execute(
+            "SELECT * FROM peer_notes WHERE project = ? AND state = 'suggested' AND text != '' "
+            "ORDER BY at, ref",
+            (where.project,),
+        ).fetchall(),
+    )
+    if not rows:
+        say(f"{text.printable(where.name)} has no suggested rules.")
+        return
+    say(
+        f"Suggested rules for {text.printable(where.name)}. They came from a file, so none binds "
+        "a session until you accept it."
+    )
+    for row in rows:
+        emit.line(f"{row['ref']}  {text.note_text(row['text'])}")
+        emit.line(
+            "  from device "
+            f"{text.printable(row['origin_device'][:8])}, {text.printable(row['origin_tool'])}, "
+            f"session {text.printable(row['origin_session'])}"
+        )
+    say(f"Accept one with tabstop accept {rows[0]['ref']}.")
+
+
+def accept(db, options) -> None:
+    """`tabstop accept ID`: make a suggested rule one of this project's own rules."""
+    row = db.execute(
+        "SELECT * FROM peer_notes WHERE ref = ? AND state = 'suggested' AND text != ''",
+        (options.id.strip(),),
+    ).fetchone()
+    seen = views.view(db, datetime.now(timezone.utc))
+    root = dict(views.visible_roots(db, seen)).get(row["project"]) if row else None
+    if row is None or not root:
+        fail("No suggested rule has that ID", "Run tabstop rules to see them.", code=2)
+    clean, why = todorules.note_text(row["text"], "rule")
+    if why:
+        fail(f"That rule was refused because {why}", NOTHING, code=2)
+    described = f"rule {row['ref']}, {text.note_text(clean)}"
+    if not agreed("accept", described, options.yes):
+        return
+    with writing(db):
+        addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
+        peer.mark_accepted(db, row["ref"])
+    say(f"Accepted rule {row['ref']}. It is now one of this project's own rules.")

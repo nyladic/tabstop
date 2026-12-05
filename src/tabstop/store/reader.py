@@ -428,8 +428,13 @@ def rebuild(db: sqlite3.Connection, root: Path, force: bool = False) -> None:
             "kind || '|' || detail, seq FROM problems"
         )
         for table in DERIVED_TABLES:
-            # notes added by command have no transcript to read again, so they stay
-            kept = " WHERE session NOT LIKE 'add-%'" if table in ("event_rows", "note_rows") else ""
+            # notes added by command or brought by a bundle have no transcript to read again, so
+            # they stay
+            kept = (
+                " WHERE session NOT LIKE 'add-%' AND session NOT LIKE 'imp-%'"
+                if table in ("event_rows", "note_rows")
+                else ""
+            )
             db.execute(f"DELETE FROM {table}{kept}")
         db.execute("DELETE FROM agent_runs WHERE hidden NOT IN (1)")
         db.execute("INSERT INTO events_search (events_search) VALUES ('delete-all')")
