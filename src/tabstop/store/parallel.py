@@ -7,12 +7,14 @@ serial read makes. SQLite takes the workers' short batch transactions one at a t
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 from .paths import is_rollout, is_subagent_file
 
 PARALLEL_FROM = 64 * 1024 * 1024  # below this a read is over before workers would start
 MOST_WORKERS = 8
+END_WAIT_SECONDS = 5.0  # the longest the last progress of a finished job is waited for
 
 _worker: dict = {}  # in a worker process: the queue its progress goes back on
 
@@ -59,13 +61,16 @@ def read(
     except (OSError, ImportError, ValueError):
         return False
     try:
+        ended = finished = 0
         for jobs in phases(todo, left):  # a phase ends before the next one starts
             running = {pool.submit(_read_one, (*job, now)) for job in jobs}
             while running:
                 done, running = wait(running, timeout=0.1, return_when=FIRST_COMPLETED)
-                _drain(sent, tally)
+                ended += _drain(sent, tally)
                 for job in done:
                     job.result()  # a worker's error is raised here, as the serial loop raises it
+                finished += len(done)
+        _drain(sent, tally, finished - ended)  # each job's last message, still on its way
     except BrokenProcessPool:
         return False
     finally:
@@ -74,14 +79,27 @@ def read(
     return True
 
 
-def _drain(sent, tally) -> None:
+def _drain(sent, tally, owed: int = 0) -> int:
+    """Count what the workers have told so far, and the jobs that said they ended. A worker's queue
+    is flushed by a thread of its own, after the job's result is back, so `owed` is how many more
+    ends to wait for (a few seconds at most): a job's end comes after all its progress."""
     import queue
 
-    try:
-        while True:
-            tally.moved_by(sent.get_nowait())
-    except queue.Empty:
-        return
+    ends, give_up = 0, time.monotonic() + END_WAIT_SECONDS
+    while True:
+        try:
+            if ends < owed and time.monotonic() < give_up:
+                told = sent.get(timeout=0.05)
+            else:
+                told = sent.get_nowait()
+        except queue.Empty:
+            if ends < owed and time.monotonic() < give_up:
+                continue
+            return ends
+        if told is None:
+            ends += 1
+        else:
+            tally.moved_by(told)
 
 
 def _start(sent, store: str, gentle: bool) -> None:
@@ -114,6 +132,7 @@ def _read_one(job: tuple) -> None:
         report = Moved(agent_start(db, path), runs)
         runpass.read_runs(db, path, report)
     report.finish()
+    _worker["sent"].put(None)  # after every message of this job, as one worker's queue keeps order
 
 
 class Moved:

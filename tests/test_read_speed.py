@@ -233,6 +233,63 @@ class Parallel(ScopeTest):
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
 
+    def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
+        """A worker's queue feeder thread may flush after the worker's job is reported done."""
+        import concurrent.futures
+        import queue
+        import threading
+        import time
+
+        class Late(queue.Queue):
+            """A queue that shows each message 0.3 s after it was put, in the order put."""
+
+            def __init__(self):
+                super().__init__()
+                self.waiting = queue.Queue()
+                threading.Thread(target=self.release, daemon=True).start()
+
+            def put(self, item, *_, **__):
+                self.waiting.put((time.monotonic() + 0.3, item))
+
+            def release(self):
+                while True:
+                    due, item = self.waiting.get()
+                    time.sleep(max(0, due - time.monotonic()))
+                    queue.Queue.put(self, item)
+
+        class Here(concurrent.futures.Executor):
+            """Workers in this process: same jobs, same queue protocol, no spawn."""
+
+            def __init__(self, _count, _context, initializer, initargs):
+                initializer(*initargs)
+
+            def submit(self, work, *args):
+                done = concurrent.futures.Future()
+                try:
+                    done.set_result(work(*args))
+                except BaseException as error:
+                    done.set_exception(error)
+                return done
+
+            def shutdown(self, wait=True, *, cancel_futures=False):
+                pass
+
+        class Context:
+            Queue = staticmethod(Late)
+
+        shared = self.store_at("late.db")
+        told = []
+        with (
+            mock.patch.object(parallel, "PARALLEL_FROM", 0),
+            mock.patch.object(parallel, "workers", lambda: 3),
+            mock.patch("multiprocessing.get_context", lambda _name: Context),
+            mock.patch("concurrent.futures.ProcessPoolExecutor", Here),
+        ):
+            store_reader.read_all(
+                shared, self.root, subagents=True, on_progress=lambda *at: told.append(at)
+            )
+        self.assertEqual(told[-1][0], told[-1][1])
+
     def test_a_system_that_cannot_start_workers_reads_in_one_process(self):
         alone, fallback = self.store_at("alone.db"), self.store_at("fallback.db")
         store_reader.read_all(alone, self.root)
