@@ -375,6 +375,26 @@ class StyleFileRoundTrip(CliTest):
         self.assertNotIn("real-style.md is tracked", out)
         self.assertTrue(real.exists())
 
+    def test_a_style_file_another_uninstall_removed_first_is_not_an_error(self):
+        from unittest import mock
+
+        from tabstop.cli.commands import install as command
+
+        self.style_file.parent.mkdir(parents=True)
+        self.style_file.write_text(shipped())
+
+        def removed_meanwhile(_path, target):
+            target.unlink()  # another uninstall got here between the look and the removal
+            return False
+
+        with (
+            mock.patch.object(command.connection, "connect"),
+            mock.patch.object(command.store_scope, "style_record", return_value=(1, 0)),
+            mock.patch.object(command, "tracked_state", removed_meanwhile),
+        ):
+            said = command.drop_style(str(self.proj), {}, "tabstop uninstall")
+        self.assertEqual(said, ["The status reply style is off."])
+
     def test_a_committed_plain_file_still_names_the_file(self):
         self.install("--status-style")
         self.commit()

@@ -43,9 +43,12 @@ def make_private(path: Path) -> None:
     # that the process's other connections hold on it.
     with contextlib.suppress(FileExistsError):
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    for file in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
-        if file.exists():
-            os.chmod(file, 0o600)
+    if path.exists():
+        os.chmod(path, 0o600)
+    for log in (Path(f"{path}-wal"), Path(f"{path}-shm")):
+        # SQLite removes these when another process closes the last connection, at any moment
+        with contextlib.suppress(FileNotFoundError):
+            os.chmod(log, 0o600)
 
 
 def connect(

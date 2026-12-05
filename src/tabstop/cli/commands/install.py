@@ -381,7 +381,7 @@ def drop_style(folder: str, settings: dict, retry: str) -> list[str]:
         )
     if ours and wrote:
         refuse_new_link(target, folder, retry)
-        target.unlink()
+        target.unlink(missing_ok=True)  # another uninstall may have removed it since the look
         with contextlib.suppress(OSError):  # only when nothing else is in it
             target.parent.rmdir()
     changed = False
