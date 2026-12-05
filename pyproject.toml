@@ -28,6 +28,9 @@ classifiers = [
 authors = [{ name = "Yateesh R" }]
 keywords = ["claude-code", "codex", "ai-agents", "cli", "developer-tools", "sqlite"]
 
+[project.optional-dependencies]
+sync = ["cryptography>=41"]  # encrypted bundles; imported only inside tabstop.sync
+
 [project.urls]
 Homepage = "https://github.com/nyladic/tabstop"
 Documentation = "https://github.com/nyladic/tabstop/blob/main/docs/README.md"
@@ -90,8 +93,12 @@ warn_redundant_casts = true
 no_implicit_optional = true
 check_untyped_defs = true
 
+[[tool.mypy.overrides]]
+module = ["cryptography", "cryptography.*"]
+ignore_missing_imports = true  # the optional extra; the lint job does not install it
+
 [tool.codespell]
-skip = ".git,*.gif,*.cast,tests/legacy"
+skip = ".git,*.gif,*.cast,tests/legacy,tests/data/*,*/age_cctv/*"
 # afile: a test path name; alhpa, stauts: deliberate typos under test; unparseable: an accepted spelling in
 # test text
 ignore-words-list = "afile,alhpa,stauts,unparseable"

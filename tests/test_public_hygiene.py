@@ -213,6 +213,7 @@ def tracked(legacy=False):
         and (legacy or not n.startswith("tests/legacy/"))
         and n != "LICENSE"
         and not n.endswith(SKIP_SUFFIX)
+        and not n.startswith("tests/data/age_cctv/")  # third-party vectors, read as data only
     ]
     assert found, "no files to check"
     return found

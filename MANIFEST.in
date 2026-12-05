@@ -6,3 +6,4 @@ recursive-include tests *.py
 recursive-include tests/fixtures *.json *.db
 include .github/workflows/commitlint.yml
 recursive-exclude tests __pycache__ *.pyc
+recursive-include tests/data *

@@ -33,6 +33,15 @@ ALLOWED: dict[str, str] = {
     "outside_line": "an old layout helper, still used by tests",
 }
 
+# Entry points that the command layer will call on the export and import branch. They count as
+# roots until then, so the code under them is still checked. A name that a real entry point now
+# reaches must be removed from here.
+PENDING_ROOTS: dict[str, str] = {
+    "encrypt": "tabstop export writes the bundle through it",
+    "decrypt": "tabstop import reads the bundle through it",
+    "generate_passphrase": "tabstop export --generate-passphrase uses it",
+}
+
 # Tables that may lack a product read or write.
 TABLES_ALLOWED: dict[str, str] = {
     "reports": "older versions saved reports here, so erase still deletes what is left in it",
@@ -76,7 +85,7 @@ def is_reexport(statement: ast.stmt) -> bool:
     )
 
 
-def unreachable() -> dict[str, str]:
+def unreachable(pending_roots=True) -> dict[str, str]:
     defs, roots = {}, set()
     for module, tree in modules().items():
         for statement in tree.body:
@@ -85,6 +94,8 @@ def unreachable() -> dict[str, str]:
             elif not is_reexport(statement):
                 roots |= references(statement)
     roots |= {name for module, name in ENTRY_POINTS}
+    if pending_roots:
+        roots |= set(PENDING_ROOTS)
     reached, queue = set(), list(roots)
     while queue:
         name = queue.pop()
@@ -118,6 +129,14 @@ class Reachable(unittest.TestCase):
             "now reached or gone: remove it from ALLOWED",
         )
         self.assertTrue(all(reason.strip() for reason in ALLOWED.values()))
+
+    def test_pending_roots_are_still_not_reached_by_the_product(self):
+        self.assertEqual(
+            sorted(set(PENDING_ROOTS) - set(unreachable(pending_roots=False))),
+            [],
+            "now reached by a real entry point: remove it from PENDING_ROOTS",
+        )
+        self.assertTrue(all(reason.strip() for reason in PENDING_ROOTS.values()))
 
 
 def sql_strings() -> list[str]:
