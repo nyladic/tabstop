@@ -39,7 +39,7 @@ def phases(todo: list[Path], left: dict) -> list[list[tuple]]:
             if runs is not None and not is_rollout(path):
                 mains.append((runs, "runs", path))
     jobs = [sorted(found, key=lambda job: -job[0]) for found in (mains, subagents)]
-    return [[(kind, path) for _, kind, path in found] for found in jobs if found]
+    return [[(kind, path, share) for share, kind, path in found] for found in jobs if found]
 
 
 def read(
@@ -113,21 +113,19 @@ def _drain(sent, tally, owed: int = 0) -> int:
     ends to wait for (a few seconds at most): a job's end comes after all its progress."""
     import queue
 
-    ends, give_up = 0, time.monotonic() + END_WAIT_SECONDS
-    while True:
+    ends, give_up = 0, time.monotonic() + END_WAIT_SECONDS  # one deadline, whatever arrives
+    while time.monotonic() < give_up:
         try:
-            if ends < owed and time.monotonic() < give_up:
-                told = sent.get(timeout=0.05)
-            else:
-                told = sent.get_nowait()
+            told = sent.get(timeout=0.05) if ends < owed else sent.get_nowait()
         except queue.Empty:
-            if ends < owed and time.monotonic() < give_up:
+            if ends < owed:
                 continue
             return ends
         if told is None:
             ends += 1
         else:
             tally.moved_by(told)
+    return ends
 
 
 def _start(sent, store: str, gentle: bool) -> None:
@@ -153,19 +151,21 @@ def _use_queue(sent) -> None:
 
 
 def _read_one(job: tuple) -> int:
-    """One pass over one file, as the serial loop makes it. How many bytes it moved."""
+    """One pass over one file, as the serial loop makes it. How many bytes it moved, never more
+    than `share`, the bytes the total counted for this job: a file that grew since adds none, so no
+    job can report another job's bytes."""
     from tabstop.store import runpass
     from tabstop.store.reader import agent_start, read_file, unread_bytes
 
-    kind, path, now = job
+    kind, path, share, now = job
     db = _worker["db"]
     start, notes, runs = unread_bytes(db, path)
     if kind == "notes":
-        report = Moved(start, notes)
+        report = Moved(start, min(notes, share))
         read_file(db, path, now, on_batch=report)
     else:
         assert runs is not None  # `unread_bytes` leaves it out only when asked not to count it
-        report = Moved(agent_start(db, path), runs)
+        report = Moved(agent_start(db, path), min(runs, share))
         runpass.read_runs(db, path, report)
     report.finish()
     _worker["sent"].put(None)  # after every message of this job, as one worker's queue keeps order
