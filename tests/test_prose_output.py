@@ -445,9 +445,12 @@ class Search(Format):
             "ref"
         ]
 
-    def now_notes(self, start=RECENT):
+    def now_notes(self, start=None):
         """Three now notes in one project. The second replaces the first through was:, and the
-        third is the newest, so the first is out of date and the second is an earlier note."""
+        third is the newest, so the first is out of date and the second is an earlier note. All four
+        sit in the past by default, ending an hour ago, so a clock near midnight never moves one of
+        them to another day (tests/clock.py keeps local time at 22:00 or earlier)."""
+        start = start or datetime.now(timezone.utc) - timedelta(hours=4)
         folder = self.repo(commits=1)
         FakeSession(self.root, "s1", cwd=str(folder), at=start).ai("tabstop now: Cart one drafted")
         FakeSession(self.root, "s2", cwd=str(folder), at=start + timedelta(hours=1)).ai(
