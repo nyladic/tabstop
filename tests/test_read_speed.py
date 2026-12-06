@@ -233,29 +233,43 @@ class Parallel(ScopeTest):
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
 
-    def late_progress(self, delay):
-        """Progress lines of a read whose workers' messages each show `delay` seconds late."""
+    def late_progress(self, delay, wait=5.0, grown=0):
+        """Progress lines of a read whose workers' messages each show `delay` seconds late, on a
+        clock that only moves when the read waits: `wait` is the read's end wait, `grown` the bytes
+        each job reports above what the total counted. No real time decides the outcome."""
         import concurrent.futures
         import queue
-        import threading
-        import time
+        import types
+
+        clock = [0.0]
 
         class Late(queue.Queue):
-            """A queue that shows each message `delay` s after it was put, in the order put."""
+            """A queue that shows each message `delay` clock seconds after it was put."""
 
             def __init__(self):
                 super().__init__()
-                self.waiting = queue.Queue()
-                threading.Thread(target=self.release, daemon=True).start()
+                self.waiting = []
 
             def put(self, item, *_, **__):
-                self.waiting.put((time.monotonic() + delay, item))
+                self.waiting.append((clock[0] + delay, item))
 
             def release(self):
-                while True:
-                    due, item = self.waiting.get()
-                    time.sleep(max(0, due - time.monotonic()))
+                for due, item in [w for w in self.waiting if w[0] <= clock[0]]:
+                    self.waiting.remove((due, item))
                     queue.Queue.put(self, item)
+
+            def get(self, block=True, timeout=None):
+                del block  # never blocks: an empty get moves the clock instead
+                self.release()
+                try:
+                    return queue.Queue.get(self, False)
+                except queue.Empty:
+                    clock[0] += timeout or 0.05
+                    raise
+
+            def get_nowait(self):
+                self.release()
+                return queue.Queue.get(self, False)
 
         class Here(concurrent.futures.Executor):
             """Workers in this process: same jobs, same queue protocol, no spawn."""
@@ -266,7 +280,7 @@ class Parallel(ScopeTest):
             def submit(self, work, *args):
                 done = concurrent.futures.Future()
                 try:
-                    done.set_result(work(*args))
+                    done.set_result(work(*args) + grown)
                 except BaseException as error:
                     done.set_exception(error)
                 return done
@@ -282,6 +296,8 @@ class Parallel(ScopeTest):
         with (
             mock.patch.object(parallel, "PARALLEL_FROM", 0),
             mock.patch.object(parallel, "workers", lambda: 3),
+            mock.patch.object(parallel, "END_WAIT_SECONDS", wait),
+            mock.patch.object(parallel, "time", types.SimpleNamespace(monotonic=lambda: clock[0])),
             mock.patch("multiprocessing.get_context", lambda _name: Context),
             mock.patch("concurrent.futures.ProcessPoolExecutor", Here),
         ):
@@ -292,14 +308,18 @@ class Parallel(ScopeTest):
 
     def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
         """A worker's queue feeder thread may flush after the worker's job is reported done."""
-        told = self.late_progress(0.3)
+        told = self.late_progress(0.3, wait=5.0)
         self.assertEqual(told[-1][0], told[-1][1])
 
     def test_progress_ends_at_the_total_when_the_wait_for_last_messages_runs_out(self):
-        with mock.patch.object(parallel, "END_WAIT_SECONDS", 0.2):
-            told = self.late_progress(1.5)
+        told = self.late_progress(1.5, wait=0.2)
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
+
+    def test_progress_never_passes_the_total_when_a_file_grew_during_the_read(self):
+        told = self.late_progress(1.5, wait=0.2, grown=5)
+        self.assertTrue(all(done <= total for done, total in told))
+        self.assertEqual(told[-1][0], told[-1][1])
 
     def test_a_system_that_cannot_start_workers_reads_in_one_process(self):
         alone, fallback = self.store_at("alone.db"), self.store_at("fallback.db")

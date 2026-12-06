@@ -73,6 +73,7 @@ def read(
                     owed += job.result()
                 finished += len(done)
         _drain(sent, tally, finished - ended)  # each job's last message, still on its way
+        owed = min(owed, tally.total - first)  # a file that grew since the total was set adds none
         if tally.done < first + owed:  # the wait ran out: the jobs' own counts say what is missing
             tally.moved_by(first + owed - tally.done)
             tally = _Late()  # whatever still arrives is already counted
