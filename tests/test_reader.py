@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -577,7 +579,7 @@ class Upgrade(ReaderTest):
         raw.close()
         db = connection.connect(path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)  # schema 17
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         counts = {
             table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("sources", "event_rows", "note_rows", "problems", "actions")

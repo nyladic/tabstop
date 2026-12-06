@@ -13,6 +13,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from tabstop.store import connection
@@ -356,7 +358,7 @@ class Store(TodoTest):
         upgraded = connection.connect(self.db_path)
         self.addCleanup(upgraded.close)
         self.assertEqual([tuple(r) for r in upgraded.execute("PRAGMA table_info(todos)")], want)
-        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 17)
+        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
 
 
 class Review(TodoTest):

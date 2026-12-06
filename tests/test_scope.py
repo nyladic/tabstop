@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from globalkit import old_global_install
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -658,7 +659,7 @@ class Upgrade(ScopeTest):
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)}):
             db = connection.connect(path)
         try:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)  # schema 17
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
             return sorted(row[0] for row in db.execute("SELECT path FROM read_scope"))
         finally:
             db.close()

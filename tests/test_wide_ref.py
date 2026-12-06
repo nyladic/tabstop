@@ -11,6 +11,7 @@ import re
 import unittest
 
 from readlib import Case, new
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
 
 WIDE = re.compile(r"[sdorxqiw][0-9a-f]{14}")
 
@@ -87,7 +88,7 @@ class WideRef(Case):
         self.db.execute("PRAGMA user_version = 15")
         self.db.close()
         self.db = self.E.store_connection.connect(self.db_path)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(sorted(r[0] for r in self.sql("SELECT ref FROM note_rows")), refs)
         self.assertEqual(self.sql("SELECT ref FROM actions")[0][0], self.ref("rule", "u-1", 1))
         statuses = self.statuses()

@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -218,7 +220,7 @@ class Active(base.Agents):
         ):
             db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(self.rows("agent_replay"), [])
         self.assertEqual(meta.meta_value(db, migrations.RELIST), 1)
 

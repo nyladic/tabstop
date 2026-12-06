@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import synckit  # noqa: F401 - puts src on the path
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
 
 CLASSES = Path(__file__).resolve().parent.parent / "docs" / "sync-classes.json"
 LETTERS = {"S", "L", "O", "D"}
@@ -76,7 +77,7 @@ class Migration(unittest.TestCase):
     def test_migration_17_adds_only_peer_tables(self):
         from tabstop.store import connection, schema
 
-        self.assertEqual(schema.SCHEMA_VERSION, 18)
+        self.assertEqual(schema.SCHEMA_VERSION, CURRENT_SCHEMA)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "t.db"
             db = connection.connect(path)
@@ -97,5 +98,5 @@ class Migration(unittest.TestCase):
             after = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertEqual(after, before)
             self.assertEqual(db.execute("SELECT text FROM todos").fetchall()[0][0], "keep me")
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
             db.close()

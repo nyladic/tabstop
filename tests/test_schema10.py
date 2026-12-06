@@ -19,6 +19,7 @@ from unittest import mock
 
 import readlib
 from readlib import NOW, Case, new, preserves
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -129,7 +130,7 @@ class Migration(Case):
     @new
     def test_migration_9_to_10(self):
         db = self.migrated()
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(
             db.execute("SELECT count(*) FROM event_rows").fetchone()[0],
             self.before["events"],
@@ -301,7 +302,7 @@ class Migration(Case):
     def test_fresh_and_older_schemas_reach_10(self):
         fresh = readlib.impl(False).store_connection.connect(self.dir / "fresh.db")
         self.addCleanup(fresh.close)
-        self.assertEqual(fresh.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(fresh.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("folders", {r[0] for r in fresh.execute("SELECT name FROM sqlite_master")})
         import importlib.util
 
@@ -314,7 +315,9 @@ class Migration(Case):
         schema8.connect(old).close()  # the real frozen schema-8 opener makes a schema-8 store
         db = readlib.impl(False).store_connection.connect(old)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18, "8 -> 18")
+        self.assertEqual(
+            db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA, "8 -> current"
+        )
 
     @new
     def test_the_schema_9_opener_refuses_10(self):
@@ -363,7 +366,7 @@ class Migration(Case):
             self.assertEqual(proc.returncode, 0, err.decode())
         raw = sqlite3.connect(path)
         self.addCleanup(raw.close)
-        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(raw.execute("SELECT count(*) FROM folders").fetchone()[0], 2)
 
 

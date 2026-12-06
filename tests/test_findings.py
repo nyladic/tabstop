@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from typing import ClassVar
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from histlib import Base
 from tabstop.cli import main
@@ -54,9 +56,9 @@ class RealSchema8Opener(Base):
         before = self.dump()
         with self.assertRaises(old.SchemaMismatch) as caught:
             old.connect(self.path)
-        self.assertIn("is schema 17, this Tabstop needs 8", str(caught.exception))
+        self.assertIn(f"is schema {CURRENT_SCHEMA}, this Tabstop needs 8", str(caught.exception))
         self.assertEqual(self.dump(), before)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 17)  # schema 17
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
 
     NARROW = "action TEXT NOT NULL CHECK (action IN ('forget', 'unforget', 'erase'))"
     EVENT = (
@@ -140,7 +142,7 @@ class RealSchema8Opener(Base):
             self.assertEqual(
                 [name for name in steps if started[name].called], list(expected), start
             )
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)  # schema 17
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
             self.assertEqual(
                 [
                     tuple(r)
