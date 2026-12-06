@@ -32,10 +32,20 @@ class ErasedRefs(set):
 
 
 def erased_refs(db: sqlite3.Connection) -> set[str]:
-    """Return everything the user has erased, which every read must keep erased."""
-    return ErasedRefs(
+    """Return everything the user has erased, which every read must keep erased: each erased ID and
+    each message an erase scrubbed (`erased_messages`, held here or not). The one set every writer
+    of a message's text checks, so ingest, repair, Codex and import cannot disagree."""
+    found = ErasedRefs(
         row["ref"] for row in db.execute("SELECT ref FROM actions WHERE action = 'erase'")
     )
+    try:
+        found.update(
+            row["event_ref"] for row in db.execute("SELECT event_ref FROM erased_messages")
+        )
+    except sqlite3.OperationalError as error:  # a store from before schema 17 has no such table
+        if "no such table" not in str(error):
+            raise
+    return found
 
 
 def message_erased(db: sqlite3.Connection, event_ref: str) -> bool:

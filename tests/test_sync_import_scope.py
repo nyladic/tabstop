@@ -27,7 +27,7 @@ DUMPS = (
     "SELECT * FROM event_rows ORDER BY rowid",
     "SELECT * FROM peer_notes ORDER BY key",
     "SELECT * FROM erased_messages ORDER BY event_ref",
-    "SELECT * FROM peer_quarantine ORDER BY key",
+    "SELECT * FROM erased_notes ORDER BY key",
     "SELECT * FROM todos ORDER BY id",
     "SELECT * FROM meta ORDER BY key",
 )

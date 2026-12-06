@@ -22,7 +22,7 @@ TEXT_TABLES = {
     "events_search": "scrub deletes the message's index entries",
     "note_rows": "scrub blanks text, target and named of every note of the message",
     "peer_notes": "scrub blanks text, target and named of every row of the message",
-    "peer_quarantine": "scrub and import blank it by ID, and it is never shown or accepted",
+    "erased_notes": "holds IDs, a time and an origin only: no text",
     "erased_messages": "holds message IDs only: the gate every later write passes",
     "problems": "scrub deletes by event_ref",
     "test_runs": "scrub deletes by event_ref",

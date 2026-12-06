@@ -12,7 +12,7 @@ import unittest
 
 from synckit import note_item
 from tabstop.core.projects import project_id
-from tabstop.store import migrations, peer
+from tabstop.store import peer
 from tabstop.sync.bundle import Refused
 from tabstop.sync.importing import check_item
 from test_sync_import_scope import (
@@ -33,7 +33,6 @@ def texts(db):
         column(db, "SELECT text FROM note_rows")
         + column(db, "SELECT text FROM event_rows")
         + column(db, "SELECT text FROM peer_notes")
-        + column(db, "SELECT text FROM peer_quarantine")
     )
 
 
@@ -193,7 +192,7 @@ class EveryMessageTextTableIsGated(unittest.TestCase):
     """A table that holds the text of a message must be one `message_erased` guards: a new one
     fails here until it is added to the list and shown to refuse an erased message."""
 
-    TABLES = frozenset({"event_rows", "note_rows", "peer_notes", "peer_quarantine"})
+    TABLES = frozenset({"event_rows", "note_rows", "peer_notes"})
 
     def test_the_tables_that_hold_message_text_are_exactly_the_gated_ones(self):
         db = memory_db()
@@ -217,82 +216,6 @@ class EveryMessageTextTableIsGated(unittest.TestCase):
                 column(db, f"SELECT COUNT(*) FROM {table} WHERE text LIKE '%secret%'"), [0], table
             )
         self.assertEqual(column(db, "SELECT COUNT(*) FROM peer_notes"), [0])
-
-
-class LegacySuggestions(unittest.TestCase):
-    """Schema 18 gave peer_notes its message. A row made before it gets one or leaves no text."""
-
-    def legacy(self, db):
-        db.execute("UPDATE peer_notes SET event_ref = ''")
-        db.execute("PRAGMA user_version = 17")
-        migrations.upgrade_18(db)
-
-    def test_a_stored_note_recovers_its_message_from_its_own_row(self):
-        db = memory_db()
-        held = note_item("sender", EVENT, "decided", "Held", position=1)
-        bring(db, [held])
-        self.legacy(db)
-        self.assertEqual(column(db, "SELECT event_ref FROM peer_notes"), [EVENT])
-
-    def test_a_suggestion_with_no_message_to_recover_is_quarantined_not_deleted(self):
-        db = memory_db()
-        rule = note_item("sender", EVENT, "rule", "Legacy rule zebra", position=2)
-        bring(db, [rule])
-        self.legacy(db)
-        self.assertEqual(column(db, "SELECT COUNT(*) FROM peer_notes"), [0])
-        self.assertEqual(column(db, "SELECT text FROM peer_quarantine"), ["Legacy rule zebra"])
-
-    def test_a_quarantined_suggestion_is_not_listed_and_an_erase_of_its_id_blanks_it(self):
-        db = memory_db()
-        rule = note_item("sender", EVENT, "rule", "Legacy rule zebra", position=2)
-        bring(db, [rule])
-        self.legacy(db)
-        self.assertEqual(
-            column(db, "SELECT COUNT(*) FROM peer_notes WHERE state = 'suggested'"), [0]
-        )
-        bring(db, [tombstone_item(rule)])
-        self.assertNotIn("zebra", texts(db))
-
-    def test_a_quarantined_suggestion_is_blanked_when_its_message_is_erased_later(self):
-        db = memory_db()
-        rule = note_item("sender", EVENT, "rule", "Legacy rule zebra", position=2)
-        bring(db, [rule])
-        self.legacy(db)
-        bring(db, [tombstone_item(note_item("sender", EVENT, "decided", "x")), rule])
-        self.assertNotIn("zebra", texts(db))
-
-    def test_an_erase_made_before_the_migration_is_remembered_by_it(self):
-        db = memory_db()
-        erased = note_item("sender", EVENT, "decided", "Erased secret", position=0)
-        bring(db, [erased])
-        bring(db, [tombstone_item(erased)])
-        db.execute("DELETE FROM erased_messages")
-        self.legacy(db)
-        bring(db, [note_item("sender", EVENT, "state", "Sibling secret", position=1)])
-        self.assertNotIn("secret", texts(db))
-
-    def test_the_quarantined_suggestion_comes_back_with_its_message_on_the_next_bundle(self):
-        db = memory_db()
-        rule = note_item("sender", EVENT, "rule", "Legacy rule zebra", position=2)
-        bring(db, [rule])
-        self.legacy(db)
-        bring(db, [rule])
-        self.assertEqual(column(db, "SELECT event_ref FROM peer_notes"), [EVENT])
-
-    def test_every_peer_note_state_ends_the_migration_with_a_message_or_no_text(self):
-        for state in ("stored", "suggested", "accepted"):
-            for has_note in (True, False):
-                db = memory_db()
-                rule = note_item("sender", EVENT, "decided" if has_note else "rule", "T zebra")
-                bring(db, [rule])
-                db.execute(
-                    "UPDATE peer_notes SET state = ?, text = CASE WHEN ? = 'suggested' "
-                    "THEN text ELSE '' END",
-                    (state, state),
-                )
-                self.legacy(db)
-                for row in db.execute("SELECT event_ref, text FROM peer_notes"):
-                    self.assertTrue(row["event_ref"] or not row["text"], (state, has_note))
 
 
 if __name__ == "__main__":

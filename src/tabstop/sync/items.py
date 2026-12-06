@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from tabstop.core import secrets, textclean
 from tabstop.store import refs, todos
-from tabstop.store.states import action_states
+from tabstop.store.states import action_states, erased_refs
 from tabstop.sync.device import Device
 
 KEY_PREFIX = b"tabstop-sync/v1/note"
@@ -83,7 +83,7 @@ def collect(db, project: str, device: Device) -> Collected:
     notes whose message is in a folder Tabstop is on for are seen."""
     refs.authorize_all(db)
     states = action_states(db)
-    erased = {ref for ref, state in states.items() if state.erased}
+    erased = erased_refs(db)  # erased IDs and erased messages, held here or not
     peers = _peer_origins(db)
     rows = db.execute(
         "SELECT n.* FROM note_rows n JOIN event_rows e ON e.session = n.session AND e.ref = "
@@ -135,8 +135,36 @@ def collect(db, project: str, device: Device) -> Collected:
         out.rules += row["type"] == "rule"
         out.notes += row["type"] != "rule"
         out.items += _actions(states.get(row["ref"]), key, row, device, origin, out)
+    out.items += _forwarded_erases(db, project, device, {item["key"] for item in out.items}, out)
     out.items += _todos(db, project, device, out)
     return out
+
+
+def _forwarded_erases(db, project: str, device: Device, held: set, out: Collected) -> list:
+    """The erases a bundle brought for notes this store never held, passed on as they came."""
+    found = []
+    for row in db.execute(
+        "SELECT * FROM erased_notes WHERE project = ? ORDER BY hlc_ms, key", (project,)
+    ):
+        if row["key"] in held:
+            continue
+        found.append(
+            {
+                "kind": "tombstone",
+                "key": row["key"],
+                "hlc": [row["hlc_ms"], 0, device.id],
+                "origin": {
+                    "device": row["origin_device"],
+                    "tool": row["origin_tool"],
+                    "session": row["origin_session"],
+                },
+                "ref": row["ref"],
+                "event_ref": row["event_ref"],
+                "position": row["position"],
+            }
+        )
+    out.erases += len(found)
+    return found
 
 
 def _actions(state, key: str, row, device: Device, origin: dict, out: Collected) -> list:

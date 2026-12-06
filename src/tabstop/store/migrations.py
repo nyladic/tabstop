@@ -17,6 +17,7 @@ from tabstop.core.projects import (
 )
 
 from . import actions, importfiles, transactions
+from .errors import SchemaMismatch
 from .meta import AWAY, PARKED, PARKED_MARK, REPAIRS, meta_value, refile_key, set_meta
 from .schema import (
     AGENT_INDEXES,
@@ -28,7 +29,6 @@ from .schema import (
     INDEXES_10,
     INDEXES_11,
     INSTALL_TABLES,
-    MESSAGE_TABLES,
     NEW_COLUMNS_10,
     NEW_COLUMNS_11,
     NEW_COLUMNS_12,
@@ -359,10 +359,35 @@ def migrate(db: sqlite3.Connection) -> int:
     return version
 
 
+def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
+    """A store that claims schema 16 or 17 was made by a development build when it holds the sync
+    tables in any shape but the final one (a note's message, the erased messages). Refuse it plainly
+    rather than read it as something it is not."""
+    if version not in (16, 17):
+        return
+    tables = {
+        row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    final = True
+    if "peer_notes" in tables:
+        final = any(
+            row["name"] == "event_ref" and row["notnull"]
+            for row in db.execute("PRAGMA table_info(peer_notes)")
+        )
+    if version == 17:
+        final = final and {"peer_notes", "peer_todos", "erased_messages"} <= tables
+    if "peer_quarantine" in tables or not final:
+        raise SchemaMismatch(
+            f"This store claims schema {version} but was made by a development build of Tabstop, "
+            "and this one cannot read it. Move the file aside to start a new store."
+        )
+
+
 def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
     """Run each step the stored version still needs. Return the version after them and whether the
     search text moved.
     """
+    refuse_development_shape(db, version)
 
     def due(until: int) -> bool:
         return version in (0, *range(2, until))
@@ -393,7 +418,6 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (15, upgrade_15),
         (16, upgrade_16),
         (17, upgrade_17),
-        (18, upgrade_18),
     )
     for until, step in later:
         if due(until):
@@ -518,47 +542,11 @@ def upgrade_16(db: sqlite3.Connection) -> None:
 
 def upgrade_17(db: sqlite3.Connection) -> None:
     """Schema 15 or 16 to 17, inside the caller's transaction: the tables for what a bundle from
-    another machine brought. Nothing that is read today changes, and every row stays."""
+    another machine brought, and for the messages an erase scrubbed. Nothing that is read today
+    changes, and every row stays."""
     for statement in PEER_TABLES:
         db.execute(statement)
     db.execute("PRAGMA user_version = 17")
-
-
-def upgrade_18(db: sqlite3.Connection) -> None:
-    """Schema 17 to 18, inside the caller's transaction: the message each imported note was written
-    in. A row made before this gets it from the stored note of the same ID when exactly one message
-    holds that ID. A suggestion that still holds text and has no such note cannot be tied to its
-    message, so a message-wide erase could not reach it: it moves, whole, to peer_quarantine, where
-    it is inactive (no view, no accept) and an erase of its own ID still blanks it. Nothing is
-    deleted. The messages every earlier erase scrubbed are recorded in erased_messages."""
-    from .states import erased_sources
-
-    for statement in MESSAGE_TABLES:
-        db.execute(statement)
-    if not any(row["name"] == "event_ref" for row in db.execute("PRAGMA table_info(peer_notes)")):
-        db.execute("ALTER TABLE peer_notes ADD COLUMN event_ref TEXT NOT NULL DEFAULT ''")
-    db.execute("CREATE INDEX IF NOT EXISTS peer_notes_event ON peer_notes (event_ref)")
-    for row in db.execute("SELECT key, ref FROM peer_notes WHERE event_ref = ''").fetchall():
-        held = {
-            one["event_ref"]
-            for one in db.execute("SELECT event_ref FROM note_rows WHERE ref = ?", (row["ref"],))
-        }
-        if len(held) == 1:
-            db.execute(
-                "UPDATE peer_notes SET event_ref = ? WHERE key = ?", (held.pop(), row["key"])
-            )
-    unmatched = "FROM peer_notes WHERE event_ref = '' AND state = 'suggested' AND text != ''"
-    db.execute(
-        "INSERT OR IGNORE INTO peer_quarantine (key, ref, project, type, text, target, named, at, "
-        "origin_device, received_at) SELECT key, ref, project, type, text, target, named, at, "
-        f"origin_device, received_at {unmatched}"
-    )
-    db.execute(f"DELETE {unmatched}")
-    db.executemany(
-        "INSERT OR IGNORE INTO erased_messages (event_ref) VALUES (?)",
-        [(one,) for one in erased_sources(db)],
-    )
-    db.execute("PRAGMA user_version = 18")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

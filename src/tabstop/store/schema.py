@@ -1,6 +1,6 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 17
 # The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
 # which no contract call reads, so a contract read need not wait for a plain command to upgrade.
 # 15 to 16 only widens note IDs, and an older ID is the start of the wide one, so it still reads.
@@ -347,8 +347,10 @@ AGENT_INDEXES = (
 # and holds the text only of a rule that is still a suggestion. `peer_todos` says which imported
 # to-do ID came from which device, so an ID two devices happened to pick is never merged. Neither
 # is derived, so a rebuild keeps both. Made at schema 17: 16 belongs to the wide note ID branch.
-# `event_ref` (schema 18) is the message the note was written in, so erasing any note of a message
-# reaches a suggestion from the same message.
+# `event_ref` is the message the note was written in, so erasing any note of a message reaches a
+# suggestion from the same message. `erased_messages` holds every message an erase scrubbed, whether
+# or not this store held it, so a note of that message that arrives later, from any bundle in any
+# order, is refused by `states.message_erased`, the one gate.
 PEER_TABLES = (
     "CREATE TABLE IF NOT EXISTS peer_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
     "project TEXT NOT NULL, named TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, "
@@ -356,26 +358,18 @@ PEER_TABLES = (
     "target_key TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, origin_device TEXT NOT NULL, "
     "origin_tool TEXT NOT NULL, origin_session TEXT NOT NULL, received_at TEXT NOT NULL, "
     "state TEXT NOT NULL CHECK (state IN ('stored', 'suggested', 'accepted')), "
-    "event_ref TEXT NOT NULL DEFAULT '')",
+    "event_ref TEXT NOT NULL)",
     "CREATE INDEX IF NOT EXISTS peer_notes_ref ON peer_notes (ref)",
     "CREATE INDEX IF NOT EXISTS peer_notes_event ON peer_notes (event_ref)",
     "CREATE TABLE IF NOT EXISTS peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
     "received_at TEXT NOT NULL)",
-)
-
-
-# What an erase must remember (schema 18). `erased_messages` holds every message an erase scrubbed,
-# whether or not this store held it, so a note of that message that arrives later, from any bundle
-# in any order, is refused by `states.message_erased`, the one gate. `peer_quarantine` holds the
-# suggestions of an older store whose message cannot be recovered: inactive, never shown or
-# accepted, blanked by an erase of their ID.
-MESSAGE_TABLES = (
     "CREATE TABLE IF NOT EXISTS erased_messages (event_ref TEXT PRIMARY KEY)",
-    "CREATE TABLE IF NOT EXISTS peer_quarantine (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
-    "project TEXT NOT NULL, type TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', "
-    "target TEXT NOT NULL DEFAULT '', named TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, "
-    "origin_device TEXT NOT NULL, received_at TEXT NOT NULL)",
-    "CREATE INDEX IF NOT EXISTS peer_quarantine_ref ON peer_quarantine (ref)",
+    # where an erase that a bundle brought for a note this store never held was written, so the
+    # tombstone is forwarded in this store's own export (a store only passes on what it holds)
+    "CREATE TABLE IF NOT EXISTS erased_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
+    "event_ref TEXT NOT NULL, position INTEGER NOT NULL, project TEXT NOT NULL, "
+    "hlc_ms INTEGER NOT NULL, origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, "
+    "origin_session TEXT NOT NULL)",
 )
 
 

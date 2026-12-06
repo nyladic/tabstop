@@ -91,6 +91,27 @@ def erased_parents(db: sqlite3.Connection, refs) -> set[str]:
                 chunk,
             )
         )
+    return found | erased_messages_among(db, refs)
+
+
+def erased_messages_among(db: sqlite3.Connection, refs) -> set[str]:
+    """Of these messages, those an erase scrubbed, held here or not (erased_messages)."""
+    refs = list(refs)
+    found: set = set()
+    for start in range(0, len(refs), 500):
+        chunk = refs[start : start + 500]
+        try:
+            found.update(
+                row[0]
+                for row in db.execute(
+                    f"SELECT event_ref FROM erased_messages WHERE event_ref IN "
+                    f"({','.join('?' * len(chunk))})",
+                    chunk,
+                )
+            )
+        except sqlite3.OperationalError as error:  # before schema 17 there is no such table
+            if "no such table" not in str(error):
+                raise
     return found
 
 
@@ -110,7 +131,7 @@ def erased_among(db: sqlite3.Connection, refs) -> set[str]:
                 chunk,
             )
         )
-    return found
+    return found | erased_messages_among(db, refs)
 
 
 def resume_point(row) -> tuple[int, str, str, int, Counts]:

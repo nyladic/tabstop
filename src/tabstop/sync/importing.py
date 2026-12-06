@@ -171,8 +171,9 @@ def _check_place(found: dict) -> None:
 def _check_note(found: dict) -> dict:
     if found["type"] not in NOTE_TYPES:
         raise Refused
-    for name in ("text", "named", "target", "target_key", "at"):
+    for name in ("text", "named", "target", "target_key"):
         found[name] = _text(found[name])
+    found["at"] = _dated(_text(found["at"], 80))  # read, shown and ordered as an action time is
     found["text"] = stored(clean_text(found["text"]))
     found["named"] = stored(clean_text(found["named"]))
     return found
@@ -317,10 +318,11 @@ def _later(item: dict, states: dict) -> bool:
     return not times or millis(item["at"]) > max(times)
 
 
-def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool) -> bool:
+def _erase_all(db, plan: Plan, elsewhere: set, project: str, owes_files: bool) -> bool:
     """The erases of a plan, inside the open transaction. True when one wrote anything. Every
     message an erase reaches, those the bundle alone names included, is kept by `scrub` in
     erased_messages, so it stays erased for any bundle that comes later."""
+    from tabstop.store import checkpoint
     from tabstop.store.errors import UnknownRef
 
     wrote = False
@@ -328,9 +330,15 @@ def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool) -> bool:
         reach = erase_reach(db, item["ref"], item["event_ref"])
         if reach & elsewhere:
             continue
+        # the debt for the files and the journal is written before any scrub, for every erase the
+        # bundle brings, whether or not the store held the note or had erased it already
+        if owes_files:
+            store_actions.owe_files(db)
+        checkpoint.owe(db)
+        peer.remember_erase(db, project, item)
+        wrote = True
         for message in reach - {item["ref"]}:  # held here, though only the bundle says so
             store_actions.scrub(db, message)
-            wrote = True
         try:
             wrote |= store_actions.erase_within(db, item["ref"], None, False, owes_files)
         except UnknownRef as refusal:
@@ -364,8 +372,7 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
     project = project_id(root)
     with writing(db):
         elsewhere = _elsewhere(db, project)
-        erased_any = _erase_all(db, plan, elsewhere, files is not None)
-        peer.blank_quarantined(db, plan.skipped_refs)
+        erased_any = _erase_all(db, plan, elsewhere, project, files is not None)
         held = [  # peer.* still drops whatever an erase reached, whatever order this came in
             one
             for one in (*plan.notes, *plan.rules)

@@ -20,27 +20,16 @@ def session_of(device: str) -> str:
     return PREFIX + device[:8]
 
 
-def blank_quarantined(db: sqlite3.Connection, refs: list[str]) -> None:
-    """Blank the quarantined suggestions of these IDs: their message was erased, which the
-    quarantine, having no message of its own, cannot see."""
-    for ref in refs:
-        db.execute(
-            "UPDATE peer_quarantine SET text = '', target = '', named = '' WHERE ref = ?", (ref,)
-        )
-
-
 def admitted(db: sqlite3.Connection, items: list[dict]) -> list[dict]:
     """The items whose note and whose message no erase has reached. This is the gate every write of
     a message's text here passes, whatever the plan said, so a write path that forgets it still
-    cannot bring an erased message back. A refused suggestion also blanks its quarantined twin."""
+    cannot bring an erased message back."""
     erased = erased_refs(db)
-    kept = []
-    for item in items:
-        if item["ref"] in erased or message_erased(db, item["event_ref"]):
-            blank_quarantined(db, [item["ref"]])
-        else:
-            kept.append(item)
-    return kept
+    return [
+        item
+        for item in items
+        if item["ref"] not in erased and not message_erased(db, item["event_ref"])
+    ]
 
 
 def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: str) -> None:
@@ -148,7 +137,6 @@ def suggest_rule(db: sqlite3.Connection, project: str, item: dict, received: str
     it as a rule until its owner accepts it here."""
     if admitted(db, [item]):
         _remember(db, item, project, "suggested", received, item["text"])
-        db.execute("DELETE FROM peer_quarantine WHERE key = ?", (item["key"],))
 
 
 def store_todo(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:
@@ -184,4 +172,25 @@ def mark_accepted(db: sqlite3.Connection, ref: str, project: str) -> None:
         "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND project = ? "
         "AND state = 'suggested'",
         (ref, project),
+    )
+
+
+def remember_erase(db: sqlite3.Connection, project: str, item: dict) -> None:
+    """Keep where an imported tombstone's note was written, held here or not, so this store's own
+    export passes the erase on. IDs, a time and an origin only: no text."""
+    origin = item["origin"]
+    db.execute(
+        "INSERT OR IGNORE INTO erased_notes (key, ref, event_ref, position, project, hlc_ms, "
+        "origin_device, origin_tool, origin_session) VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            item["key"],
+            item["ref"],
+            item["event_ref"],
+            item["position"],
+            project,
+            item["hlc"][0],
+            origin["device"],
+            origin["tool"],
+            origin["session"],
+        ),
     )

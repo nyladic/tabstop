@@ -260,9 +260,8 @@ def holds_anything(db: sqlite3.Connection, ref: str) -> bool:
     return db.execute(
         "SELECT 1 FROM event_rows WHERE ref = ? UNION SELECT 1 FROM note_rows WHERE ref = ? OR "
         "event_ref = ? UNION SELECT 1 FROM peer_notes WHERE ref = ? OR event_ref = ? "
-        "UNION SELECT 1 FROM peer_quarantine WHERE ref = ? "
         "UNION SELECT 1 FROM report_deps WHERE kind != 'folder' AND (value = ? OR event = ?)",
-        (ref, ref, ref, ref, ref, ref, ref, ref),
+        (ref, ref, ref, ref, ref, ref, ref),
     ).fetchone() is not None or runs_module().holds(db, ref)
 
 
@@ -282,10 +281,6 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
     drop_reports(db, event_refs)
     for event_ref in event_refs:  # kept, so no later bundle brings the message back
         db.execute("INSERT OR IGNORE INTO erased_messages (event_ref) VALUES (?)", (event_ref,))
-        db.execute(
-            "UPDATE peer_quarantine SET text = '', target = '', named = '' WHERE ref = ?",
-            (event_ref,),
-        )
     for event_ref in event_refs:
         db.execute(
             "INSERT INTO events_search (events_search, rowid, text) SELECT 'delete', id, text FROM "
