@@ -45,6 +45,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- After the jobs of a long first read finish, the wait for their last progress messages now has one fixed deadline, and progress never passes 100 percent. Why: that wait could run on while messages kept arriving, a file that grew during the read could count past the total, and a worker could block at exit on a full progress pipe. Each job now counts only its own share, and no worker waits to flush at exit.
+- Tests that place notes near the current time keep them in the past around local midnight. Why: notes placed up to two hours ahead crossed midnight late at night and turned "today" into a date, so the tests failed for two hours every night.
 - Notes added with `tabstop add` in two projects no longer show together in `tabstop show`. Why: every addition shared one turn, so a note of one project printed beside another's. Two adds at the same moment can no longer share a turn either.
 - `tabstop todo` and `tabstop add` refuse an ignored folder, with or without `--project`, and refuse a name two folders share until a path is given, as `status` does. Why: the installed-folder fallback skipped both checks and could write to the wrong project.
 - A rebuild keeps the folders of notes added by command, so their project still shows in status. Why: the rebuild deleted the folder records and nothing restored them.

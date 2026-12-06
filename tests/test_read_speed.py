@@ -5,10 +5,12 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
+import os
 import re
 import shlex
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -232,6 +234,202 @@ class Parallel(ScopeTest):
         self.assertTrue(self.contents(alone)["event_rows"])
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
+
+    def late_progress(self, delay, wait=5.0, grown=0, short=0, after_close=False):  # noqa: C901
+        """Progress lines of a read whose workers' messages each show `delay` seconds late, on a
+        clock that only moves when the read waits: `wait` is the read's end wait, `grown` the bytes
+        each job reports above what the total counted, `short` the bytes its result reports
+        below what it read. With `after_close` the messages still waiting arrive in the drain
+        after the read settled (self.closed_at: the progress lines then). No real time decides."""
+        import concurrent.futures
+        import queue
+        import types
+
+        case, clock = self, [0.0]
+        settled, self.closed_at, self.delivered_late = [False], None, 0
+
+        class Late(queue.Queue):
+            """A queue that shows each message `delay` clock seconds after it was put."""
+
+            def __init__(self):
+                super().__init__()
+                self.waiting = []
+
+            def put(self, item, *_, **__):
+                if item is not None:
+                    item += grown  # a file that grew: its workers tell more than the total counted
+                self.waiting.append((clock[0] + delay, item))
+
+            def release(self):
+                for due, item in [w for w in self.waiting if w[0] <= clock[0]]:
+                    self.waiting.remove((due, item))
+                    queue.Queue.put(self, item)
+
+            def get(self, block=True, timeout=None):
+                del block  # never blocks: an empty get moves the clock instead
+                self.release()
+                try:
+                    return queue.Queue.get(self, False)
+                except queue.Empty:
+                    clock[0] += timeout or 0.05
+                    raise
+
+            def cancel_join_thread(self):
+                pass
+
+            def get_nowait(self):
+                self.release()
+                if settled[0] and after_close:
+                    case.delivered_late += len(self.waiting)
+                    for _, item in self.waiting:
+                        queue.Queue.put(self, item)
+                    self.waiting.clear()
+                return queue.Queue.get(self, False)
+
+        class Here(concurrent.futures.Executor):
+            """Workers in this process: same jobs, same queue protocol, no spawn."""
+
+            def __init__(self, _count, _context, initializer, initargs):
+                initializer(*initargs)
+
+            def submit(self, work, *args):
+                done = concurrent.futures.Future()
+                try:
+                    done.set_result(work(*args) + grown - short)
+                except BaseException as error:
+                    done.set_exception(error)
+                return done
+
+            def shutdown(self, wait=True, *, cancel_futures=False):
+                pass
+
+        class Context:
+            Queue = staticmethod(Late)
+
+        shared = self.store_at(f"late-{delay}-{wait}-{grown}.db")
+        told = []
+        close = parallel._Capped.close
+
+        def settle(tally):
+            settled[0], self.closed_at = True, len(told)
+            close(tally)
+
+        with (
+            mock.patch.object(parallel._Capped, "close", settle),
+            mock.patch.object(parallel, "PARALLEL_FROM", 0),
+            mock.patch.object(parallel, "workers", lambda: 3),
+            mock.patch.object(parallel, "END_WAIT_SECONDS", wait),
+            mock.patch.object(parallel, "time", types.SimpleNamespace(monotonic=lambda: clock[0])),
+            mock.patch("multiprocessing.get_context", lambda _name: Context),
+            mock.patch("concurrent.futures.ProcessPoolExecutor", Here),
+        ):
+            store_reader.read_all(
+                shared, self.root, subagents=True, on_progress=lambda *at: told.append(at)
+            )
+        self.elapsed = clock[0]
+        return told
+
+    def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
+        """A worker's queue feeder thread may flush after the worker's job is reported done."""
+        told = self.late_progress(0.3, wait=5.0)
+        self.assertEqual(told[-1][0], told[-1][1])
+        self.assertLess(self.elapsed, 1.0)  # the messages were waited for, not the whole wait
+
+    def test_progress_ends_at_the_total_when_the_wait_for_last_messages_runs_out(self):
+        told = self.late_progress(1.5, wait=0.2)
+        self.assertEqual(told[-1][0], told[-1][1])
+        self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
+        self.assertLessEqual(self.elapsed, 0.2 + 0.05)  # the wait ended when its time ran out
+        reached = [at for at, (done, total) in enumerate(told) if done == total]
+        self.assertEqual(reached, [len(told) - 1])  # nothing after settling
+
+    def test_a_message_that_arrives_after_the_read_settled_is_not_counted(self):
+        told = self.late_progress(1.5, wait=0.2, short=1, after_close=True)
+        self.assertGreater(self.delivered_late, 0)  # the messages did arrive, after settling
+        self.assertEqual(len(told), self.closed_at)  # and none of them moved the progress
+        self.assertLess(told[-1][0], told[-1][1])  # the jobs' own counts said what was missing
+
+    def test_the_end_wait_stops_at_its_deadline_while_messages_keep_arriving(self):
+        import types
+
+        clock = [0.0]
+
+        class Endless:
+            """A queue that always has another message, each taking 0.01 of clock to get."""
+
+            def get(self, **_):
+                return self.get_nowait()
+
+            def get_nowait(self):
+                clock[0] += 0.01
+                if clock[0] > 10:
+                    raise AssertionError("the wait went on past its deadline")
+                return 1
+
+        counted = []
+        tally = types.SimpleNamespace(moved_by=counted.append)
+        with (
+            mock.patch.object(parallel, "END_WAIT_SECONDS", 1.0),
+            mock.patch.object(parallel, "time", types.SimpleNamespace(monotonic=lambda: clock[0])),
+        ):
+            parallel._drain(Endless(), tally, owed=3)
+            self.assertLessEqual(clock[0], 1.0 + 0.01)
+            clock[0] = 0.0
+            parallel._drain(Endless(), tally)  # the drains between waits end too
+            self.assertLessEqual(clock[0], 1.0 + 0.01)
+        self.assertTrue(counted)
+
+    def test_a_job_that_reports_more_than_its_share_does_not_count_another_jobs_bytes(self):
+        store = self.store_at("share.db")
+        path = next(self.root.rglob("*.jsonl"))
+        _, notes, _ = store_reader.unread_bytes(store, path)
+        share = notes // 2  # the total counted this much for the job, the file now holds more
+        sent = []
+        queue = types.SimpleNamespace(put=sent.append)
+        with mock.patch.dict(parallel._worker, {"db": store, "sent": queue}):
+            moved = parallel._read_one(("notes", path, share, None))
+        self.assertEqual(moved, share)
+        self.assertEqual(sum(item for item in sent if item is not None), share)
+
+    def test_progress_never_passes_the_total_when_a_file_grew_during_the_read(self):
+        for delay, wait in ((1.5, 0.2), (0.0, 5.0)):
+            told = self.late_progress(delay, wait=wait, grown=5)
+            self.assertTrue(all(done <= total for done, total in told), (delay, told))
+            self.assertEqual(told[-1][0], told[-1][1])
+
+    def test_a_read_ends_even_when_a_worker_has_more_progress_than_the_pipe_holds(self):
+        """A real spawned pool, whose worker's queue is full when the read stops listening: the
+        process must still end. A hang here is killed by the timeout and fails the test."""
+        import subprocess
+        import sys
+
+        script = (
+            "import multiprocessing\n"
+            "from concurrent.futures import ProcessPoolExecutor\n"
+            "from tabstop.store import parallel\n"
+            "if __name__ == '__main__':\n"
+            "    context = multiprocessing.get_context('spawn')\n"
+            "    sent = context.Queue()\n"
+            "    pool = ProcessPoolExecutor(1, context, initializer=parallel._use_queue,\n"
+            "                               initargs=(sent,))\n"
+            "    pool.submit(parallel.Moved(0, 10**200000).finish).result()\n"
+            "    pool.shutdown(wait=False, cancel_futures=True)\n"
+            "    print('ended')\n"
+        )
+        source = str(Path(parallel.__file__).resolve().parents[2])
+        env = {**os.environ, "PYTHONPATH": source}
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", script],
+                env=env,
+                cwd=source,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("the read's process did not end: a worker waits on a full queue")
+        self.assertEqual(done.stdout.strip(), "ended", done.stderr)
 
     def test_a_system_that_cannot_start_workers_reads_in_one_process(self):
         alone, fallback = self.store_at("alone.db"), self.store_at("fallback.db")
