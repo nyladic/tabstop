@@ -259,9 +259,9 @@ def admit_erase(db: sqlite3.Connection, ref: str, strict: bool) -> bool:
 def holds_anything(db: sqlite3.Connection, ref: str) -> bool:
     return db.execute(
         "SELECT 1 FROM event_rows WHERE ref = ? UNION SELECT 1 FROM note_rows WHERE ref = ? OR "
-        "event_ref = ? "
+        "event_ref = ? UNION SELECT 1 FROM peer_notes WHERE ref = ? OR event_ref = ? "
         "UNION SELECT 1 FROM report_deps WHERE kind != 'folder' AND (value = ? OR event = ?)",
-        (ref, ref, ref, ref, ref),
+        (ref, ref, ref, ref, ref, ref, ref),
     ).fetchone() is not None or runs_module().holds(db, ref)
 
 
@@ -272,6 +272,12 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
         "SELECT DISTINCT event_ref FROM note_rows WHERE ref = ?", (ref,)
     ).fetchall()
     event_refs = {row["event_ref"] for row in sources} | {ref}
+    event_refs |= {  # a suggestion keeps its message only in peer_notes
+        row["event_ref"]
+        for row in db.execute(
+            "SELECT DISTINCT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''", (ref,)
+        )
+    }
     drop_reports(db, event_refs)
     for event_ref in event_refs:
         db.execute(
@@ -282,7 +288,12 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
         )
         db.execute("UPDATE event_rows SET text = '' WHERE ref = ?", (event_ref,))
         db.execute("DELETE FROM problems WHERE event_ref = ?", (event_ref,))
-    db.execute("UPDATE peer_notes SET text = '', target = '', named = '' WHERE ref = ?", (ref,))
+    for event_ref in event_refs:  # every row of the message, a suggestion included
+        db.execute(
+            "UPDATE peer_notes SET text = '', target = '', named = '' "
+            "WHERE ref = ? OR event_ref = ?",
+            (event_ref, event_ref),
+        )
     for event_ref in event_refs:
         db.execute(
             "UPDATE note_rows SET text = '', target = '', named = '' "

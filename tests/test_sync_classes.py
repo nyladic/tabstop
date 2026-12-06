@@ -76,7 +76,7 @@ class Migration(unittest.TestCase):
     def test_migration_17_adds_only_peer_tables(self):
         from tabstop.store import connection, schema
 
-        self.assertEqual(schema.SCHEMA_VERSION, 17)
+        self.assertEqual(schema.SCHEMA_VERSION, 18)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "t.db"
             db = connection.connect(path)
@@ -97,5 +97,5 @@ class Migration(unittest.TestCase):
             after = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertEqual(after, before)
             self.assertEqual(db.execute("SELECT text FROM todos").fetchall()[0][0], "keep me")
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
             db.close()

@@ -45,7 +45,11 @@ def erased_sources(db: sqlite3.Connection) -> set[str]:
     for ref in list(found):
         found |= {
             row["event_ref"]
-            for row in db.execute("SELECT DISTINCT event_ref FROM note_rows WHERE ref = ?", (ref,))
+            for row in db.execute(
+                "SELECT event_ref FROM note_rows WHERE ref = ? UNION "
+                "SELECT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''",
+                (ref, ref),
+            )
         }
     return found
 

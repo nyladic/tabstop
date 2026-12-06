@@ -392,6 +392,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (15, upgrade_15),
         (16, upgrade_16),
         (17, upgrade_17),
+        (18, upgrade_18),
     )
     for until, step in later:
         if due(until):
@@ -520,6 +521,15 @@ def upgrade_17(db: sqlite3.Connection) -> None:
     for statement in PEER_TABLES:
         db.execute(statement)
     db.execute("PRAGMA user_version = 17")
+
+
+def upgrade_18(db: sqlite3.Connection) -> None:
+    """Schema 17 to 18, inside the caller's transaction: the message each imported note was written
+    in. A row made before this keeps an empty one, and an erase reaches it by its own ID only."""
+    if not any(row["name"] == "event_ref" for row in db.execute("PRAGMA table_info(peer_notes)")):
+        db.execute("ALTER TABLE peer_notes ADD COLUMN event_ref TEXT NOT NULL DEFAULT ''")
+    db.execute("CREATE INDEX IF NOT EXISTS peer_notes_event ON peer_notes (event_ref)")
+    db.execute("PRAGMA user_version = 18")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

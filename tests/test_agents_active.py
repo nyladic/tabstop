@@ -218,7 +218,7 @@ class Active(base.Agents):
         ):
             db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
         self.assertEqual(self.rows("agent_replay"), [])
         self.assertEqual(meta.meta_value(db, migrations.RELIST), 1)
 

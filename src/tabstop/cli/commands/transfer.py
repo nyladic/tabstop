@@ -329,5 +329,5 @@ def accept(db, options) -> None:
         return
     with writing(db):
         addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
-        peer.mark_accepted(db, row["ref"])
+        peer.mark_accepted(db, row["ref"], row["project"])
     say(f"Accepted rule {row['ref']}. It is now one of this project's own rules.")

@@ -24,7 +24,7 @@ from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
 from tabstop.store import actions as store_actions
 from tabstop.store import peer
-from tabstop.store.states import action_states, erased_refs
+from tabstop.store.states import action_states, erased_sources
 from tabstop.sync.bundle import Refused
 from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
 
@@ -183,7 +183,7 @@ def plan_import(db, body: dict, project: str) -> Plan:
     """What this bundle would do here, from checked items. Writes nothing."""
     items = [check_item(item) for item in body["items"]]
     plan = Plan()
-    erased = erased_refs(db)
+    erased = erased_sources(db)  # an erased note's whole message, not only its own ID
     present = {
         (row["event_ref"], row["position"])
         for row in db.execute("SELECT event_ref, position FROM note_rows")
@@ -320,7 +320,7 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
     with writing(db):
         elsewhere = _elsewhere(db, project)
         erased_any = _erase_all(db, plan, elsewhere, files is not None)
-        erased = erased_refs(db)
+        erased = erased_sources(db)
         notes = [
             one
             for one in plan.notes
@@ -331,7 +331,12 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
         if notes:
             peer.store_notes(db, root, notes, received)
         for rule in plan.rules:
-            if rule["ref"] not in erased and rule["ref"] not in elsewhere:
+            if (
+                rule["ref"] not in erased
+                and rule["event_ref"] not in erased
+                and rule["ref"] not in elsewhere
+                and rule["event_ref"] not in elsewhere
+            ):
                 peer.suggest_rule(db, project, rule, received)
         _record_actions(db, plan, elsewhere)
         for todo in plan.todos_new:

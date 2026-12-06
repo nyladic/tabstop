@@ -147,7 +147,7 @@ class Erase(Export):
         self.assertRan(self.import_on_b(out))
         self.b.run("erase", refs["old"], "--yes")
         done = self.assertRan(self.import_on_b(out))
-        self.assertIn("1 note skipped, erased here", done.stdout)
+        self.assertIn("3 notes skipped, erased here", done.stdout)
         self.assertEqual(
             self.b.sql("SELECT text FROM note_rows WHERE ref = ?", refs["old"]), [("",)]
         )
@@ -166,7 +166,7 @@ class Erase(Export):
         self.b.read()
         self.assertRan(self.b.run("erase", refs["old"], "--yes"))
         done = self.assertRan(self.import_on_b(out1))
-        self.assertIn("1 note skipped, erased here", done.stdout)
+        self.assertIn("3 notes skipped, erased here", done.stdout)
         self.assertEqual(
             self.b.sql("SELECT text FROM note_rows WHERE ref = ?", refs["old"]), [("",)]
         )

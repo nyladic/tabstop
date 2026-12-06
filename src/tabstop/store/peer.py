@@ -62,7 +62,7 @@ def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: 
         parsed = [
             Note(
                 item["ref"],
-                item["named"],
+                "",  # bound to the import target, whatever the bundle names
                 item["type"],
                 item["text"],
                 item["target"],
@@ -94,8 +94,8 @@ def _remember(db, item: dict, project: str, state: str, received: str, text: str
     origin = item["origin"]
     db.execute(
         "INSERT OR IGNORE INTO peer_notes (key, ref, project, named, type, text, target, "
-        "target_key, at, origin_device, origin_tool, origin_session, received_at, state) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "target_key, at, origin_device, origin_tool, origin_session, received_at, state, "
+        "event_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             item["key"],
             item["ref"],
@@ -111,6 +111,7 @@ def _remember(db, item: dict, project: str, state: str, received: str, text: str
             origin["session"],
             received,
             state,
+            item["event_ref"],
         ),
     )
 
@@ -149,7 +150,9 @@ def update_todo(db: sqlite3.Connection, project: str, item: dict) -> None:
     )
 
 
-def mark_accepted(db: sqlite3.Connection, ref: str) -> None:
+def mark_accepted(db: sqlite3.Connection, ref: str, project: str) -> None:
     db.execute(
-        "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND state = 'suggested'", (ref,)
+        "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND project = ? "
+        "AND state = 'suggested'",
+        (ref, project),
     )
