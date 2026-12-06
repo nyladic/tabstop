@@ -16,7 +16,7 @@ The rules, in the order they bite.
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from tabstop.core import todorules
 from tabstop.core.clip import stored
@@ -86,6 +86,9 @@ class Plan:
     todos_skipped: int = 0
 
 
+MAX_AHEAD = timedelta(hours=24)
+
+
 def _text(value, limit: int = 4000) -> str:
     if not isinstance(value, str) or len(value) > limit * 4:
         raise Refused
@@ -96,6 +99,21 @@ def _origin(value) -> dict:
     if not isinstance(value, dict) or set(value) != {"device", "tool", "session"}:
         raise Refused
     return {name: stored(_text(value[name], 200)) for name in ("device", "tool", "session")}
+
+
+def _dated(moment: str) -> str:
+    """The time as given, if it can be read, shown as a date and is not over a day ahead of this
+    machine's clock. A far-future time would otherwise win every later action here."""
+    try:
+        parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        when = datetime.fromtimestamp(parsed.timestamp(), timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        raise Refused from None
+    if when > datetime.now(timezone.utc) + MAX_AHEAD:
+        raise Refused
+    return moment
 
 
 def check_item(item) -> dict:
@@ -111,7 +129,12 @@ def check_item(item) -> dict:
     found = dict(item)
     found["origin"] = _origin(item["origin"])
     hlc = item["hlc"]
-    if not (isinstance(hlc, list) and len(hlc) == 3 and isinstance(hlc[0], int)):
+    if not (
+        isinstance(hlc, list)
+        and len(hlc) == 3
+        and all(type(part) is int for part in hlc[:2])
+        and isinstance(hlc[2], str)
+    ):
         raise Refused
     if item["kind"] == "todo":
         return _check_todo(found)
@@ -121,7 +144,7 @@ def check_item(item) -> dict:
     if item["kind"] == "action" and item["action"] not in ACTIONS:
         raise Refused
     if item["kind"] == "action":
-        found["at"] = _text(item["at"], 80)
+        found["at"] = _dated(_text(item["at"], 80))
     if item["kind"] == "note":
         found = _check_note(found)
     return found

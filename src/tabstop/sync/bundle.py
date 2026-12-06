@@ -95,7 +95,7 @@ def parse(plain: bytes) -> dict:
             public, canonical(unsigned), signature
         ):
             raise Refused
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Refused from None
     if not isinstance(body["items"], list) or len(body["items"]) > MAX_ITEMS:
         raise Refused
