@@ -54,6 +54,9 @@
     "delivered": {
       "class": "L"
     },
+    "erased_messages": {
+      "class": "L"
+    },
     "event_rows": {
       "class": "O"
     },
@@ -89,6 +92,9 @@
       "class": "D"
     },
     "peer_notes": {
+      "class": "L"
+    },
+    "peer_quarantine": {
       "class": "L"
     },
     "peer_todos": {

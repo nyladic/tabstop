@@ -24,7 +24,7 @@ from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
 from tabstop.store import actions as store_actions
 from tabstop.store import peer
-from tabstop.store.states import action_states, erased_sources
+from tabstop.store.states import action_states, erased_sources, message_erased
 from tabstop.sync.bundle import Refused
 from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
 
@@ -44,7 +44,7 @@ NOTE_FIELDS = {
     "at",
 }
 ACTION_FIELDS = {"kind", "key", "hlc", "origin", "ref", "action", "at"}
-TOMBSTONE_FIELDS = {"kind", "key", "hlc", "origin", "ref"}
+TOMBSTONE_FIELDS = {"kind", "key", "hlc", "origin", "ref", "event_ref", "position"}
 TODO_FIELDS = {
     "kind",
     "key",
@@ -84,6 +84,7 @@ class Plan:
     refused: int = 0
     foreign: int = 0
     todos_skipped: int = 0
+    skipped_refs: list = field(default_factory=list)  # notes dropped for an erase, by ID
     reach: dict = field(default_factory=dict)  # tombstone ref -> messages its erase will touch
 
 
@@ -146,21 +147,29 @@ def check_item(item) -> dict:
         raise Refused
     if item["kind"] == "action":
         found["at"] = _dated(_text(item["at"], 80))
+    if item["kind"] in ("note", "tombstone"):
+        _check_place(found)  # a tombstone names its message as a note does: an erase reaches it
     if item["kind"] == "note":
         found = _check_note(found)
     return found
 
 
-def _check_note(found: dict) -> dict:
+def _check_place(found: dict) -> None:
+    """The message and position a note or a tombstone claims must make its key and its ID."""
     event_ref, position = found["event_ref"], found["position"]
     if not (isinstance(event_ref, str) and 0 < len(event_ref) <= MAX_EVENT_REF):
         raise Refused
-    if not (isinstance(position, int) and 0 <= position < 1000) or found["type"] not in NOTE_TYPES:
+    if not (isinstance(position, int) and 0 <= position < 1000):
         raise Refused
     if found["key"] != note_key(event_ref, position):
         raise Refused
     digest = hashlib.sha1(f"{event_ref}\0{position}".encode()).hexdigest()[:REF_HEX]
     if found["ref"][1:] != digest or found["ref"][0] not in LETTERS:
+        raise Refused
+
+
+def _check_note(found: dict) -> dict:
+    if found["type"] not in NOTE_TYPES:
         raise Refused
     for name in ("text", "named", "target", "target_key", "at"):
         found[name] = _text(found[name])
@@ -172,25 +181,27 @@ def _check_note(found: dict) -> dict:
 def _check_todo(found: dict) -> dict:
     if not TODO_ID.match(_text(found["id"], 20)):
         raise Refused
-    for name in ("text", "who", "added_at", "touched_at"):
+    for name in ("text", "who"):
         found[name] = _text(found[name])
+    for name in ("added_at", "touched_at"):  # read as a time and bound by the future limit
+        found[name] = _dated(_text(found[name], 80))
     if found["done_at"] is not None:
-        found["done_at"] = _text(found["done_at"], 80)
+        found["done_at"] = _dated(_text(found["done_at"], 80))
     found["text"], found["who"] = clean_text(found["text"]), clean_text(found["who"])
     return found
 
 
-def erase_reach(db, ref: str, items=()) -> set:
-    """Every ID an erase of `ref` will touch: the note, and each message it was written in, as
-    this store holds it and as the bundle's own copies of it say (a first import holds neither)."""
-    reach = {ref}
+def erase_reach(db, ref: str, event_ref: str) -> set:
+    """Every ID an erase of `ref` will touch: the note, the message the tombstone itself names, and
+    each message this store holds the note in. The tombstone's own message is what a store that
+    never saw the note relies on."""
+    reach = {ref, event_ref}
     for row in db.execute(
         "SELECT event_ref FROM note_rows WHERE ref = ? UNION "
         "SELECT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''",
         (ref, ref),
     ):
         reach.add(row["event_ref"])
-    reach |= {one["event_ref"] for one in items if one["kind"] == "note" and one["ref"] == ref}
     return reach
 
 
@@ -200,14 +211,13 @@ def plan_import(db, body: dict, project: str) -> Plan:
     plan = Plan()
     erased = erased_sources(db)  # an erased note's whole message, not only its own ID
     elsewhere = _elsewhere(db, project)
-    gone = set(erased)
     for item in items:  # what each erase reaches is known before any note is sorted
         if item["kind"] != "tombstone":
             continue
-        reach = erase_reach(db, item["ref"], items)
+        reach = erase_reach(db, item["ref"], item["event_ref"])
         if reach & elsewhere:
             plan.foreign += 1  # it would blank text another project holds
-        elif item["ref"] not in gone:
+        else:
             plan.reach[item["ref"]] = reach
             erased |= reach
     present = {
@@ -224,7 +234,7 @@ def plan_import(db, body: dict, project: str) -> Plan:
     held = set()
     for item in items:
         if item["kind"] == "note":
-            if _plan_note(plan, item, erased, present, elsewhere):
+            if _plan_note(db, plan, item, erased, present, elsewhere):
                 held.add(item["ref"])
         elif item["kind"] == "tombstone":
             plan.tombstones.append(item)
@@ -254,14 +264,19 @@ def _elsewhere(db, project: str) -> set:
     return {row["id"] for row in rows}
 
 
-def _plan_note(plan: Plan, item: dict, erased: set, present: set, elsewhere: set) -> bool:
+def _plan_note(db, plan: Plan, item: dict, erased: set, present: set, elsewhere: set) -> bool:
     """Sort one note into the plan. False when another project holds it, so nothing in this bundle
     may act on it."""
     if item["ref"] in elsewhere or item["event_ref"] in elsewhere:
         plan.foreign += 1
         return False
-    if item["ref"] in erased or item["event_ref"] in erased:
+    if (
+        item["ref"] in erased
+        or message_erased(db, item["event_ref"])
+        or item["event_ref"] in erased
+    ):
         plan.skipped_erased += 1
+        plan.skipped_refs.append(item["ref"])
     elif (item["event_ref"], item["position"]) in present or item["key"] in present:
         plan.already += 1
     elif item["type"] != "done" and not admit(item["text"]):
@@ -283,7 +298,7 @@ def _plan_todo(plan: Plan, item: dict, local: dict, peers: dict, project: str) -
     if row is None:
         plan.todos_new.append(item)
     elif peers.get(item["id"]) == item["origin"]["device"] and row["project"] == project:
-        if item["touched_at"] > row["touched_at"]:
+        if millis(item["touched_at"]) > millis(row["touched_at"]):  # as times, not as strings
             plan.todos_changed.append(item)
     else:
         plan.todos_skipped += 1  # an ID this machine already uses for something else
@@ -302,17 +317,17 @@ def _later(item: dict, states: dict) -> bool:
     return not times or millis(item["at"]) > max(times)
 
 
-def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool, messages: set) -> bool:
+def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool) -> bool:
     """The erases of a plan, inside the open transaction. True when one wrote anything. Every
-    message an erase reaches is added to `messages`, those the bundle alone names included."""
+    message an erase reaches, those the bundle alone names included, is kept by `scrub` in
+    erased_messages, so it stays erased for any bundle that comes later."""
     from tabstop.store.errors import UnknownRef
 
     wrote = False
     for item in plan.tombstones:
-        reach = erase_reach(db, item["ref"]) | plan.reach.get(item["ref"], set())
+        reach = erase_reach(db, item["ref"], item["event_ref"])
         if reach & elsewhere:
             continue
-        messages |= reach
         for message in reach - {item["ref"]}:  # held here, though only the bundle says so
             store_actions.scrub(db, message)
             wrote = True
@@ -349,27 +364,17 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
     project = project_id(root)
     with writing(db):
         elsewhere = _elsewhere(db, project)
-        messages: set = set()
-        erased_any = _erase_all(db, plan, elsewhere, files is not None, messages)
-        erased = erased_sources(db) | messages
-        notes = [
+        erased_any = _erase_all(db, plan, elsewhere, files is not None)
+        peer.blank_quarantined(db, plan.skipped_refs)
+        held = [  # peer.* still drops whatever an erase reached, whatever order this came in
             one
-            for one in plan.notes
-            if one["ref"] not in erased
-            and one["event_ref"] not in erased
-            and one["ref"] not in elsewhere
-            and one["event_ref"] not in elsewhere
+            for one in (*plan.notes, *plan.rules)
+            if one["ref"] not in elsewhere and one["event_ref"] not in elsewhere
         ]
-        if notes:
+        if notes := [one for one in held if one["type"] != "rule"]:
             peer.store_notes(db, root, notes, received)
-        for rule in plan.rules:
-            if (
-                rule["ref"] not in erased
-                and rule["event_ref"] not in erased
-                and rule["ref"] not in elsewhere
-                and rule["event_ref"] not in elsewhere
-            ):
-                peer.suggest_rule(db, project, rule, received)
+        for rule in (one for one in held if one["type"] == "rule"):
+            peer.suggest_rule(db, project, rule, received)
         _record_actions(db, plan, elsewhere)
         for todo in plan.todos_new:
             peer.store_todo(db, project, todo, received)

@@ -364,6 +364,21 @@ PEER_TABLES = (
 )
 
 
+# What an erase must remember (schema 18). `erased_messages` holds every message an erase scrubbed,
+# whether or not this store held it, so a note of that message that arrives later, from any bundle
+# in any order, is refused by `states.message_erased`, the one gate. `peer_quarantine` holds the
+# suggestions of an older store whose message cannot be recovered: inactive, never shown or
+# accepted, blanked by an erase of their ID.
+MESSAGE_TABLES = (
+    "CREATE TABLE IF NOT EXISTS erased_messages (event_ref TEXT PRIMARY KEY)",
+    "CREATE TABLE IF NOT EXISTS peer_quarantine (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
+    "project TEXT NOT NULL, type TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', "
+    "target TEXT NOT NULL DEFAULT '', named TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, "
+    "origin_device TEXT NOT NULL, received_at TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS peer_quarantine_ref ON peer_quarantine (ref)",
+)
+
+
 # The to-do list, kept by commands only. touched_at moves on every change, so an item untouched for
 # 14 days can be told from one that is still being worked on. done_at is empty while an item
 # is open.

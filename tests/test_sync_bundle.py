@@ -333,7 +333,7 @@ class Golden(SyncCase):
                 "at",
             },
             "action": {"kind", "key", "hlc", "origin", "ref", "action", "at"},
-            "tombstone": {"kind", "key", "hlc", "origin", "ref"},
+            "tombstone": {"kind", "key", "hlc", "origin", "ref", "event_ref", "position"},
             "todo": {
                 "kind",
                 "key",

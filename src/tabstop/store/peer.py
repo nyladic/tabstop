@@ -10,6 +10,7 @@ from tabstop.ingest.transcript import Event
 
 from .ingest import add_notes, insert_event
 from .sources import Stamp
+from .states import erased_refs, message_erased
 
 PREFIX = "imp-"
 COLON = chr(58)  # the note line is syntax, not a sentence of ours
@@ -19,10 +20,36 @@ def session_of(device: str) -> str:
     return PREFIX + device[:8]
 
 
+def blank_quarantined(db: sqlite3.Connection, refs: list[str]) -> None:
+    """Blank the quarantined suggestions of these IDs: their message was erased, which the
+    quarantine, having no message of its own, cannot see."""
+    for ref in refs:
+        db.execute(
+            "UPDATE peer_quarantine SET text = '', target = '', named = '' WHERE ref = ?", (ref,)
+        )
+
+
+def admitted(db: sqlite3.Connection, items: list[dict]) -> list[dict]:
+    """The items whose note and whose message no erase has reached. This is the gate every write of
+    a message's text here passes, whatever the plan said, so a write path that forgets it still
+    cannot bring an erased message back. A refused suggestion also blanks its quarantined twin."""
+    erased = erased_refs(db)
+    kept = []
+    for item in items:
+        if item["ref"] in erased or message_erased(db, item["event_ref"]):
+            blank_quarantined(db, [item["ref"]])
+        else:
+            kept.append(item)
+    return kept
+
+
 def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: str) -> None:
     """Store notes as replies of a session named for the device they came from, so every reader
     treats them like any note. A note keeps the ID it had, since that is made from where it was
     written, not from where it was stored. Where each came from is kept in peer_notes."""
+    notes = admitted(db, notes)
+    if not notes:
+        return
     project = project_id(root)
     db.execute("INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)", (root, project))
     stamp = Stamp(db, len(notes) + 1)
@@ -119,7 +146,9 @@ def _remember(db, item: dict, project: str, state: str, received: str, text: str
 def suggest_rule(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:
     """Keep a rule from a bundle as a suggestion. It is not a note, so no card and no status shows
     it as a rule until its owner accepts it here."""
-    _remember(db, item, project, "suggested", received, item["text"])
+    if admitted(db, [item]):
+        _remember(db, item, project, "suggested", received, item["text"])
+        db.execute("DELETE FROM peer_quarantine WHERE key = ?", (item["key"],))
 
 
 def store_todo(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:

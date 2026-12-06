@@ -54,6 +54,8 @@ class Store(SyncCase):
                 "hlc": [1790000000001, 0, d],
                 "origin": {"device": d, "tool": "claude-code", "session": "forged-session"},
                 "ref": ref,
+                "event_ref": "sug1",
+                "position": 0,
             }
         )
         self.assertEqual(self.b.sql("SELECT text FROM peer_notes WHERE ref = ?", ref), [("",)])

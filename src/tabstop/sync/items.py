@@ -109,6 +109,8 @@ def collect(db, project: str, device: Device) -> Collected:
                     "hlc": [moment, 0, device.id],
                     "origin": origin,
                     "ref": row["ref"],
+                    "event_ref": row["event_ref"],
+                    "position": row["position"],
                 }
             )
             out.erases += 1

@@ -15,6 +15,8 @@ from synckit import note_item
 from tabstop.core.projects import project_id
 from tabstop.store import migrations, peer
 from tabstop.sync import importing
+from tabstop.sync.bundle import Refused
+from tabstop.sync.importing import check_item
 
 HERE_ROOT = "/scratch/project-a"
 OTHER_ROOT = "/scratch/project-b"
@@ -24,6 +26,8 @@ DUMPS = (
     "SELECT * FROM note_rows ORDER BY rowid",
     "SELECT * FROM event_rows ORDER BY rowid",
     "SELECT * FROM peer_notes ORDER BY key",
+    "SELECT * FROM erased_messages ORDER BY event_ref",
+    "SELECT * FROM peer_quarantine ORDER BY key",
     "SELECT * FROM todos ORDER BY id",
     "SELECT * FROM meta ORDER BY key",
 )
@@ -53,14 +57,22 @@ def action_item(ref, action, device="sender"):
     }
 
 
-def tombstone_item(ref, device="sender"):
+def tombstone_item(note, device="sender"):
+    """The tombstone of a note item: it names the note's message and position, as an export does."""
     return {
         "kind": "tombstone",
-        "key": "1" * 64,
+        "key": note["key"],
         "hlc": [1800000000000, 0, device],
         "origin": origin(device),
-        "ref": ref,
+        "ref": note["ref"],
+        "event_ref": note["event_ref"],
+        "position": note["position"],
     }
+
+
+def ghost():
+    """A note no store holds, to be erased by a tombstone alone."""
+    return note_item("sender", "ghost-event", "decided", "")
 
 
 def todo_item(ident, device="sender"):
@@ -112,7 +124,7 @@ class OtherProject(unittest.TestCase):
         self.assertEqual(snapshot(self.db), self.before)
 
     def test_an_erase_naming_a_foreign_ref_is_counted_and_not_applied(self):
-        plan = bring(self.db, [tombstone_item(self.foreign["ref"])])
+        plan = bring(self.db, [tombstone_item(self.foreign)])
         self.assertEqual((plan.foreign, plan.tombstones), (1, []))
         self.assertEqual(self.text_of_foreign(), "Keep the nightly backup")
         self.assertEqual(snapshot(self.db), self.before)
@@ -124,7 +136,7 @@ class OtherProject(unittest.TestCase):
         self.assertEqual(snapshot(self.db), self.before)
 
     def test_an_erase_of_a_ref_nothing_holds_is_still_kept(self):
-        plan = bring(self.db, [tombstone_item("d" + "0" * 14)])
+        plan = bring(self.db, [tombstone_item(ghost())])
         self.assertEqual((plan.foreign, len(plan.tombstones)), (0, 1))
 
     def test_a_note_and_its_action_in_the_same_bundle_still_apply(self):
@@ -144,6 +156,31 @@ class OtherProject(unittest.TestCase):
         before = snapshot(self.db)
         bring(self.db, [todo_item("t0000abcd")])
         self.assertEqual(snapshot(self.db), before)
+
+
+class TodoTimes(unittest.TestCase):
+    """A to-do's times are read as times: one in the far future cannot win every later update."""
+
+    def test_a_far_future_or_unreadable_time_is_refused(self):
+        for name in ("added_at", "touched_at", "done_at"):
+            for value in ("2999-01-01T00:00:00+00:00", "zzzz", "9"):
+                with self.assertRaises(Refused, msg=(name, value)):
+                    check_item({**todo_item("t0000abcd"), name: value})
+
+    def test_a_later_update_is_compared_as_a_time_not_as_text(self):
+        db = memory_db()
+        first = {**todo_item("t0000abcd"), "touched_at": "2026-12-06T10:00:00+00:00"}
+        bring(db, [first])
+        later = {  # an earlier string, a later instant
+            **first,
+            "text": "Changed",
+            "touched_at": "2026-12-06T09:30:00-02:00",
+        }
+        bring(db, [later])
+        self.assertEqual(column(db, "SELECT text FROM todos"), ["Changed"])
+        earlier = {**first, "text": "Stale", "touched_at": "2026-12-06T10:30:00+02:00"}
+        bring(db, [earlier])
+        self.assertEqual(column(db, "SELECT text FROM todos"), ["Changed"])
 
 
 class Incremental(unittest.TestCase):
@@ -187,8 +224,8 @@ class Failure(unittest.TestCase):
         before = snapshot(db)
         new = note_item("sender", "new-event", "state", "A new note")
         items = [
-            tombstone_item(mine["ref"]),
-            tombstone_item("d" + "0" * 14),
+            tombstone_item(mine),
+            tombstone_item(ghost()),
             new,
             action_item(new["ref"], "forget"),
             todo_item("t0000abcd"),
@@ -213,7 +250,7 @@ class Failure(unittest.TestCase):
         db = memory_db()
         mine = note_item("elsewhere", "mine-event", "decided", "Never lose the audit log")
         peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
-        bring(db, [tombstone_item(mine["ref"])])
+        bring(db, [tombstone_item(mine)])
         self.assertEqual(
             db.execute("SELECT text FROM note_rows WHERE ref = ?", (mine["ref"],)).fetchone()[
                 "text"
@@ -255,7 +292,7 @@ class BundleOrder(unittest.TestCase):
             peer.store_notes(db, HERE_ROOT, [held], RECEIVED)
             sibling = note_item("sender", "msg-event", "state", "Second secret line", position=1)
             rule = note_item("sender", "msg-event", "rule", "Third secret line", position=2)
-            items = [tombstone_item(held["ref"]), sibling, rule]
+            items = [tombstone_item(held), sibling, rule]
             bring(db, [items[i] for i in order])
             self.assertNotIn("secret", self.texts(db), order)
             results.add(repr(self.everything(db)))
@@ -269,7 +306,7 @@ class BundleOrder(unittest.TestCase):
             peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED)
             mine = note_item("sender", "shared-event", "decided", "Ours", position=1)
             bring(db, [mine])  # an earlier import may already hold it
-            items = [mine, tombstone_item(mine["ref"]), tombstone_item(theirs["ref"])]
+            items = [mine, tombstone_item(mine), tombstone_item(theirs)]
             bring(db, [items[i] for i in order])
             self.assertEqual(
                 column(db, "SELECT text FROM peer_notes WHERE project = ?", project_id(OTHER_ROOT)),

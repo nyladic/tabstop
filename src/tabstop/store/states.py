@@ -38,10 +38,24 @@ def erased_refs(db: sqlite3.Connection) -> set[str]:
     )
 
 
+def message_erased(db: sqlite3.Connection, event_ref: str) -> bool:
+    """Whether an erase has scrubbed this message, held here or not. The one gate every write of a
+    message's text passes: a note, a suggestion, a later bundle in any order."""
+    return (
+        db.execute(
+            "SELECT 1 FROM erased_messages WHERE event_ref = ? UNION ALL "
+            "SELECT 1 FROM actions WHERE action = 'erase' AND ref = ?",
+            (event_ref, event_ref),
+        ).fetchone()
+        is not None
+    )
+
+
 def erased_sources(db: sqlite3.Connection) -> set[str]:
     """Every erased ID and every message an erased note was written in. Files kept outside the
     store are blanked for exactly these."""
     found = erased_refs(db)
+    found |= {row["event_ref"] for row in db.execute("SELECT event_ref FROM erased_messages")}
     for ref in list(found):
         found |= {
             row["event_ref"]
