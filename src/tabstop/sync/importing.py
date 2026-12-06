@@ -84,6 +84,7 @@ class Plan:
     refused: int = 0
     foreign: int = 0
     todos_skipped: int = 0
+    reach: dict = field(default_factory=dict)  # tombstone ref -> messages its erase will touch
 
 
 MAX_AHEAD = timedelta(hours=24)
@@ -179,16 +180,40 @@ def _check_todo(found: dict) -> dict:
     return found
 
 
+def erase_reach(db, ref: str, items=()) -> set:
+    """Every ID an erase of `ref` will touch: the note, and each message it was written in, as
+    this store holds it and as the bundle's own copies of it say (a first import holds neither)."""
+    reach = {ref}
+    for row in db.execute(
+        "SELECT event_ref FROM note_rows WHERE ref = ? UNION "
+        "SELECT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''",
+        (ref, ref),
+    ):
+        reach.add(row["event_ref"])
+    reach |= {one["event_ref"] for one in items if one["kind"] == "note" and one["ref"] == ref}
+    return reach
+
+
 def plan_import(db, body: dict, project: str) -> Plan:
     """What this bundle would do here, from checked items. Writes nothing."""
     items = [check_item(item) for item in body["items"]]
     plan = Plan()
     erased = erased_sources(db)  # an erased note's whole message, not only its own ID
+    elsewhere = _elsewhere(db, project)
+    gone = set(erased)
+    for item in items:  # what each erase reaches is known before any note is sorted
+        if item["kind"] != "tombstone":
+            continue
+        reach = erase_reach(db, item["ref"], items)
+        if reach & elsewhere:
+            plan.foreign += 1  # it would blank text another project holds
+        elif item["ref"] not in gone:
+            plan.reach[item["ref"]] = reach
+            erased |= reach
     present = {
         (row["event_ref"], row["position"])
         for row in db.execute("SELECT event_ref, position FROM note_rows")
     } | {row["key"] for row in db.execute("SELECT key FROM peer_notes")}
-    elsewhere = _elsewhere(db, project)
     here = {
         row["ref"] for row in db.execute("SELECT ref FROM note_rows WHERE project = ?", (project,))
     }
@@ -208,13 +233,11 @@ def plan_import(db, body: dict, project: str) -> Plan:
         else:
             _plan_todo(plan, item, local_todos, peer_todo, project)
     known = held | here
-    plan.foreign += sum(one["ref"] in elsewhere for one in plan.actions + plan.tombstones)
+    plan.foreign += sum(one["ref"] in elsewhere for one in plan.actions)
     plan.actions = [
         one for one in plan.actions if one["ref"] in known and one["ref"] not in elsewhere
     ]
-    plan.tombstones = [
-        one for one in plan.tombstones if one["ref"] not in erased and one["ref"] not in elsewhere
-    ]
+    plan.tombstones = [one for one in plan.tombstones if one["ref"] in plan.reach]
     return plan
 
 
@@ -279,14 +302,20 @@ def _later(item: dict, states: dict) -> bool:
     return not times or millis(item["at"]) > max(times)
 
 
-def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool) -> bool:
-    """The erases of a plan, inside the open transaction. True when one wrote anything."""
+def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool, messages: set) -> bool:
+    """The erases of a plan, inside the open transaction. True when one wrote anything. Every
+    message an erase reaches is added to `messages`, those the bundle alone names included."""
     from tabstop.store.errors import UnknownRef
 
     wrote = False
     for item in plan.tombstones:
-        if item["ref"] in elsewhere:
+        reach = erase_reach(db, item["ref"]) | plan.reach.get(item["ref"], set())
+        if reach & elsewhere:
             continue
+        messages |= reach
+        for message in reach - {item["ref"]}:  # held here, though only the bundle says so
+            store_actions.scrub(db, message)
+            wrote = True
         try:
             wrote |= store_actions.erase_within(db, item["ref"], None, False, owes_files)
         except UnknownRef as refusal:
@@ -320,8 +349,9 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
     project = project_id(root)
     with writing(db):
         elsewhere = _elsewhere(db, project)
-        erased_any = _erase_all(db, plan, elsewhere, files is not None)
-        erased = erased_sources(db)
+        messages: set = set()
+        erased_any = _erase_all(db, plan, elsewhere, files is not None, messages)
+        erased = erased_sources(db) | messages
         notes = [
             one
             for one in plan.notes

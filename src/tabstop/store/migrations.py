@@ -525,10 +525,23 @@ def upgrade_17(db: sqlite3.Connection) -> None:
 
 def upgrade_18(db: sqlite3.Connection) -> None:
     """Schema 17 to 18, inside the caller's transaction: the message each imported note was written
-    in. A row made before this keeps an empty one, and an erase reaches it by its own ID only."""
+    in. A row made before this gets it from the stored note of the same ID when exactly one message
+    holds that ID. A suggestion that still holds text and has no such note cannot be tied to its
+    message, so an erase could never reach it: it is dropped, and the sender's next bundle brings
+    it back with its message. A row without text holds nothing to leak and stays."""
     if not any(row["name"] == "event_ref" for row in db.execute("PRAGMA table_info(peer_notes)")):
         db.execute("ALTER TABLE peer_notes ADD COLUMN event_ref TEXT NOT NULL DEFAULT ''")
     db.execute("CREATE INDEX IF NOT EXISTS peer_notes_event ON peer_notes (event_ref)")
+    for row in db.execute("SELECT key, ref FROM peer_notes WHERE event_ref = ''").fetchall():
+        held = {
+            one["event_ref"]
+            for one in db.execute("SELECT event_ref FROM note_rows WHERE ref = ?", (row["ref"],))
+        }
+        if len(held) == 1:
+            db.execute(
+                "UPDATE peer_notes SET event_ref = ? WHERE key = ?", (held.pop(), row["key"])
+            )
+    db.execute("DELETE FROM peer_notes WHERE event_ref = '' AND state = 'suggested' AND text != ''")
     db.execute("PRAGMA user_version = 18")
 
 
