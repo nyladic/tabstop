@@ -224,8 +224,9 @@ def _elsewhere(db, project: str) -> set:
         "SELECT ref AS id FROM note_rows WHERE project != ? UNION "
         "SELECT event_ref FROM note_rows WHERE project != ? UNION "
         "SELECT ref FROM event_rows WHERE project != ? UNION "
-        "SELECT ref FROM peer_notes WHERE project != ?",
-        (project,) * 4,
+        "SELECT ref FROM peer_notes WHERE project != ? UNION "
+        "SELECT event_ref FROM peer_notes WHERE project != ? AND event_ref != ''",
+        (project,) * 5,
     )
     return {row["id"] for row in rows}
 
@@ -325,6 +326,7 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
             one
             for one in plan.notes
             if one["ref"] not in erased
+            and one["event_ref"] not in erased
             and one["ref"] not in elsewhere
             and one["event_ref"] not in elsewhere
         ]

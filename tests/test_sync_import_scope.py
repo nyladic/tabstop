@@ -6,6 +6,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 
+import itertools
 import sqlite3
 import unittest
 from unittest import mock
@@ -223,6 +224,60 @@ class Failure(unittest.TestCase):
             [r[0] for r in db.execute("SELECT action FROM actions WHERE ref = ?", (mine["ref"],))],
             ["erase"],
         )
+
+
+class BundleOrder(unittest.TestCase):
+    """What a bundle erases cannot be written back by the same bundle, in any item order."""
+
+    def everything(self, db):
+        """What the bundle left, without the clock and without row numbers."""
+        return (
+            sorted(tuple(r) for r in db.execute("SELECT ref, project, text FROM note_rows")),
+            sorted(
+                tuple(r) for r in db.execute("SELECT ref, project, text, state FROM peer_notes")
+            ),
+            sorted(tuple(r) for r in db.execute("SELECT ref, text FROM event_rows")),
+            sorted(tuple(r) for r in db.execute("SELECT ref, action FROM actions")),
+        )
+
+    def texts(self, db):
+        return " ".join(
+            column(db, "SELECT text FROM note_rows")
+            + column(db, "SELECT text FROM event_rows")
+            + column(db, "SELECT text FROM peer_notes")
+        )
+
+    def test_a_sibling_of_an_erased_message_is_not_written_in_any_item_order(self):
+        results = set()
+        for order in itertools.permutations(range(3)):
+            db = memory_db()
+            held = note_item("elsewhere", "msg-event", "decided", "First secret line")
+            peer.store_notes(db, HERE_ROOT, [held], RECEIVED)
+            sibling = note_item("sender", "msg-event", "state", "Second secret line", position=1)
+            rule = note_item("sender", "msg-event", "rule", "Third secret line", position=2)
+            items = [tombstone_item(held["ref"]), sibling, rule]
+            bring(db, [items[i] for i in order])
+            self.assertNotIn("secret", self.texts(db), order)
+            results.add(repr(self.everything(db)))
+        self.assertEqual(len(results), 1)
+
+    def test_a_rule_suggestion_of_another_project_survives_in_any_item_order(self):
+        results = set()
+        for order in itertools.permutations(range(3)):
+            db = memory_db()
+            theirs = note_item("elsewhere", "shared-event", "rule", "Always run the linter")
+            peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED)
+            mine = note_item("sender", "shared-event", "decided", "Ours", position=1)
+            bring(db, [mine])  # an earlier import may already hold it
+            items = [mine, tombstone_item(mine["ref"]), tombstone_item(theirs["ref"])]
+            bring(db, [items[i] for i in order])
+            self.assertEqual(
+                column(db, "SELECT text FROM peer_notes WHERE project = ?", project_id(OTHER_ROOT)),
+                ["Always run the linter"],
+                order,
+            )
+            results.add(repr(self.everything(db)))
+        self.assertEqual(len(results), 1)
 
 
 if __name__ == "__main__":
