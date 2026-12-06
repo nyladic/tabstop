@@ -5,6 +5,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
+import os
 import re
 import shlex
 import sys
@@ -251,6 +252,8 @@ class Parallel(ScopeTest):
                 self.waiting = []
 
             def put(self, item, *_, **__):
+                if item is not None:
+                    item += grown  # a file that grew: its workers tell more than the total counted
                 self.waiting.append((clock[0] + delay, item))
 
             def release(self):
@@ -266,6 +269,9 @@ class Parallel(ScopeTest):
                 except queue.Empty:
                     clock[0] += timeout or 0.05
                     raise
+
+            def cancel_join_thread(self):
+                pass
 
             def get_nowait(self):
                 self.release()
@@ -291,7 +297,7 @@ class Parallel(ScopeTest):
         class Context:
             Queue = staticmethod(Late)
 
-        shared = self.store_at("late.db")
+        shared = self.store_at(f"late-{delay}-{wait}-{grown}.db")
         told = []
         with (
             mock.patch.object(parallel, "PARALLEL_FROM", 0),
@@ -304,22 +310,62 @@ class Parallel(ScopeTest):
             store_reader.read_all(
                 shared, self.root, subagents=True, on_progress=lambda *at: told.append(at)
             )
+        self.elapsed = clock[0]
         return told
 
     def test_progress_ends_at_the_total_when_a_workers_last_message_arrives_late(self):
         """A worker's queue feeder thread may flush after the worker's job is reported done."""
         told = self.late_progress(0.3, wait=5.0)
         self.assertEqual(told[-1][0], told[-1][1])
+        self.assertLess(self.elapsed, 1.0)  # the messages were waited for, not the whole wait
 
     def test_progress_ends_at_the_total_when_the_wait_for_last_messages_runs_out(self):
         told = self.late_progress(1.5, wait=0.2)
         self.assertEqual(told[-1][0], told[-1][1])
         self.assertEqual([done for done, _ in told], sorted(done for done, _ in told))
+        self.assertLessEqual(self.elapsed, 0.2 + 0.05)  # the wait ended when its time ran out
+        reached = [at for at, (done, total) in enumerate(told) if done == total]
+        self.assertEqual(reached, [len(told) - 1])  # nothing after settling
 
     def test_progress_never_passes_the_total_when_a_file_grew_during_the_read(self):
-        told = self.late_progress(1.5, wait=0.2, grown=5)
-        self.assertTrue(all(done <= total for done, total in told))
-        self.assertEqual(told[-1][0], told[-1][1])
+        for delay, wait in ((1.5, 0.2), (0.0, 5.0)):
+            told = self.late_progress(delay, wait=wait, grown=5)
+            self.assertTrue(all(done <= total for done, total in told), (delay, told))
+            self.assertEqual(told[-1][0], told[-1][1])
+
+    def test_a_read_ends_even_when_a_worker_has_more_progress_than_the_pipe_holds(self):
+        """A real spawned pool, whose worker's queue is full when the read stops listening: the
+        process must still end. A hang here is killed by the timeout and fails the test."""
+        import subprocess
+        import sys
+
+        script = (
+            "import multiprocessing\n"
+            "from concurrent.futures import ProcessPoolExecutor\n"
+            "from tabstop.store import parallel\n"
+            "if __name__ == '__main__':\n"
+            "    context = multiprocessing.get_context('spawn')\n"
+            "    sent = context.Queue()\n"
+            "    pool = ProcessPoolExecutor(1, context, initializer=parallel._use_queue,\n"
+            "                               initargs=(sent,))\n"
+            "    pool.submit(parallel.Moved(0, 10**200000).finish).result()\n"
+            "    pool.shutdown(wait=False, cancel_futures=True)\n"
+            "    print('ended')\n"
+        )
+        source = str(Path(parallel.__file__).resolve().parents[2])
+        env = {**os.environ, "PYTHONPATH": source}
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", script],
+                env=env,
+                cwd=source,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("the read's process did not end: a worker waits on a full queue")
+        self.assertEqual(done.stdout.strip(), "ended", done.stderr)
 
     def test_a_system_that_cannot_start_workers_reads_in_one_process(self):
         alone, fallback = self.store_at("alone.db"), self.store_at("fallback.db")

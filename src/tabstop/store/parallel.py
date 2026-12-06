@@ -60,6 +60,8 @@ def read(
         )
     except (OSError, ImportError, ValueError):
         return False
+    shown = tally
+    tally = _Capped(shown)  # every progress report goes through here, so none passes the total
     try:
         ended = finished = owed = 0
         first = tally.done
@@ -73,10 +75,10 @@ def read(
                     owed += job.result()
                 finished += len(done)
         _drain(sent, tally, finished - ended)  # each job's last message, still on its way
-        owed = min(owed, tally.total - first)  # a file that grew since the total was set adds none
-        if tally.done < first + owed:  # the wait ran out: the jobs' own counts say what is missing
-            tally.moved_by(first + owed - tally.done)
-            tally = _Late()  # whatever still arrives is already counted
+        owed = min(owed, shown.total - first)  # a file that grew since the total was set adds none
+        if shown.done < first + owed:  # the wait ran out: the jobs' own counts say what is missing
+            tally.moved_by(first + owed - shown.done)
+        tally.close()  # whatever still arrives is already counted
     except BrokenProcessPool:
         return False
     finally:
@@ -85,12 +87,24 @@ def read(
     return True
 
 
-class _Late:
-    """Takes the progress that arrives after the read's total was settled, and drops it."""
+class _Capped:
+    """Passes progress on to the read's tally, never past its total, and drops what arrives after
+    close: the read is then settled and any late message is already counted."""
 
-    @staticmethod
-    def moved_by(_count: int) -> None:
-        pass
+    def __init__(self, tally):
+        self.tally, self.open = tally, True
+
+    @property
+    def done(self) -> int:
+        return self.tally.done
+
+    def close(self) -> None:
+        self.open = False
+
+    def moved_by(self, count: int) -> None:
+        count = min(count, self.tally.total - self.tally.done)
+        if self.open and count > 0:
+            self.tally.moved_by(count)
 
 
 def _drain(sent, tally, owed: int = 0) -> int:
@@ -124,10 +138,18 @@ def _start(sent, store: str, gentle: bool) -> None:
 
     if gentle and hasattr(os, "nice"):
         os.nice(10)  # a background read gives way to whatever the person is doing
-    _worker["sent"] = sent
+    _use_queue(sent)
     _worker["db"] = connection.connect(Path(store))
     _worker["read"] = one_read()
     _worker["read"].__enter__()  # left open: the worker process ends with the read
+
+
+def _use_queue(sent) -> None:
+    """Send a worker's progress on `sent`. The worker never waits at exit for what it put to be
+    taken: once the read has stopped listening, a full pipe would hold the worker, and the whole
+    process with it, at exit. A message lost that way is one nobody wants any more."""
+    sent.cancel_join_thread()
+    _worker["sent"] = sent
 
 
 def _read_one(job: tuple) -> int:
