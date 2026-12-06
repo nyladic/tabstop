@@ -317,5 +317,26 @@ class BundleOrder(unittest.TestCase):
         self.assertEqual(len(results), 1)
 
 
+class AReportOfAnotherProject(unittest.TestCase):
+    def test_an_erase_naming_a_message_only_another_projects_report_read_deletes_nothing(self):
+        db = memory_db()
+        other = project_id(OTHER_ROOT)
+        db.execute(
+            "INSERT INTO reports (id, project, name, day, start, end, fingerprint, facts, "
+            "coverage, model, made_at) VALUES (1, ?, 'n', '2026-12-01', 's', 'e', 'f', '{}', "
+            "'{}', 'm', ?)",
+            (other, RECEIVED),
+        )
+        db.execute(
+            "INSERT INTO report_deps (report, kind, value, session, turn, event) "
+            "VALUES (1, 'event', 'report-only-event', 'sess', 1, 'report-only-event')"
+        )
+        erased = note_item("sender", "report-only-event", "decided", "x", position=0)
+        plan = bring(db, [erased, tombstone_item(erased)])
+        self.assertGreaterEqual(plan.foreign, 1)
+        self.assertEqual(column(db, "SELECT id FROM reports"), [1])
+        self.assertEqual(column(db, "SELECT report FROM report_deps"), [1])
+
+
 if __name__ == "__main__":
     unittest.main()

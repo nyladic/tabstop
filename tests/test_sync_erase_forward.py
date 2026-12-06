@@ -7,12 +7,17 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 
+import os
+import shutil
 import sqlite3
+import tempfile
+import time
 import unittest
 
 from synckit import note_item
+from tabstop.core.notes import note_ref
 from tabstop.core.projects import project_id
-from tabstop.store import batch, checkpoint, migrations, states
+from tabstop.store import batch, checkpoint, connection, migrations, states
 from tabstop.store.errors import SchemaMismatch
 from tabstop.sync import importing, items
 from tabstop.sync.bundle import Refused
@@ -23,6 +28,7 @@ from test_sync_import_scope import (
     bring,
     column,
     memory_db,
+    todo_item,
     tombstone_item,
 )
 
@@ -119,6 +125,71 @@ class ANotesTimeIsRead(unittest.TestCase):
 
     def test_an_ordinary_time_is_kept_as_given(self):
         self.assertEqual(self.check("2026-12-01T10:00:00+00:00")["at"], "2026-12-01T10:00:00+00:00")
+
+
+class ABatchGateReadsAnOldShortErase(unittest.TestCase):
+    def test_a_wide_ref_is_erased_when_only_its_short_form_was(self):
+        db = memory_db()
+        wide = note_ref("decided", EVENT, 0)
+        db.execute(
+            "INSERT INTO actions (ref, at, action) VALUES (?, ?, 'erase')", (wide[:9], RECEIVED)
+        )
+        self.assertIn(wide, states.erased_refs(db))  # the general gate
+        self.assertEqual(batch.erased_among(db, [wide, "other"]), {wide})  # and the batch gate
+        self.assertEqual(batch.erased_among(db, ["other"]), set())
+
+
+class AnOldTimeIsRefused(unittest.TestCase):
+    def test_a_time_no_zone_can_show_is_refused_and_the_reader_does_not_raise(self):
+        from tabstop.core import clock as shown
+
+        zone = os.environ.get("TZ")
+        os.environ["TZ"] = "America/Los_Angeles"
+        time.tzset()
+        try:
+            item = note_item("sender", EVENT, "decided", "Fine", position=0)
+            item["at"] = "0001-01-01T00:00:00+00:00"
+            with self.assertRaises(Refused):
+                importing.check_item(item)
+            self.assertEqual(shown.clock("0001-01-01T00:00:00+00:00"), "--:--")
+        finally:
+            if zone is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = zone
+            time.tzset()
+
+
+class ADuplicateTodoIsOnePlanned(unittest.TestCase):
+    def test_two_items_with_one_new_id_are_planned_once_and_the_import_completes(self):
+        db = memory_db()
+        plan = bring(db, [todo_item("t0000abcd"), todo_item("t0000abcd")])
+        self.assertEqual(len(plan.todos_new), 1)
+        self.assertEqual(plan.todos_skipped, 1)
+        self.assertEqual(column(db, "SELECT id FROM todos"), ["t0000abcd"])
+
+
+class AStoreAlreadyAtTheSchemaIsChecked(unittest.TestCase):
+    def test_connect_refuses_a_schema_17_file_missing_erased_notes(self):
+        folder = tempfile.mkdtemp(prefix="ts-shape-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "t.db")
+        connection.connect(path).close()
+        raw = sqlite3.connect(path)
+        raw.execute("DROP TABLE erased_notes")
+        raw.close()
+        with self.assertRaises(SchemaMismatch) as caught:
+            connection.connect(path)
+        self.assertIn("development build", str(caught.exception))
+        raw = sqlite3.connect(path)
+        self.addCleanup(raw.close)
+        tables = {r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertNotIn("erased_notes", tables)  # refused, not repaired
+
+    def test_the_shape_check_names_erased_notes(self):
+        db = ADevelopmentStoreIsRefused().claim(17, ["DROP TABLE erased_notes"])
+        with self.assertRaises(SchemaMismatch):
+            migrations.refuse_development_shape(db, 17)
 
 
 class ADevelopmentStoreIsRefused(unittest.TestCase):

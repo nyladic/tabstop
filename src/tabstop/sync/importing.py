@@ -89,6 +89,9 @@ class Plan:
 
 
 MAX_AHEAD = timedelta(hours=24)
+EARLIEST = datetime(
+    1970, 1, 2, tzinfo=timezone.utc
+)  # a day past the epoch, so every zone can show it
 
 
 def _text(value, limit: int = 4000) -> str:
@@ -111,9 +114,10 @@ def _dated(moment: str) -> str:
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         when = datetime.fromtimestamp(parsed.timestamp(), timezone.utc)
+        when.astimezone()  # a time this machine cannot show as its own would break every later read
     except (ValueError, OverflowError, OSError):
         raise Refused from None
-    if when > datetime.now(timezone.utc) + MAX_AHEAD:
+    if when > datetime.now(timezone.utc) + MAX_AHEAD or when < EARLIEST:
         raise Refused
     return moment
 
@@ -233,6 +237,7 @@ def plan_import(db, body: dict, project: str) -> Plan:
     }
     peer_todo = {row["id"]: row["origin_device"] for row in db.execute("SELECT * FROM peer_todos")}
     held = set()
+    planned: set = set()  # the to-do IDs already in this plan: an ID is planned once
     for item in items:
         if item["kind"] == "note":
             if _plan_note(db, plan, item, erased, present, elsewhere):
@@ -242,7 +247,7 @@ def plan_import(db, body: dict, project: str) -> Plan:
         elif item["kind"] == "action":
             plan.actions.append(item)
         else:
-            _plan_todo(plan, item, local_todos, peer_todo, project)
+            _plan_todo(plan, item, local_todos, peer_todo, project, planned)
     known = held | here
     plan.foreign += sum(one["ref"] in elsewhere for one in plan.actions)
     plan.actions = [
@@ -253,14 +258,19 @@ def plan_import(db, body: dict, project: str) -> Plan:
 
 
 def _elsewhere(db, project: str) -> set:
-    """Every ID, of a note or of the message it was written in, that another project holds."""
+    """Every ID, of a note or of the message it was written in, that another project holds, in its
+    notes, its messages, its peer notes or what its saved reports read."""
     rows = db.execute(
         "SELECT ref AS id FROM note_rows WHERE project != ? UNION "
         "SELECT event_ref FROM note_rows WHERE project != ? UNION "
         "SELECT ref FROM event_rows WHERE project != ? UNION "
         "SELECT ref FROM peer_notes WHERE project != ? UNION "
-        "SELECT event_ref FROM peer_notes WHERE project != ? AND event_ref != ''",
-        (project,) * 5,
+        "SELECT event_ref FROM peer_notes WHERE project != ? AND event_ref != '' UNION "
+        "SELECT d.value FROM report_deps d JOIN reports r ON r.id = d.report "
+        "WHERE d.kind != 'folder' AND r.project != ? UNION "
+        "SELECT d.event FROM report_deps d JOIN reports r ON r.id = d.report "
+        "WHERE d.kind != 'folder' AND r.project != ? AND d.event IS NOT NULL AND d.event != ''",
+        (project,) * 7,
     )
     return {row["id"] for row in rows}
 
@@ -289,12 +299,18 @@ def _plan_note(db, plan: Plan, item: dict, erased: set, present: set, elsewhere:
     return True
 
 
-def _plan_todo(plan: Plan, item: dict, local: dict, peers: dict, project: str) -> None:
+def _plan_todo(
+    plan: Plan, item: dict, local: dict, peers: dict, project: str, planned: set
+) -> None:
     clean, why = todorules.item_text(item["text"])
     if why:
         plan.todos_skipped += 1
         return
     item["text"] = clean
+    if item["id"] in planned:
+        plan.todos_skipped += 1  # the same ID twice in one bundle
+        return
+    planned.add(item["id"])
     row = local.get(item["id"])
     if row is None:
         plan.todos_new.append(item)

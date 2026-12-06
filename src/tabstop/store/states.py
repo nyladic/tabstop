@@ -15,6 +15,14 @@ def erased_event_refs(db: sqlite3.Connection) -> set[str]:
     return erased | testruns.parent_events(db, erased)
 
 
+def legacy_form(ref: object) -> str | None:
+    """The 9-character form a wide note ID was erased under before schema 16, else None. The one
+    rule every erase gate uses for those old actions."""
+    if isinstance(ref, str) and len(ref) > LEGACY_LENGTH and NOTE_ID.fullmatch(ref) is not None:
+        return ref[:LEGACY_LENGTH]
+    return None
+
+
 class ErasedRefs(set):
     """The erased IDs. A wide note ID counts as erased when its old 9-character form was erased
     before schema 16, since an erased note left no row to widen that action by."""
@@ -23,12 +31,8 @@ class ErasedRefs(set):
         return ErasedRefs(super().__or__(other))
 
     def __contains__(self, ref: object) -> bool:
-        return super().__contains__(ref) or (
-            isinstance(ref, str)
-            and len(ref) > LEGACY_LENGTH
-            and NOTE_ID.fullmatch(ref) is not None
-            and super().__contains__(ref[:LEGACY_LENGTH])
-        )
+        short = legacy_form(ref)
+        return super().__contains__(ref) or (short is not None and super().__contains__(short))
 
 
 def erased_refs(db: sqlite3.Connection) -> set[str]:

@@ -29,6 +29,7 @@ from .sources import (
     samples_of,
     source_file,
 )
+from .states import legacy_form
 from .transactions import begin, ingest_transaction
 
 
@@ -120,10 +121,13 @@ def erased_among(db: sqlite3.Connection, refs) -> set[str]:
     never the whole erase list.
     """
     refs = list(refs)
-    found: set = set()
-    for start in range(0, len(refs), 500):
-        chunk = refs[start : start + 500]
-        found.update(
+    # the same rule as ErasedRefs: a wide note ID is erased when its old short form was
+    legacy = {ref: legacy_form(ref) for ref in refs}
+    asked = list({*refs, *(short for short in legacy.values() if short)})
+    erased: set = set()
+    for start in range(0, len(asked), 500):
+        chunk = asked[start : start + 500]
+        erased.update(
             row[0]
             for row in db.execute(
                 f"SELECT ref FROM actions WHERE action = 'erase' AND ref IN "
@@ -131,6 +135,7 @@ def erased_among(db: sqlite3.Connection, refs) -> set[str]:
                 chunk,
             )
         )
+    found = {ref for ref in refs if ref in erased or legacy[ref] in erased}
     return found | erased_messages_among(db, refs)
 
 

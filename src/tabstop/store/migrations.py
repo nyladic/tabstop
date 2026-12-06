@@ -361,8 +361,8 @@ def migrate(db: sqlite3.Connection) -> int:
 
 def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
     """A store that claims schema 16 or 17 was made by a development build when it holds the sync
-    tables in any shape but the final one (a note's message, the erased messages). Refuse it plainly
-    rather than read it as something it is not."""
+    tables in any shape but the final one (a note's message, the erased messages and notes). Refuse
+    it plainly rather than read it as something it is not."""
     if version not in (16, 17):
         return
     tables = {
@@ -375,7 +375,7 @@ def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
             for row in db.execute("PRAGMA table_info(peer_notes)")
         )
     if version == 17:
-        final = final and {"peer_notes", "peer_todos", "erased_messages"} <= tables
+        final = final and {"peer_notes", "peer_todos", "erased_messages", "erased_notes"} <= tables
     if "peer_quarantine" in tables or not final:
         raise SchemaMismatch(
             f"This store claims schema {version} but was made by a development build of Tabstop, "
