@@ -370,6 +370,7 @@ SOURCES = {
                 "store/actions.py",
                 "store/codex_store.py",
                 "store/ingest.py",
+                "store/peer.py",
                 "store/refs.py",
             }
         ),

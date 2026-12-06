@@ -378,9 +378,21 @@ class WorkFactor(unittest.TestCase):
                 age.decrypt(self.forged(log_n), PASS)
 
     def test_encrypt_refuses_nonsense_work_factors(self):
-        for log_n in (0, -1, 31):
+        for log_n in (0, -1, 21, 22, 30, 31):
             with self.subTest(log_n=log_n), self.assertRaises(ValueError):
                 age.encrypt(b"x", PASS, log_n=log_n)
+
+    def test_encrypt_names_the_range_it_accepts(self):
+        with self.assertRaisesRegex(ValueError, "between 1 and 20, the most"):
+            age.encrypt(b"x", PASS, log_n=21)
+
+    def test_the_highest_accepted_work_factor_reaches_scrypt(self):
+        with (
+            mock.patch.object(age, "_scrypt", side_effect=RuntimeError("reached")) as scrypt,
+            self.assertRaisesRegex(RuntimeError, "reached"),
+        ):
+            age.encrypt(b"x", PASS, log_n=20)
+        self.assertEqual(scrypt.call_args.kwargs["log_n"], 20)
 
 
 @needs_crypto

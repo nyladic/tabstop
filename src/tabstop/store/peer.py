@@ -32,25 +32,33 @@ def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: 
     ):
         group_list = sorted(group, key=lambda item: item["position"])
         session = session_of(device)
-        turn = db.execute(
-            "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
-        ).fetchone()[0]
         lines = [f"tabstop {item['type']}{COLON} {item['text']}" for item in group_list]
-        event = Event(
-            ref=event_ref,
-            who="ai",
-            how="reply",
-            text="\n".join(lines),
-            at=group_list[0]["at"],
-            byte=0,
-            cwd=root,
-            root=root,
-            turn=turn,
-        )
-        cursor = insert_event(db, session, event, project, False, stamp)
-        db.execute(
-            "INSERT INTO events_search (rowid, text) VALUES (?, ?)", (cursor.lastrowid, event.text)
-        )
+        held = db.execute(
+            "SELECT id, text FROM event_rows WHERE session = ? AND ref = ? AND project = ?",
+            (session, event_ref, project),
+        ).fetchone()
+        if held is not None:  # a later bundle adds notes to a message an earlier one began
+            _append_lines(db, held, lines)
+        else:
+            turn = db.execute(
+                "SELECT COALESCE(MAX(turn), 0) + 1 FROM event_rows WHERE session = ?", (session,)
+            ).fetchone()[0]
+            event = Event(
+                ref=event_ref,
+                who="ai",
+                how="reply",
+                text="\n".join(lines),
+                at=group_list[0]["at"],
+                byte=0,
+                cwd=root,
+                root=root,
+                turn=turn,
+            )
+            cursor = insert_event(db, session, event, project, False, stamp)
+            db.execute(
+                "INSERT INTO events_search (rowid, text) VALUES (?, ?)",
+                (cursor.lastrowid, event.text),
+            )
         parsed = [
             Note(
                 item["ref"],
@@ -62,10 +70,22 @@ def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: 
             )
             for item in group_list
         ]
-        add_notes(db, session, event_ref, project, event.at, parsed, set())
+        add_notes(db, session, event_ref, project, group_list[0]["at"], parsed, set())
         for item in group_list:
             _remember(db, item, project, "stored", received)
     stamp.flush()
+
+
+def _append_lines(db: sqlite3.Connection, held, lines: list[str]) -> None:
+    """Add lines to an imported message, keeping the search index in step with its text."""
+    text = "\n".join([held["text"], *lines]) if held["text"] else "\n".join(lines)
+    if held["text"]:
+        db.execute(
+            "INSERT INTO events_search (events_search, rowid, text) VALUES ('delete', ?, ?)",
+            (held["id"], held["text"]),
+        )
+    db.execute("UPDATE event_rows SET text = ? WHERE id = ?", (text, held["id"]))
+    db.execute("INSERT INTO events_search (rowid, text) VALUES (?, ?)", (held["id"], text))
 
 
 def _remember(db, item: dict, project: str, state: str, received: str, text: str = "") -> None:

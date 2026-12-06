@@ -8,7 +8,10 @@ The rules, in the order they bite.
    another bundle (or from a transcript) is skipped too.
 3. A rule from a bundle is a suggestion. It is never stored as a note.
 4. Notes are a union by their full key. A note already here is left as it is.
-5. Provenance is the bundle's claim, and every field is checked before it is trusted."""
+5. Provenance is the bundle's claim, and every field is checked before it is trusted.
+6. A bundle acts only on the project it is imported into. An erase, action or note that names a
+   ref held by another project is counted and skipped, never applied.
+7. The whole import is one write transaction, erases included: all of it or none."""
 
 import hashlib
 import re
@@ -79,6 +82,7 @@ class Plan:
     skipped_erased: int = 0
     already: int = 0
     refused: int = 0
+    foreign: int = 0
     todos_skipped: int = 0
 
 
@@ -161,6 +165,10 @@ def plan_import(db, body: dict, project: str) -> Plan:
         (row["event_ref"], row["position"])
         for row in db.execute("SELECT event_ref, position FROM note_rows")
     } | {row["key"] for row in db.execute("SELECT key FROM peer_notes")}
+    elsewhere = _elsewhere(db, project)
+    here = {
+        row["ref"] for row in db.execute("SELECT ref FROM note_rows WHERE project = ?", (project,))
+    }
     local_todos = {
         row["id"]: row for row in db.execute("SELECT id, project, touched_at FROM todos")
     }
@@ -168,26 +176,43 @@ def plan_import(db, body: dict, project: str) -> Plan:
     held = set()
     for item in items:
         if item["kind"] == "note":
-            _plan_note(plan, item, erased, present)
-            held.add(item["ref"])
+            if _plan_note(plan, item, erased, present, elsewhere):
+                held.add(item["ref"])
         elif item["kind"] == "tombstone":
             plan.tombstones.append(item)
         elif item["kind"] == "action":
             plan.actions.append(item)
         else:
             _plan_todo(plan, item, local_todos, peer_todo, project)
-    plan.actions = [one for one in plan.actions if one["ref"] in held or _known(db, one["ref"])]
-    plan.tombstones = [one for one in plan.tombstones if one["ref"] not in erased]
+    known = held | here
+    plan.foreign += sum(one["ref"] in elsewhere for one in plan.actions + plan.tombstones)
+    plan.actions = [
+        one for one in plan.actions if one["ref"] in known and one["ref"] not in elsewhere
+    ]
+    plan.tombstones = [
+        one for one in plan.tombstones if one["ref"] not in erased and one["ref"] not in elsewhere
+    ]
     return plan
 
 
-def _known(db, ref: str) -> bool:
-    return (
-        db.execute("SELECT 1 FROM note_rows WHERE ref = ? LIMIT 1", (ref,)).fetchone() is not None
+def _elsewhere(db, project: str) -> set:
+    """Every ID, of a note or of the message it was written in, that another project holds."""
+    rows = db.execute(
+        "SELECT ref AS id FROM note_rows WHERE project != ? UNION "
+        "SELECT event_ref FROM note_rows WHERE project != ? UNION "
+        "SELECT ref FROM event_rows WHERE project != ? UNION "
+        "SELECT ref FROM peer_notes WHERE project != ?",
+        (project,) * 4,
     )
+    return {row["id"] for row in rows}
 
 
-def _plan_note(plan: Plan, item: dict, erased: set, present: set) -> None:
+def _plan_note(plan: Plan, item: dict, erased: set, present: set, elsewhere: set) -> bool:
+    """Sort one note into the plan. False when another project holds it, so nothing in this bundle
+    may act on it."""
+    if item["ref"] in elsewhere or item["event_ref"] in elsewhere:
+        plan.foreign += 1
+        return False
     if item["ref"] in erased or item["event_ref"] in erased:
         plan.skipped_erased += 1
     elif (item["event_ref"], item["position"]) in present or item["key"] in present:
@@ -198,6 +223,7 @@ def _plan_note(plan: Plan, item: dict, erased: set, present: set) -> None:
         plan.rules.append(item)
     else:
         plan.notes.append(item)
+    return True
 
 
 def _plan_todo(plan: Plan, item: dict, local: dict, peers: dict, project: str) -> None:
@@ -229,42 +255,67 @@ def _later(item: dict, states: dict) -> bool:
     return not times or millis(item["at"]) > max(times)
 
 
-def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
-    """Write the plan. Erases come first, each in its own transaction as an erase always is, so a
-    note of this bundle that the same bundle erases is already skipped. The rest is one
-    transaction: all of it or none."""
+def _erase_all(db, plan: Plan, elsewhere: set, owes_files: bool) -> bool:
+    """The erases of a plan, inside the open transaction. True when one wrote anything."""
     from tabstop.store.errors import UnknownRef
-    from tabstop.store.transactions import writing
 
+    wrote = False
     for item in plan.tombstones:
+        if item["ref"] in elsewhere:
+            continue
         try:
-            store_actions.erase(db, item["ref"], files=files)
+            wrote |= store_actions.erase_within(db, item["ref"], None, False, owes_files)
         except UnknownRef as refusal:
             if refusal.reason == "collision":
                 continue
-            with writing(db):  # nothing here holds it: the erase is kept all the same
-                store_actions.record_action(db, item["ref"], "erase", admitted=True)
-                store_actions.scrub(db, item["ref"])
+            # nothing here holds it: the erase is kept all the same
+            store_actions.record_action(db, item["ref"], "erase", admitted=True)
+            store_actions.scrub(db, item["ref"])
+    return wrote
+
+
+def _record_actions(db, plan: Plan, elsewhere: set) -> None:
+    states = action_states(db)
+    for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
+        if action["ref"] not in elsewhere and _later(action, states):
+            moment = datetime.fromtimestamp(millis(action["at"]) / 1000, timezone.utc)
+            store_actions.record_action(db, action["ref"], action["action"], moment, admitted=True)
+            states = action_states(db)
+
+
+def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
+    """Write the plan as one write transaction: all of it or none. Erases come first, so a note of
+    this bundle that the same bundle erases is already skipped. Anything a failure leaves is rolled
+    back, erases included. The files and the journal are cleaned after the commit, as for any erase.
+    What another project holds is checked again under the write lock, so a change since the plan was
+    made cannot let the bundle reach it."""
     from tabstop.core.projects import project_id
+    from tabstop.store import checkpoint
+    from tabstop.store.transactions import writing
 
     project = project_id(root)
     with writing(db):
+        elsewhere = _elsewhere(db, project)
+        erased_any = _erase_all(db, plan, elsewhere, files is not None)
         erased = erased_refs(db)
-        notes = [one for one in plan.notes if one["ref"] not in erased]
+        notes = [
+            one
+            for one in plan.notes
+            if one["ref"] not in erased
+            and one["ref"] not in elsewhere
+            and one["event_ref"] not in elsewhere
+        ]
         if notes:
             peer.store_notes(db, root, notes, received)
         for rule in plan.rules:
-            if rule["ref"] not in erased:
+            if rule["ref"] not in erased and rule["ref"] not in elsewhere:
                 peer.suggest_rule(db, project, rule, received)
-        states = action_states(db)
-        for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
-            if _later(action, states):
-                moment = datetime.fromtimestamp(millis(action["at"]) / 1000, timezone.utc)
-                store_actions.record_action(
-                    db, action["ref"], action["action"], moment, admitted=True
-                )
-                states = action_states(db)
+        _record_actions(db, plan, elsewhere)
         for todo in plan.todos_new:
             peer.store_todo(db, project, todo, received)
         for todo in plan.todos_changed:
             peer.update_todo(db, project, todo)
+    if erased_any:
+        if files is not None:
+            store_actions.settle_files(db, files, force=True)
+        checkpoint.settle(db, checkpoint.ERASE_WAIT_MS)

@@ -114,21 +114,11 @@ def erase(
     """
     db.execute("BEGIN IMMEDIATE")
     try:
-        from tabstop.store import codex_store
-
-        if not admit_erase(db, ref, strict):
+        if not erase_within(db, ref, now, strict, files is not None):
             db.execute("COMMIT")
             # an erased ID owes nothing new, but files may still be owed from the first erase
             files_done = files is None or settle_files(db, files, force=True)
             return EraseResult(True, files_done)
-        if not codex_store.erase(
-            db, ref
-        ):  # a Codex message is remembered by a fingerprint, not its ID
-            record_action(db, ref, "erase", now, admitted=True)
-            scrub(db, ref)
-            if files is not None:
-                owe_files(db)
-        checkpoint.owe(db)
         db.execute("COMMIT")
     except BaseException:  # a cut-off process rolls back too
         db.execute("ROLLBACK")
@@ -137,6 +127,29 @@ def erase(
     if files is not None:
         files_done = settle_files(db, files, force=True)
     return EraseResult(checkpoint.settle(db, checkpoint.ERASE_WAIT_MS), files_done)
+
+
+def erase_within(
+    db: sqlite3.Connection,
+    ref: str,
+    now: datetime | None = None,
+    strict: bool = False,
+    owes_files: bool = False,
+) -> bool:
+    """The writes of one erase, inside the caller's open write transaction, which commits or rolls
+    them back with its own. False when the ID is erased already and nothing was written. The caller
+    settles the files and the journal after its commit."""
+    from tabstop.store import codex_store
+
+    if not admit_erase(db, ref, strict):
+        return False
+    if not codex_store.erase(db, ref):  # a Codex message is remembered by a fingerprint, not its ID
+        record_action(db, ref, "erase", now, admitted=True)
+        scrub(db, ref)
+        if owes_files:
+            owe_files(db)
+    checkpoint.owe(db)
+    return True
 
 
 class EraseResult(namedtuple("EraseResult", ["journal_clean", "files_done"])):

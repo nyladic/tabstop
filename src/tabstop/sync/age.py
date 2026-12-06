@@ -35,6 +35,10 @@ PASSPHRASE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # 32 symbols: no l, o,
 PASSPHRASE_BITS = 140  # 28 symbols of 5 bits, shown as seven groups of four
 
 _VERSION_LINE = b"age-encryption.org/v1"
+# Python's scrypt refuses a memory limit of 2 GiB and over, which is what 2^21 and up need, so the
+# most a file is made with is 2^20, the same as the most decrypt reads by default.
+MAX_ENCRYPT_LOG_N = 20
+
 _SCRYPT_LABEL = b"age-encryption.org/v1/scrypt"
 _CHUNK = 64 * 1024
 _TAG = 16
@@ -123,8 +127,10 @@ def encrypt(plaintext: bytes, passphrase: str, *, log_n: int = 18) -> bytes:
         raise TypeError("plaintext must be bytes")
     if not isinstance(passphrase, str):
         raise TypeError("passphrase must be text")
-    if not 1 <= log_n <= 30:
-        raise ValueError("log_n must be between 1 and 30")
+    if not 1 <= log_n <= MAX_ENCRYPT_LOG_N:
+        raise ValueError(
+            f"log_n must be between 1 and {MAX_ENCRYPT_LOG_N}, the most Python's scrypt can run"
+        )
     parts = _crypto()
     cipher = parts[2]
     plaintext = bytes(plaintext)

@@ -249,6 +249,8 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
             say(f"{text.counted(count, 'note')} {reason}.")
     if plan.todos_skipped:
         say(f"{text.counted(plan.todos_skipped, 'to-do item')} skipped.")
+    if plan.foreign:
+        say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
 
 
 def import_(db, options) -> None:

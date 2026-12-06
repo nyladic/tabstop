@@ -1,0 +1,229 @@
+"""An import only touches the project it is imported into, adds the new part of a grown bundle,
+changes nothing the second time, and leaves nothing behind when it fails."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+
+import sqlite3
+import unittest
+from unittest import mock
+
+from synckit import note_item
+from tabstop.core.projects import project_id
+from tabstop.store import migrations, peer
+from tabstop.sync import importing
+
+HERE_ROOT = "/scratch/project-a"
+OTHER_ROOT = "/scratch/project-b"
+RECEIVED = "2026-12-06T00:00:00+00:00"
+DUMPS = (
+    "SELECT * FROM actions ORDER BY rowid",
+    "SELECT * FROM note_rows ORDER BY rowid",
+    "SELECT * FROM event_rows ORDER BY rowid",
+    "SELECT * FROM peer_notes ORDER BY key",
+    "SELECT * FROM todos ORDER BY id",
+    "SELECT * FROM meta ORDER BY key",
+)
+
+
+def memory_db():
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.row_factory = sqlite3.Row
+    migrations.migrate(db)
+    migrations.ensure_tables(db)
+    return db
+
+
+def origin(device):
+    return {"device": device, "tool": "manual", "session": ""}
+
+
+def action_item(ref, action, device="sender"):
+    return {
+        "kind": "action",
+        "key": "0" * 64,
+        "hlc": [1800000000000, 0, device],
+        "origin": origin(device),
+        "ref": ref,
+        "action": action,
+        "at": "2026-12-06T00:00:01+00:00",
+    }
+
+
+def tombstone_item(ref, device="sender"):
+    return {
+        "kind": "tombstone",
+        "key": "1" * 64,
+        "hlc": [1800000000000, 0, device],
+        "origin": origin(device),
+        "ref": ref,
+    }
+
+
+def todo_item(ident, device="sender"):
+    return {
+        "kind": "todo",
+        "key": "2" * 64,
+        "hlc": [1800000000000, 0, device],
+        "origin": origin(device),
+        "id": ident,
+        "text": "Write the release notes",
+        "who": "",
+        "added_at": "2026-12-06T00:00:00+00:00",
+        "touched_at": "2026-12-06T00:00:00+00:00",
+        "done_at": None,
+    }
+
+
+def bring(db, items, root=HERE_ROOT):
+    plan = importing.plan_import(db, {"items": items}, project_id(root))
+    importing.apply_import(db, plan, root, RECEIVED, None)
+    return plan
+
+
+def snapshot(db):
+    return [[tuple(row) for row in db.execute(sql)] for sql in DUMPS]
+
+
+def column(db, sql, *args):
+    return [row[0] for row in db.execute(sql, args)]
+
+
+class OtherProject(unittest.TestCase):
+    def setUp(self):
+        self.db = memory_db()
+        self.foreign = note_item("elsewhere", "other-event", "decided", "Keep the nightly backup")
+        peer.store_notes(self.db, OTHER_ROOT, [self.foreign], RECEIVED)
+        self.before = snapshot(self.db)
+
+    def text_of_foreign(self):
+        return self.db.execute(
+            "SELECT text FROM note_rows WHERE ref = ?", (self.foreign["ref"],)
+        ).fetchone()["text"]
+
+    def test_an_action_naming_a_foreign_ref_is_counted_and_not_applied(self):
+        for name in ("forget", "unforget", "done", "reopen"):
+            with self.subTest(action=name):
+                plan = bring(self.db, [action_item(self.foreign["ref"], name)])
+                self.assertEqual((plan.foreign, plan.actions), (1, []))
+        self.assertEqual(snapshot(self.db), self.before)
+
+    def test_an_erase_naming_a_foreign_ref_is_counted_and_not_applied(self):
+        plan = bring(self.db, [tombstone_item(self.foreign["ref"])])
+        self.assertEqual((plan.foreign, plan.tombstones), (1, []))
+        self.assertEqual(self.text_of_foreign(), "Keep the nightly backup")
+        self.assertEqual(snapshot(self.db), self.before)
+
+    def test_a_note_written_in_a_foreign_message_is_counted_and_not_stored(self):
+        again = note_item("sender", "other-event", "state", "Another line", position=1)
+        plan = bring(self.db, [again])
+        self.assertEqual((plan.foreign, plan.notes), (1, []))
+        self.assertEqual(snapshot(self.db), self.before)
+
+    def test_an_erase_of_a_ref_nothing_holds_is_still_kept(self):
+        plan = bring(self.db, [tombstone_item("d" + "0" * 14)])
+        self.assertEqual((plan.foreign, len(plan.tombstones)), (0, 1))
+
+    def test_a_note_and_its_action_in_the_same_bundle_still_apply(self):
+        mine = note_item("sender", "here-event", "decided", "Ship on Monday")
+        plan = bring(self.db, [mine, action_item(mine["ref"], "forget")])
+        self.assertEqual((plan.foreign, len(plan.notes), len(plan.actions)), (0, 1, 1))
+        self.assertEqual(
+            [
+                r[0]
+                for r in self.db.execute("SELECT action FROM actions WHERE ref = ?", (mine["ref"],))
+            ],
+            ["forget"],
+        )
+
+    def test_a_to_do_item_of_another_project_is_left_alone(self):
+        peer.store_todo(self.db, project_id(OTHER_ROOT), todo_item("t0000abcd"), RECEIVED)
+        before = snapshot(self.db)
+        bring(self.db, [todo_item("t0000abcd")])
+        self.assertEqual(snapshot(self.db), before)
+
+
+class Incremental(unittest.TestCase):
+    def setUp(self):
+        self.db = memory_db()
+        self.first = note_item("sender", "shared-event", "state", "First note", position=0)
+        self.second = note_item("sender", "shared-event", "decided", "Second note", position=1)
+
+    def test_a_grown_bundle_adds_only_the_new_note(self):
+        bring(self.db, [self.first])
+        plan = bring(self.db, [self.first, self.second])
+        self.assertEqual((len(plan.notes), plan.already), (1, 1))
+        self.assertEqual(
+            [
+                tuple(r)
+                for r in self.db.execute("SELECT position, text FROM note_rows ORDER BY position")
+            ],
+            [(0, "First note"), (1, "Second note")],
+        )
+        events = [r["text"] for r in self.db.execute("SELECT text FROM event_rows")]
+        self.assertEqual(len(events), 1)
+        self.assertIn("First note", events[0])
+        self.assertIn("Second note", events[0])
+        found = self.db.execute(
+            "SELECT rowid FROM events_search WHERE events_search MATCH 'Second'"
+        )
+        self.assertEqual(len(found.fetchall()), 1)
+
+    def test_the_second_import_of_the_same_bundle_changes_nothing(self):
+        bring(self.db, [self.first, self.second, todo_item("t0000abcd")])
+        after_first = snapshot(self.db)
+        bring(self.db, [self.first, self.second, todo_item("t0000abcd")])
+        self.assertEqual(snapshot(self.db), after_first)
+
+
+class Failure(unittest.TestCase):
+    def test_a_failure_part_way_rolls_back_every_write_erases_included(self):
+        db = memory_db()
+        mine = note_item("elsewhere", "mine-event", "decided", "Never lose the audit log")
+        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
+        before = snapshot(db)
+        new = note_item("sender", "new-event", "state", "A new note")
+        items = [
+            tombstone_item(mine["ref"]),
+            tombstone_item("d" + "0" * 14),
+            new,
+            action_item(new["ref"], "forget"),
+            todo_item("t0000abcd"),
+        ]
+        plan = importing.plan_import(db, {"items": items}, project_id(HERE_ROOT))
+        self.assertEqual(len(plan.tombstones), 2)
+        with (
+            mock.patch.object(peer, "store_todo", side_effect=RuntimeError("cut off")),
+            self.assertRaises(RuntimeError),
+        ):
+            importing.apply_import(db, plan, HERE_ROOT, RECEIVED, None)
+        self.assertFalse(db.in_transaction)
+        self.assertEqual(snapshot(db), before)
+        self.assertEqual(
+            db.execute("SELECT text FROM note_rows WHERE ref = ?", (mine["ref"],)).fetchone()[
+                "text"
+            ],
+            "Never lose the audit log",
+        )
+
+    def test_a_good_import_still_erases_and_owes_nothing_after(self):
+        db = memory_db()
+        mine = note_item("elsewhere", "mine-event", "decided", "Never lose the audit log")
+        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
+        bring(db, [tombstone_item(mine["ref"])])
+        self.assertEqual(
+            db.execute("SELECT text FROM note_rows WHERE ref = ?", (mine["ref"],)).fetchone()[
+                "text"
+            ],
+            "",
+        )
+        self.assertEqual(
+            [r[0] for r in db.execute("SELECT action FROM actions WHERE ref = ?", (mine["ref"],))],
+            ["erase"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

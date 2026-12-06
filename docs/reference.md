@@ -596,6 +596,7 @@ Importing adds 3 notes, 1 rule as a suggestion, 0 erases and 2 to-do items.
 Type yes to import it: yes
 ```
 
+- An import changes only the project it is imported into. An erase, forget, done or reopen that names a note another project holds is skipped and counted in the summary, and a later file with more notes from the same device adds only the new ones. The whole import is one write: if it fails part way, nothing it did is kept, erases included.
 - The passphrase is made for you and printed once by default, as `--generate-passphrase` does. `--type-passphrase` asks for one twice at the terminal, and `--passphrase-file <file>` reads one. A typed or file passphrase needs at least 12 characters, and an empty one is refused.
 - The default file name is `tabstop-` and the UTC date, so it names no project. `-o` chooses another. The file is made at mode 0600, an existing file is refused without `--overwrite`, and a cut-off write leaves no partial file.
 - The first export makes this device's signing key and key agreement key in a `sync` folder beside the store and says so. The body of the file is signed by that device, and what it says about where it came from is only a claim, because anyone with the passphrase can make a file.
