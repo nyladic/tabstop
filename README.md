@@ -11,22 +11,13 @@ Press Tab, see where you stopped.
 
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
 
-```console
-$ tabstop
-Tabstop
-date      Thu 3 Dec
-projects  2
-
-Where each project stopped
-1. shop  today
-   delivery fee is in cart.py.
-2. api  today
-   rate limiting half done.
-
-See one project with tabstop status <name>.
+```sh
+uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-This sample is from made-up projects.
+![The tabstop command listing three demo projects, what stopped in each, and what needs you](docs/demo.gif)
+
+The demo uses made-up projects.
 
 ## Install
 
@@ -44,18 +35,25 @@ uv tool install git+https://github.com/nyladic/tabstop
    tabstop install PROJECT-FOLDER
    ```
 
-2. Restart Claude Code. New sessions then get hooks that ask for `tabstop now: ...` and `tabstop decided: ...` notes.
-3. Work as usual, then run `tabstop` in any folder to see a screen like the sample above.
+2. Restart Claude Code. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
+3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project.
+
+![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
+
+A new Claude Code session starts with the project's notes. This is the top of the card, from the hook's output.
+
+![The start card a new Claude Code session gets for the shop project](docs/demo-card.gif)
+
+Keep a note by hand with `tabstop add`, and small tasks with `tabstop todo`. `tabstop check` says if tests ran after the last edit. None of these call a model.
 
 ## Works with our other tools
 
-Nyladic Labs makes three tools that work together.
+Nyladic Labs makes two tools.
 
 1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.
-2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.
-3. Stanch checks an app before you launch it.
+2. [Stanch](https://github.com/nyladic/stanch) checks an app before you launch it.
 
-You are reading about Tabstop. Connect reads Tabstop and serves it to claude.ai and ChatGPT. Stanch adding its findings to Tabstop notes is planned.
+You are reading about Tabstop. The two work on their own.
 
 ## Privacy
 

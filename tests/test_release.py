@@ -81,23 +81,30 @@ class Readme(unittest.TestCase):
 
     def test_at_most_three_badges_and_none_the_guide_bans(self):
         head = self.readme().split("\n## ", 1)[0]
-        badges = re.findall(r"!\[[^\]]*\]\(([^)]*)\)", head.split("</h1>", 1)[1])
+        badge_row = head.split("</h1>", 1)[1].split("\n\nTabstop keeps", 1)[0]
+        badges = re.findall(r"!\[[^\]]*\]\(([^)]*)\)", badge_row)
         self.assertLessEqual(len(badges), 3)
         for url in badges:
             self.assertNotRegex(url, self.BANNED_BADGES)
             self.assertRegex(url, r"(?i)badge/license|workflows/.+/badge\.svg|pypi")
         self.assertTrue(head.split("</h1>", 1)[1].lstrip().startswith("Press Tab"))
 
-    def test_one_sample_of_at_most_15_lines_above_install(self):
+    def test_the_install_line_and_one_demo_image_sit_above_install(self):
         head = self.readme().split("\n## Install", 1)[0]
-        samples = re.findall(r"```console\n(.*?)```", head, flags=re.S)
-        self.assertEqual(head.count("```"), 2, "one fenced sample above Install")
-        self.assertNotRegex(
-            head.split("</h1>", 1)[1], r"(?m)^!\[|<img", "no image beside the sample"
-        )
-        self.assertEqual(len(samples), 1)
-        self.assertTrue(samples[0].startswith("$ tabstop\n"))
-        self.assertLessEqual(len(samples[0].splitlines()), 15)
+        self.assertEqual(head.count("```"), 2, "only the install command is fenced")
+        top = head.split("</h1>", 1)[1]
+        self.assertIn("```sh\nuv tool install git+https://github.com/nyladic/tabstop\n```", top)
+        images = re.findall(r"(?m)^!\[([^\]]+)\]\((docs/[^)]+\.gif)\)", top)
+        self.assertEqual(len(images), 1, "one demo image in the first screen")
+        self.assertTrue((ROOT / images[0][1]).is_file())
+
+    def test_every_demo_gif_has_alt_text_and_its_recording(self):
+        gifs = re.findall(r"(?m)^!\[([^\]]+)\]\((docs/[^)]+\.gif)\)", self.readme())
+        self.assertEqual(len(gifs), 3)
+        for alt, path in gifs:
+            with self.subTest(gif=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertTrue((ROOT / path).with_suffix(".cast").is_file())
 
     def test_prose_sentences_are_20_words_or_fewer_with_no_colon_or_semicolon(self):
         self.assertGreater(len(self.prose()), 15)
@@ -109,7 +116,7 @@ class Readme(unittest.TestCase):
 
     def test_what_it_is_has_at_most_three_sentences(self):
         head = self.readme().split("\n## Install", 1)[0]
-        text = head.split("```console", 1)[0].split("</h1>", 1)[1]
+        text = head.split("```sh", 1)[0].split("</h1>", 1)[1]
         text = "\n".join(
             x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab"))
         )
@@ -153,12 +160,10 @@ class Readme(unittest.TestCase):
 
     SHARED = (
         "## Works with our other tools\n\n"
-        "Nyladic Labs makes three tools that work together.\n\n"
+        "Nyladic Labs makes two tools.\n\n"
         "1. Tabstop keeps where each project stopped, across your Claude Code and Codex sessions.\n"
-        "2. Connect brings Tabstop's state, and the files you allow, into claude.ai and ChatGPT.\n"
-        "3. Stanch checks an app before you launch it.\n\n"
-        "You are reading about Tabstop. Connect reads Tabstop and serves it to claude.ai and "
-        "ChatGPT. Stanch adding its findings to Tabstop notes is planned.\n"
+        "2. [Stanch](https://github.com/nyladic/stanch) checks an app before you launch it.\n\n"
+        "You are reading about Tabstop. The two work on their own.\n"
     )
 
     def test_the_shared_block_is_the_guides_word_for_word(self):
