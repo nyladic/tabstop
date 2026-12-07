@@ -413,5 +413,52 @@ class AChainedReferenceIsFollowedToItsEnd(unittest.TestCase):
             self.assertLessEqual(actions.scrub_targets(db, one), reached)
 
 
+class ACodexSessionThatChangedFolderIsOneErase(unittest.TestCase):
+    def codex_row(self, db, ref, root, turn):
+        db.execute(
+            "INSERT INTO event_rows (ref, session, project, root, cwd, turn, at, who, how, text, "
+            "byte) VALUES (?, 'codex:home1:ident1', ?, ?, ?, ?, '2026-12-01T00:00:00+00:00', "
+            "'you', 'typed', 'run the linter', 14)",
+            (ref, project_id(root), root, root, turn),
+        )
+        db.execute(  # the search index holds the text, as a real read leaves it
+            "INSERT INTO events_search (rowid, text) SELECT id, text FROM event_rows WHERE ref = ?",
+            (ref,),
+        )
+
+    def test_an_erase_of_a_message_does_not_take_the_identical_one_from_another_project(self):
+        db = memory_db()
+        self.codex_row(db, "codex-here", HERE_ROOT, 1)
+        self.codex_row(db, "codex-there", OTHER_ROOT, 2)  # the same session, after a cd
+        erased = note_item("sender", "codex-here", "decided", "x", position=0)
+        plan = bring(db, [erased, tombstone_item(erased)])
+        self.assertGreaterEqual(plan.foreign, 1)
+        self.assertEqual(
+            column(
+                db,
+                "SELECT ref FROM event_rows WHERE session LIKE 'codex:%' AND text != '' "
+                "ORDER BY ref",
+            ),
+            ["codex-here", "codex-there"],
+        )
+        self.assertEqual(column(db, "SELECT event_ref FROM erased_messages"), [])
+
+    def test_the_identical_messages_are_in_what_scrub_works_on(self):
+        db = memory_db()
+        self.codex_row(db, "codex-here", HERE_ROOT, 1)
+        self.codex_row(db, "codex-there", OTHER_ROOT, 2)
+        self.assertEqual(actions.scrub_targets(db, "codex-here"), {"codex-here", "codex-there"})
+
+    def test_a_session_of_one_project_still_erases_its_identical_messages(self):
+        db = memory_db()
+        self.codex_row(db, "codex-one", HERE_ROOT, 1)
+        self.codex_row(db, "codex-two", HERE_ROOT, 2)
+        erased = note_item("sender", "codex-one", "decided", "x", position=0)
+        bring(db, [erased, tombstone_item(erased)])
+        self.assertEqual(column(db, "SELECT ref FROM event_rows WHERE text != ''"), [])
+        kept = set(column(db, "SELECT event_ref FROM erased_messages"))
+        self.assertLessEqual({"codex-one", "codex-two"}, kept)  # both stay erased for a later read
+
+
 if __name__ == "__main__":
     unittest.main()

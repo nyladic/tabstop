@@ -270,7 +270,8 @@ def holds_anything(db: sqlite3.Connection, ref: str) -> bool:
 
 def scrub_targets(db: sqlite3.Connection, ref: str) -> set[str]:
     """The IDs `scrub` of `ref` works on: the ID itself and every message a note of that ID was
-    written in, in notes and in suggestions. The only place that decides it."""
+    written in, in notes and in suggestions, and the identical Codex messages of an erase. The only
+    place that decides it."""
     found = {ref}
     found |= {
         row["event_ref"]
@@ -282,6 +283,10 @@ def scrub_targets(db: sqlite3.Connection, ref: str) -> set[str]:
             "SELECT DISTINCT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''", (ref,)
         )
     }
+    from tabstop.store import codex_store
+
+    # a Codex erase also takes every identical message of the session, whatever project it carries
+    found |= {one["ref"] for one in codex_store.doomed_for(db, ref)[1].values()}
     return found
 
 
