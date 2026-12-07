@@ -11,7 +11,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.
 - `tabstop todo` with add, done, reopen, edit and remove, and a To do section in status. Why: there was no quick place to keep small things for a project from the terminal. It is commands only, with no model call and nothing read from transcripts, because agent-written open items in earlier versions went stale with nothing to close them.
 - `tabstop add [type] "text"` records a now, decided or rule note by command. Why: a fact you knew had no way in unless a session wrote it.
-- `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so Connect sees no to-dos until a later Connect change.
+- `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so programs that read it see no to-dos until a later change.
 - `tabstop status --progress` and `--problems`.
 
 ### Changed
