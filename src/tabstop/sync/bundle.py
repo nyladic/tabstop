@@ -131,3 +131,12 @@ def parse(plain: bytes) -> dict:
     if not isinstance(body["items"], list) or len(body["items"]) > MAX_ITEMS:
         raise Refused
     return body
+
+
+def encode_or_invalid(items: list, project: dict, device: Device, passphrase: str):
+    """`encode`, but an item import would refuse comes back as the `Invalid` value, for a caller
+    that says it in its own words."""
+    try:
+        return encode(items, project, device, passphrase)
+    except Invalid as refusal:
+        return refusal

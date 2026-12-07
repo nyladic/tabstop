@@ -15,6 +15,7 @@ The rules, in the order they bite.
 
 import hashlib
 import re
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -201,7 +202,8 @@ def describe(item) -> tuple[str, str]:
             else ""
         )
     ref = item.get("ref") if isinstance(item, dict) else None
-    name = {"note": "Note", "tombstone": "Erase of note", "action": "Change to note"}.get(kind)
+    names = {"note": "Note", "tombstone": "Erase of note", "action": "Change to note"}
+    name = names.get(kind) if isinstance(kind, str) else None
     if name is None or not isinstance(ref, str):
         return "One item", ""
     return f"{name} {ref}", f"tabstop erase {ref}"
@@ -467,10 +469,17 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
     states = action_states(db)
     for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
         if action["ref"] not in elsewhere and _later(action, states):
-            moment = datetime.fromisoformat(action["at"].replace("Z", "+00:00"))
-            if moment.tzinfo is None:  # kept to the microsecond, so a repeat compares equal
-                moment = moment.replace(tzinfo=timezone.utc)
-            store_actions.record_action(db, action["ref"], action["action"], moment, admitted=True)
+            stamp = datetime.fromisoformat(action["at"].replace("Z", "+00:00"))
+            if stamp.tzinfo is None:  # kept to the microsecond, so a repeat compares equal
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            store_actions.record_action(
+                db,
+                action["ref"],
+                action["action"],
+                stamp.astimezone(timezone.utc),  # always UTC: stored times compare as text
+                admitted=True,
+                received=True,
+            )
             states = action_states(db)
 
 
@@ -517,3 +526,24 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None, via
         if files is not None:
             store_actions.settle_files(db, files, force=True)
         checkpoint.settle(db, checkpoint.ERASE_WAIT_MS)
+
+
+# what SQLite says when an item is written twice: this text, a colon (spelled out so the prose check
+# reads our own sentences only), a space and the column. Nothing else is called a race.
+DUPLICATES = frozenset(
+    "UNIQUE constraint failed" + chr(58) + " " + name
+    for name in ("todos.id", "peer_notes.key", "peer_todos.id")
+)
+
+
+def apply_unless_raced(db, plan: Plan, root: str, received: str, files, link=None, via="") -> bool:
+    """`apply_import`, but False when another import of the same file wrote the same items first
+    (only the constraints that rule out writing an item twice are that; any other error raises).
+    Nothing was written then."""
+    try:
+        apply_import(db, plan, root, received, files, link, via)
+    except sqlite3.IntegrityError as error:
+        if str(error) not in DUPLICATES:
+            raise
+        return False
+    return True

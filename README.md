@@ -65,7 +65,7 @@ You are reading about Tabstop. The two work on their own.
 
 ## Move to another machine
 
-To move a project to another machine, `tabstop export shop` writes one encrypted file. On the other machine, `tabstop import <file> --project NAME` reads it into the project you name after you type yes, and remembers that link, so later files from the project need no flag. It needs `pip install 'tabstop[sync]'`. Rules arrive as suggestions, a note you erased stays erased, and messages and paths never go. See [export and import](docs/reference.md#export-and-import).
+Move a project in one encrypted file, with no network. Run `pip install 'tabstop[sync]'` and `tabstop export shop -o shop.tsb` on machine A. On machine B, inside a clone of the repository, run `tabstop install --here` and `tabstop import shop.tsb --project shop`, then type the passphrase and yes. Rules arrive as suggestions, so run `tabstop rules` and `tabstop accept <id>` for each one you want. The next Claude Code or Codex session on B starts with the same start card and status as A, at any path, user name or git remote. Notes, accepted rules, to-do items, forgets, done marks and erases move. Messages, transcripts, paths, test commands, keys and the passphrase never do. `scripts/prove-continuity.sh` proves it on two scratch machines, byte for byte. See [export and import](docs/reference.md#export-and-import).
 
 ## Privacy
 

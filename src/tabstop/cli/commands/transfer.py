@@ -4,7 +4,6 @@ network is used and no model is called."""
 
 import os
 import re
-import sqlite3
 import sys
 from datetime import datetime, timezone
 
@@ -152,21 +151,21 @@ def export(db, options) -> None:
     collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
     project = {"id": project_id(where.root), "name": plain_name(where.root)}
     try:
-        data = bundle.encode(collected.items, project, found, secret)
+        data = bundle.encode_or_invalid(collected.items, project, found, secret)
     except (age.MissingDependency, signing.Missing):
         missing()
     except age.AgeError:
         fail("Tabstop could not encrypt the file", NOTHING, code=1)
     except bundle.TooBig:
         fail(bundle.TOO_BIG, "Nothing was written.", code=1)
-    except bundle.Invalid as refusal:
+    if isinstance(data, bundle.Invalid):
         step = (
-            f"Run {text.printable(refusal.remedy)} to remove it, then export again. "
-            if refusal.remedy
+            f"Run {text.printable(data.remedy)} to remove it, then export again. "
+            if data.remedy
             else ""
         )
         fail(
-            f"{text.printable(refusal.label)} cannot go in the file because {refusal.why}",
+            f"{text.printable(data.label)} cannot go in the file because {data.why}",
             step + "Nothing was written.",
             code=1,
         )
@@ -300,9 +299,9 @@ def preview(db, plan: importing.Plan, body: dict, name: str, root: str) -> None:
     reached = set().union(*(plan.reach[one["ref"]] for one in plan.fresh_tombstones))
     blanked = sorted(store_actions.accepted_copies(db, reached))
     if blanked:
-        ids = ", ".join(text.printable(one) for one in blanked)
-        shown = text.counted(len(blanked), "rule")
-        say(f"It also blanks the {shown} you accepted from them, {ids}.")
+        named = ", ".join(text.printable(one) for one in blanked)
+        rules_word = text.counted(len(blanked), "rule")
+        say(f"It also blanks the {rules_word} you accepted from them, {named}.")
     if plan.rules:
         say("A rule from a file never binds a session until you accept it with tabstop accept.")
     for count, reason in (
@@ -316,14 +315,6 @@ def preview(db, plan: importing.Plan, body: dict, name: str, root: str) -> None:
         say(f"{text.counted(plan.todos_skipped, 'to-do item')} skipped.")
     if plan.foreign:
         say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
-
-
-# what SQLite says when an item is written twice: this text, a colon (spelled out so the prose check
-# reads our own sentences only), a space and the column. Nothing else is called a race.
-DUPLICATES = frozenset(
-    "UNIQUE constraint failed" + chr(58) + " " + name
-    for name in ("todos.id", "peer_notes.key", "peer_todos.id")
-)
 
 
 def moved_link(db, link, project: str, name: str) -> None:
@@ -360,7 +351,7 @@ def import_(db, options) -> None:
         return
     plan = importing.plan_import(db, body, project)
     try:
-        importing.apply_import(
+        written = importing.apply_unless_raced(
             db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports, link
         )
     except importing.LinkChanged:
@@ -369,16 +360,13 @@ def import_(db, options) -> None:
             "Run the import again. " + NOTHING,
             code=1,
         )
-    except sqlite3.IntegrityError as error:
-        # another import of this file wrote the same items first, after both were planned. Only
-        # the constraints that rule out writing an item twice are that. Any other is a plain error.
-        if str(error) not in DUPLICATES:
-            raise
-        fail(
-            "Another import wrote some of the same items while you were deciding",
-            "Run the import again. " + NOTHING,
-            code=1,
-        )
+    else:
+        if not written:
+            fail(
+                "Another import wrote some of the same items while you were deciding",
+                "Run the import again. " + NOTHING,
+                code=1,
+            )
     say(
         f"Imported into {text.printable(name)}. It added {text.counted(len(plan.notes), 'note')}, "
         f"{text.counted(len(plan.rules), 'rule')} kept as a suggestion, "
@@ -418,6 +406,19 @@ def rules(db, options) -> None:
     say(f"Accept one with tabstop accept {rows[0]['ref']}.")
 
 
+def written_at(at: str) -> datetime:
+    """When the accepted rule was written, which the file says, so the rule reads the same here as
+    on the machine it came from. Never later than now, and now when the time cannot be read."""
+    now = datetime.now(timezone.utc)
+    try:
+        then = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return now
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return min(then, now)
+
+
 def accept(db, options) -> None:
     """`tabstop accept ID`: make a suggested rule one of this project's own rules."""
     row = db.execute(
@@ -442,6 +443,6 @@ def accept(db, options) -> None:
                 "Nothing was added. Run tabstop rules to see what is left.",
                 code=2,
             )
-        own = addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
+        own = addnote.record(db, root, "rule", clean, todorules.who(), written_at(row["at"]))
         peer.mark_accepted(db, row["ref"], row["project"], own)
     say(f"Accepted rule {row['ref']}. It is now one of this project's own rules.")

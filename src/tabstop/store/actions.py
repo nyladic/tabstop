@@ -1,5 +1,6 @@
 """Record what the user does to a note or message: forget, unforget and erase."""
 
+import contextlib
 import sqlite3
 import time
 from collections import namedtuple
@@ -11,7 +12,7 @@ from .errors import UnknownRef
 from .meta import next_seq
 from .paths import runs_module
 from .refs import check_ref
-from .states import ActionState, action_states
+from .states import REGISTERS, ActionState, action_states, at_moment, moment, winners
 from .transactions import writing
 
 
@@ -51,10 +52,16 @@ def record_action(
     action: str,
     now: datetime | None = None,
     admitted: bool = False,
+    received: bool = False,
 ) -> bool:
     """Record a user's forget, unforget, erase, done or reopen. Only known items can be acted on,
     and an erase stays. An action that would change nothing (forgetting what is forgotten, reopening
     what the person did not close) writes no row and returns False.
+
+    A local action is stamped after the register's current winner (a hybrid logical clock), so it
+    wins here and on every machine even when the clock is behind a received action. A `received`
+    action keeps its own time and is always written, even when it matches the state, so the time it
+    carried is held and the same file is not new again.
     """
     with writing(db):
         # `admitted`: erase has already decided, in its own transaction, that this ID is to be
@@ -62,16 +69,26 @@ def record_action(
         if not admitted:
             check_ref(db, ref, action)
         state = action_states(db).get(ref) or ActionState()
-        if action != "erase" and (
-            state.visible == (action == "unforget")
-            if action in ("forget", "unforget")
-            else state.person_done == (action == "done")
+        if (
+            action != "erase"
+            and not received
+            and (
+                state.visible == (action == "unforget")
+                if action in ("forget", "unforget")
+                else state.person_done == (action == "done")
+            )
         ):
             return False
-        moment = (now or datetime.now(timezone.utc)).isoformat()
+        stamp = now or datetime.now(timezone.utc)
+        won = winners(state.events).get(REGISTERS.get(action, ""))
+        if stamp.tzinfo is None:  # a time with no offset is UTC, as `moment` reads it
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        if won is not None and not received:
+            with contextlib.suppress(OverflowError):  # a winner at the end of time: keep the clock
+                stamp = max(stamp, at_moment(moment(won[1]) + 1))
         db.execute(
             "INSERT INTO actions (ref, action, at, seq) VALUES (?,?,?,?)",
-            (ref, action, moment, next_seq(db)),
+            (ref, action, stamp.isoformat(), next_seq(db)),
         )
         return True
 

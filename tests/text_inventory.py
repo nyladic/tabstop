@@ -27,17 +27,17 @@ SOURCES = {
     ("sql", "peer_notes.text"): Source(
         "NOTE",
         "a suggested rule's words, cleaned when the file was made and again when it was read",
-        frozenset({"cli/commands/transfer.py"}),
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
     ),
     ("sql", "peer_notes.named"): Source(
         "NOTE",
         "the project name a suggested rule's line gave, cleaned like its text",
-        frozenset({"cli/commands/transfer.py"}),
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
     ),
     ("sql", "peer_notes.target"): Source(
         "NOTE",
         "the ID a suggested rule says it replaces",
-        frozenset({"cli/commands/transfer.py"}),
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
     ),
     ("argument", "--passphrase-file"): Source(
         "LABEL",

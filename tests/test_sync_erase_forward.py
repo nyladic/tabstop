@@ -761,15 +761,13 @@ class NothingIsGuessed(unittest.TestCase):
             peer.store_notes(memory_db(), HERE_ROOT, [note], RECEIVED, "")
 
     def test_only_the_exact_duplicate_constraints_are_a_race(self):
-        from tabstop.cli.commands import transfer
-
         for name in ("todos.id", "peer_notes.key", "peer_todos.id"):
-            self.assertIn(f"UNIQUE constraint failed: {name}", transfer.DUPLICATES)
+            self.assertIn(f"UNIQUE constraint failed: {name}", importing.DUPLICATES)
         for other in (
             "UNIQUE constraint failed: todos.id_x",
             "UNIQUE constraint failed: todos.id, a.b",
         ):
-            self.assertNotIn(other, transfer.DUPLICATES)
+            self.assertNotIn(other, importing.DUPLICATES)
 
 
 class TwoFirstImportsOfOneProject(unittest.TestCase):

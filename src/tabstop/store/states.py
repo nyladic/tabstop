@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from tabstop.core.notes import LEGACY_LENGTH, NOTE_ID
 from tabstop.core.slim import dataclass, field
@@ -100,6 +100,7 @@ class ActionState:
 # state a machine shows, the action it sends in an export and the test that decides whether a
 # received action changes anything all use `order_key`, so two machines that exchange their actions
 # end in one state, and a clock that steps back cannot split them.
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 RANK = {"done": 2, "reopen": 1, "forget": 2, "unforget": 1}
 REGISTERS = {"done": "done", "reopen": "done", "forget": "visible", "unforget": "visible"}
 
@@ -112,7 +113,12 @@ def moment(at: str) -> int:
         return 0
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return int(parsed.timestamp() * 1_000_000)
+    return (parsed - EPOCH) // timedelta(microseconds=1)  # exact: no float rounding
+
+
+def at_moment(micros: int) -> datetime:
+    """The UTC time `moment` reads back as `micros`."""
+    return EPOCH + timedelta(microseconds=micros)
 
 
 def order_key(at: str, action: str, ident: int = 0) -> tuple[int, int, int]:
