@@ -194,7 +194,13 @@ class AStoreAlreadyAtTheSchemaIsChecked(unittest.TestCase):
             migrations.refuse_development_shape(db, 17)
 
 
-SYNC_TABLES = ("peer_notes", "peer_todos", "erased_messages", "erased_notes")
+SYNC_TABLES = (
+    "peer_notes",
+    "peer_todos",
+    "erased_messages",
+    "erased_notes",
+    "project_links",
+)
 
 
 def rebuilt(db, table, mutate):
@@ -561,16 +567,34 @@ class AcceptingChecksTheSuggestionAgainInTheWriteTransaction(unittest.TestCase):
             column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [rule["text"]]
         )
 
+    def test_erasing_the_accepted_rule_blanks_the_suggestion_row_too(self):
+        db, rule, _ended = self.accept_while(lambda *_args: None)
+        own = column(db, "SELECT accepted_ref FROM peer_notes")[0]
+        self.assertEqual(column(db, "SELECT text FROM peer_notes"), [rule["text"]])
+        actions.record_action(db, own, "erase", admitted=True)
+        actions.scrub(db, own)
+        self.assertEqual(column(db, "SELECT text FROM peer_notes"), [""])
+
+    def test_the_erase_question_names_each_rule_it_also_blanks(self):
+        from tabstop.cli.commands import edit
+
+        db, rule, _ended = self.accept_while(lambda *_args: None)
+        own = column(db, "SELECT accepted_ref FROM peer_notes")[0]
+        line = edit.accepted_line(db, rule["ref"])
+        self.assertIn("1 rule", line)
+        self.assertIn(own[:6], line)
+        db.execute("UPDATE peer_notes SET accepted_ref = ''")
+        self.assertEqual(edit.accepted_line(db, rule["ref"]), "")
+
 
 class ASecondYesOnTheSameFile(unittest.TestCase):
-    def test_it_ends_with_one_plain_line_and_no_traceback(self):
+    def second_yes(self, items):
         from types import SimpleNamespace
         from unittest import mock
 
         from tabstop.cli.commands import transfer
-        from test_sync_import_scope import HERE_ROOT, todo_item
+        from test_sync_import_scope import HERE_ROOT
 
-        items = [todo_item("t0000000a")]
         body = {"items": items, "project": {"remote": "", "name": "n"}}
         db = memory_db()
         project = project_id(HERE_ROOT)
@@ -581,7 +605,11 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
         calls = iter([stale, stale])
         with (
             mock.patch.object(transfer, "decode_file", lambda _o: body),
-            mock.patch.object(transfer, "target_project", lambda *_a: (project, HERE_ROOT, "n")),
+            mock.patch.object(
+                transfer,
+                "target_project",
+                lambda *_a: (project, HERE_ROOT, "n", ("d", "p1a2b3c4d")),
+            ),
             mock.patch.object(transfer.emit, "ask", lambda _q: "yes"),
             mock.patch.object(transfer, "preview", lambda *_a: None),
             mock.patch.object(transfer, "say", said.append),
@@ -591,7 +619,18 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
         ):
             transfer.import_(db, SimpleNamespace(project="", file="f"))
         self.assertEqual(said, ["This file was already imported. Nothing was changed."])
+        return db
+
+    def test_it_ends_with_one_plain_line_and_no_traceback(self):
+        db = self.second_yes([todo_item("t0000000a")])
         self.assertEqual(column(db, "SELECT COUNT(*) FROM todos"), [1])
+
+    def test_a_file_with_erases_ends_the_same_way(self):
+        from test_sync_import_scope import ghost
+
+        items = [todo_item("t0000000a"), tombstone_item(ghost())]
+        db = self.second_yes(items)
+        self.assertEqual(column(db, "SELECT COUNT(*) FROM erased_notes"), [1])
 
 
 class ADevelopmentStoreIsRefused(unittest.TestCase):

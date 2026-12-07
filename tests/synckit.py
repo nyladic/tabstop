@@ -291,7 +291,7 @@ def forge(
             "signing_public": base64.b64encode(public).decode(),
             "agreement_public": base64.b64encode(b"\x09" * 32).decode(),
         },
-        "project": {"remote": remote, "name": name},
+        "project": {"id": "p1a2b3c4d", "name": name, "remote": remote},
         "items": [item(device) if callable(item) else item for item in items],
     }
     canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)

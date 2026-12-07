@@ -364,6 +364,10 @@ PEER_TABLES = (
     "CREATE TABLE IF NOT EXISTS peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
     "received_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS erased_messages (event_ref TEXT PRIMARY KEY)",
+    # which local project a file's source project is: `link` is the device that made the file and
+    # that device's own ID for the project, joined by a slash, and `project` is the one here. Set
+    # once, by the person's `--project`, and never guessed from a git remote or a name.
+    "CREATE TABLE IF NOT EXISTS project_links (link TEXT PRIMARY KEY, project TEXT NOT NULL)",
     # where an erase that a bundle brought for a note this store never held was written, so the
     # tombstone is forwarded in this store's own export (a store only passes on what it holds)
     "CREATE TABLE IF NOT EXISTS erased_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "

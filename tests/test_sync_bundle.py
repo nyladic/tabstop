@@ -44,7 +44,8 @@ class Export(SyncCase):
         self.b.read()
 
     def import_on_b(self, bundle: Path, answer="yes\n", *extra):
-        return self.b.run("import", str(bundle), *extra, stdin=PASSPHRASE + "\n" + answer)
+        named = extra or ("--project", "elsewhere-shop")
+        return self.b.run("import", str(bundle), *named, stdin=PASSPHRASE + "\n" + answer)
 
 
 class Guard(SyncCase):
@@ -402,7 +403,14 @@ class Golden(SyncCase):
             bundle.write_bytes((DATA / "golden-bundle.tsb").read_bytes())
         else:
             bundle.write_bytes(age.encrypt(self.golden(), PASSPHRASE))
-        done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n", real_sign=True)
+        done = self.b.run(
+            "import",
+            str(bundle),
+            "--project",
+            "elsewhere-shop",
+            stdin=PASSPHRASE + "\nyes\n",
+            real_sign=True,
+        )
         self.assertRan(done)
         refs = refs_of(self.b)
         self.assertEqual(refs[note_ref("state", "g1", 0)][1], "Golden state note")

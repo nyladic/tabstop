@@ -88,12 +88,6 @@ class Plan:
     skipped_refs: list = field(default_factory=list)  # notes dropped for an erase, by ID
     reach: dict = field(default_factory=dict)  # tombstone ref -> messages its erase will touch
 
-    def is_empty(self) -> bool:
-        """Whether importing would add or change nothing: the file is already here."""
-        return not (
-            self.notes or self.rules or self.tombstones or self.todos_new or self.todos_changed
-        )
-
 
 MAX_AHEAD = timedelta(hours=24)
 EARLIEST = datetime(
@@ -422,7 +416,19 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
             states = action_states(db)
 
 
-def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
+def nothing_new(db, plan: Plan) -> bool:
+    """Whether importing this plan would add nothing: the file, erases included, is already here."""
+    held = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
+    return not (
+        plan.notes
+        or plan.rules
+        or plan.todos_new
+        or plan.todos_changed
+        or any(one["key"] not in held for one in plan.tombstones)
+    )
+
+
+def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> None:
     """Write the plan as one write transaction: all of it or none. Erases come first, so a note of
     this bundle that the same bundle erases is already skipped. Anything a failure leaves is rolled
     back, erases included. The files and the journal are cleaned after the commit, as for any erase.
@@ -434,6 +440,8 @@ def apply_import(db, plan: Plan, root: str, received: str, files) -> None:
 
     project = project_id(root)
     with writing(db):
+        if link:
+            peer.link_project(db, *link, project)
         elsewhere = _elsewhere(db, project)
         erased_any = _erase_all(db, plan, elsewhere, project, files is not None)
         held = [  # peer.* still drops whatever an erase reached, whatever order this came in

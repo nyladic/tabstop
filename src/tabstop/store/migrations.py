@@ -406,6 +406,11 @@ FINAL_SHAPES = {
         {},
         ("sqlite_autoindex_erased_notes_1",),
     ),
+    "project_links": (
+        ("CREATE TABLE project_links (link TEXT PRIMARY KEY, project TEXT NOT NULL)"),
+        {},
+        ("sqlite_autoindex_project_links_1",),
+    ),
 }
 
 

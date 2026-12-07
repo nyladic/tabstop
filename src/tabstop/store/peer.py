@@ -185,6 +185,23 @@ def still_suggested(db: sqlite3.Connection, seen) -> bool:
     )
 
 
+def linked_project(db: sqlite3.Connection, device: str, source: str) -> str:
+    """The local project a file's source project was linked to, or empty."""
+    row = db.execute(
+        "SELECT project FROM project_links WHERE link = ?", (f"{device}/{source}",)
+    ).fetchone()
+    return row["project"] if row else ""
+
+
+def link_project(db: sqlite3.Connection, device: str, source: str, project: str) -> None:
+    """Keep that the source project is this one. Inside the import's write transaction. The first
+    link stands: a different one is refused before any write, so this never changes a link."""
+    db.execute(
+        "INSERT OR IGNORE INTO project_links (link, project) VALUES (?,?)",
+        (f"{device}/{source}", project),
+    )
+
+
 def mark_accepted(db: sqlite3.Connection, ref: str, project: str, own_ref: str) -> None:
     """The suggestion became the rule `own_ref`. It is kept, so an erase of the source reaches the
     accepted copy too."""

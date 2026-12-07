@@ -32,6 +32,7 @@ MODEL_WORDS = ("run_claude", "ask_model", "model reply", "model's reply", "reply
 # are printed only as names or IDs, never as prose, and a new column must go in one of the lists.
 MACHINE_COLUMNS = {
     "erased_messages": ("event_ref",),
+    "project_links": ("link", "project"),
     "erased_notes": (
         "key",
         "ref",

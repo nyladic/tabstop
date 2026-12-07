@@ -19,7 +19,11 @@ class Store(SyncCase):
         self.b.read()
         bundle = self.b.dir / f"forged{len(list(self.b.dir.glob('forged*')))}.tsb"
         bundle.write_bytes(age().encrypt(forge(makers), PASSPHRASE))
-        return self.assertRan(self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n"))
+        return self.assertRan(
+            self.b.run(
+                "import", str(bundle), "--project", "elsewhere-shop", stdin=PASSPHRASE + "\nyes\n"
+            )
+        )
 
     def test_rebuild_keeps_what_a_bundle_brought(self):
         self.bring(
@@ -74,7 +78,9 @@ class Store(SyncCase):
         before = self.b.digest()
         bundle = self.b.dir / "liar.tsb"
         bundle.write_bytes(age().encrypt(forge([liar]), PASSPHRASE))
-        done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n")
+        done = self.b.run(
+            "import", str(bundle), "--project", "elsewhere-shop", stdin=PASSPHRASE + "\nyes\n"
+        )
         self.assertEqual(done.returncode, 1)
         self.assertIn("cannot be opened", done.stderr)
         self.assertEqual(self.b.digest(), before)

@@ -24,6 +24,7 @@ TEXT_TABLES = {
     "peer_notes": "scrub blanks text, target and named of every row of the message",
     "erased_notes": "holds IDs, a time and an origin only: no text",
     "erased_messages": "holds message IDs only: the gate every later write passes",
+    "project_links": "holds IDs only: which local project a file's source project is",
     "problems": "scrub deletes by event_ref",
     "test_runs": "scrub deletes by event_ref",
     "pending_tests": "scrub deletes by event_ref",

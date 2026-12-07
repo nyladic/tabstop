@@ -3,6 +3,7 @@ file, and `tabstop rules` and `tabstop accept` decide what to do with the rules 
 network is used and no model is called."""
 
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from tabstop.cli.commands.todo import find_target, read_if_on, target_of
 from tabstop.cli.output import fail, say
 from tabstop.core import projects, todorules
 from tabstop.core import view as views
+from tabstop.core.projects import project_id
 from tabstop.render import text
 from tabstop.store import addnote, peer
 from tabstop.store.importfiles import scrub_imports
@@ -131,7 +133,11 @@ def export(db, options) -> None:
     except device.Damaged:
         fail("This device's key folder is not one Tabstop made", "Nothing was written.", code=1)
     collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
-    project = {"remote": identity.remote_of(where.root), "name": where.name}
+    project = {
+        "id": project_id(where.root),
+        "name": where.name,
+        "remote": identity.remote_hint(where.root),
+    }
     try:
         data = bundle.encode(collected.items, project, found, secret)
     except (age.MissingDependency, signing.Missing):
@@ -203,41 +209,53 @@ def decode_file(options):
         missing()
 
 
-def target_project(db, body: dict, named: str) -> tuple[str, str, str]:
-    """The project here that the bundle's project is, as (id, folder, shown name)."""
+SOURCE = re.compile(r"^p[0-9a-f]{8}$")
+
+
+def source_of(body: dict) -> tuple[str, str]:
+    """(the device that made the file, that device's ID for the project), or an end. Only a file
+    with both can be linked to a project here."""
+    project = body["project"]
+    device = body["device"].get("id") if isinstance(body["device"], dict) else None
+    source = project.get("id") if isinstance(project, dict) else None
+    if not (isinstance(device, str) and isinstance(source, str) and SOURCE.match(source)):
+        fail("This file does not say which project it came from", NOTHING, code=1)
+    return device, source
+
+
+def target_project(db, body: dict, named: str) -> tuple[str, str, str, tuple[str, str]]:
+    """The project here that the bundle's project is, as (id, folder, shown name, link). Only a link
+    made once with `--project` chooses it, never a git remote, a name or a folder."""
+    link = source_of(body)
+    held = peer.linked_project(db, *link)
+    project = body["project"]
+    came = text.printable(str(project.get("name") or "a project"))[:80]
     if named:
         where = find_target(db, named, "import")
-        return where.project, where.root, where.name
-    remote = body["project"].get("remote", "") if isinstance(body["project"], dict) else ""
-    if not remote or not isinstance(remote, str):
+        if held and held != where.project:
+            fail(
+                f"This file's project {came} is already linked to another project here",
+                "Import it there, or the link stays as it is. " + NOTHING,
+                code=1,
+            )
+        return where.project, where.root, where.name, link
+    if not held:
+        hint = text.printable(str(project.get("remote") or ""))
+        said = f", whose git remote was {hint}" * bool(hint)
         fail(
-            "This file's project has no git remote, so Tabstop cannot tell which it is here",
-            "Say which with --project NAME. " + NOTHING,
+            f"This file came from the project {came}{said}, and it is not linked to a project here",
+            "Say which with tabstop import FILE --project NAME. " + NOTHING,
             code=1,
         )
     seen = views.view(db, datetime.now(timezone.utc))
-    found = [
-        (key, root)
-        for key, root in views.visible_roots(db, seen).items()
-        if identity.remote_of(root) == remote
-    ]
-    shown = text.printable(remote)
-    if not found:
+    root = views.visible_roots(db, seen).get(held)
+    if not root:
         fail(
-            f"No project here has the git remote {shown}",
-            "Turn Tabstop on in a clone of it, or say which project with --project NAME. "
-            + NOTHING,
+            f"This file's project {came} is linked to a project that Tabstop is not on for here",
+            "Turn Tabstop on there, or say which with --project NAME. " + NOTHING,
             code=1,
         )
-    if len(found) > 1:
-        names = ", ".join(text.printable(seen.names.get(key) or root) for key, root in found)
-        fail(
-            f"{len(found)} projects here have the git remote {shown}, named {names}",
-            "Say which with --project NAME. " + NOTHING,
-            code=1,
-        )
-    key, root = found[0]
-    return key, root, seen.names.get(key) or projects.base_name(root)
+    return held, root, seen.names.get(held) or projects.base_name(root), link
 
 
 def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
@@ -270,7 +288,7 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
 def import_(db, options) -> None:
     """`tabstop import FILE`."""
     body = decode_file(options)
-    project, root, name = target_project(db, body, options.project or "")
+    project, root, name, link = target_project(db, body, options.project or "")
     try:
         plan = importing.plan_import(db, body, project)
     except bundle.Refused:
@@ -287,11 +305,11 @@ def import_(db, options) -> None:
     plan = importing.plan_import(db, body, project)
     try:
         importing.apply_import(
-            db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports
+            db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports, link
         )
     except sqlite3.IntegrityError:
         # another import of this file wrote first, after both were planned
-        if importing.plan_import(db, body, project).is_empty():
+        if importing.nothing_new(db, importing.plan_import(db, body, project)):
             say("This file was already imported. Nothing was changed.")
             return
         raise

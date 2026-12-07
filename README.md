@@ -65,7 +65,7 @@ You are reading about Tabstop. The two work on their own.
 
 ## Move to another machine
 
-To move a project to another machine, `tabstop export shop` writes one encrypted file. In a clone with the same git remote, `tabstop import <file>` reads it after you type yes. It needs `pip install 'tabstop[sync]'`. Rules arrive as suggestions, a note you erased stays erased, and messages and paths never go. See [export and import](docs/reference.md#export-and-import).
+To move a project to another machine, `tabstop export shop` writes one encrypted file. On the other machine, `tabstop import <file> --project NAME` reads it into the project you name after you type yes, and remembers that link, so later files from the project need no flag. It needs `pip install 'tabstop[sync]'`. Rules arrive as suggestions, a note you erased stays erased, and messages and paths never go. See [export and import](docs/reference.md#export-and-import).
 
 ## Privacy
 
