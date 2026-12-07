@@ -359,23 +359,109 @@ def migrate(db: sqlite3.Connection) -> int:
     return version
 
 
+def _col(name, kind="TEXT", notnull=1, default=None, pk=0):
+    return (name, kind, notnull, default, pk)
+
+
+# The one final shape of each sync table, written out and never computed from a store: the columns
+# as PRAGMA table_info gives them (name, type, not null, default, primary key) and the indexes as
+# PRAGMA index_list gives them ((columns), unique). A store that claims schema 16 or 17 and holds
+# any of these in another shape was made by a development build. A test holds this literal to what
+# a new store and an upgraded one really make, so it cannot drift from the migrations.
+FINAL_SHAPES = {
+    "peer_notes": (
+        (
+            _col("key", notnull=0, pk=1),
+            _col("ref"),
+            _col("project"),
+            _col("named", default="''"),
+            _col("type"),
+            _col("text", default="''"),
+            _col("target", default="''"),
+            _col("target_key", default="''"),
+            _col("at"),
+            _col("origin_device"),
+            _col("origin_tool"),
+            _col("origin_session"),
+            _col("received_at"),
+            _col("state"),
+            _col("event_ref"),
+        ),
+        frozenset({(("key",), 1), (("ref",), 0), (("event_ref",), 0)}),
+        "CHECK (state IN ('stored', 'suggested', 'accepted'))",
+    ),
+    "peer_todos": (
+        (
+            _col("id", notnull=0, pk=1),
+            _col("origin_device"),
+            _col("received_at"),
+        ),
+        frozenset({(("id",), 1)}),
+        "",
+    ),
+    "erased_messages": (
+        (_col("event_ref", notnull=0, pk=1),),
+        frozenset({(("event_ref",), 1)}),
+        "",
+    ),
+    "erased_notes": (
+        (
+            _col("key", notnull=0, pk=1),
+            _col("ref"),
+            _col("event_ref"),
+            _col("position", "INTEGER"),
+            _col("project"),
+            _col("hlc_ms", "INTEGER"),
+            _col("origin_device"),
+            _col("origin_tool"),
+            _col("origin_session"),
+        ),
+        frozenset({(("key",), 1)}),
+        "",
+    ),
+}
+
+
+def shape_of(db: sqlite3.Connection, table: str) -> tuple:
+    """What a table's columns, indexes and check constraint really are, in FINAL_SHAPES's form."""
+    columns = tuple(
+        (row["name"], row["type"], row["notnull"], row["dflt_value"], row["pk"])
+        for row in db.execute(f"PRAGMA table_info({table})")
+    )
+    indexes = frozenset(
+        (
+            tuple(col["name"] for col in db.execute(f"PRAGMA index_info({one['name']})")),
+            one["unique"],
+        )
+        for one in db.execute(f"PRAGMA index_list({table})")
+    )
+    sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()["sql"]
+    return columns, indexes, sql
+
+
+def matches_final(db: sqlite3.Connection, table: str) -> bool:
+    columns, indexes, check = FINAL_SHAPES[table]
+    found_columns, found_indexes, sql = shape_of(db, table)
+    return (
+        found_columns == columns
+        and found_indexes == indexes
+        and (check in sql if check else "CHECK" not in sql.upper())
+    )
+
+
 def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
-    """A store that claims schema 16 or 17 was made by a development build when it holds the sync
-    tables in any shape but the final one (a note's message, the erased messages and notes). Refuse
-    it plainly rather than read it as something it is not."""
+    """A store that claims schema 16 or 17 was made by a development build when any sync table it
+    holds is not in the final shape (FINAL_SHAPES), or at 17 when one is missing, or when it holds
+    the quarantine table. Refuse it plainly rather than read it as something it is not."""
     if version not in (16, 17):
         return
     tables = {
         row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
-    final = True
-    if "peer_notes" in tables:
-        final = any(
-            row["name"] == "event_ref" and row["notnull"]
-            for row in db.execute("PRAGMA table_info(peer_notes)")
-        )
-    if version == 17:
-        final = final and {"peer_notes", "peer_todos", "erased_messages", "erased_notes"} <= tables
+    needed = set(FINAL_SHAPES) if version == 17 else set()
+    final = needed <= tables and all(
+        matches_final(db, table) for table in FINAL_SHAPES if table in tables
+    )
     if "peer_quarantine" in tables or not final:
         raise SchemaMismatch(
             f"This store claims schema {version} but was made by a development build of Tabstop, "

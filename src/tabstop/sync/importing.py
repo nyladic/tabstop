@@ -220,8 +220,8 @@ def plan_import(db, body: dict, project: str) -> Plan:
         if item["kind"] != "tombstone":
             continue
         reach = erase_reach(db, item["ref"], item["event_ref"])
-        if reach & elsewhere:
-            plan.foreign += 1  # it would blank text another project holds
+        if reaches_elsewhere(db, reach, elsewhere, project):
+            plan.foreign += 1  # it would blank text, or delete a report, another project holds
         else:
             plan.reach[item["ref"]] = reach
             erased |= reach
@@ -255,6 +255,20 @@ def plan_import(db, body: dict, project: str) -> Plan:
     ]
     plan.tombstones = [one for one in plan.tombstones if one["ref"] in plan.reach]
     return plan
+
+
+def reaches_elsewhere(db, reach: set, elsewhere: set, project: str) -> bool:
+    """Whether an erase of `reach` would touch what another project holds: a name in `elsewhere`,
+    or any saved report of another project that the erase would delete (`reports_hit` is the one
+    definition of that, the one `drop_reports` deletes by)."""
+    if reach & elsewhere:
+        return True
+    hit = store_actions.reports_hit(db, reach)
+    return any(
+        row["project"] != project
+        for report in hit
+        for row in db.execute("SELECT project FROM reports WHERE id = ?", (report,))
+    )
 
 
 def _elsewhere(db, project: str) -> set:
@@ -344,7 +358,7 @@ def _erase_all(db, plan: Plan, elsewhere: set, project: str, owes_files: bool) -
     wrote = False
     for item in plan.tombstones:
         reach = erase_reach(db, item["ref"], item["event_ref"])
-        if reach & elsewhere:
+        if reaches_elsewhere(db, reach, elsewhere, project):
             continue
         # the debt for the files and the journal is written before any scrub, for every erase the
         # bundle brings, whether or not the store held the note or had erased it already

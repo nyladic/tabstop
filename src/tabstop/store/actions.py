@@ -15,10 +15,9 @@ from .states import ActionState, action_states
 from .transactions import writing
 
 
-def drop_reports(db: sqlite3.Connection, refs: set[str]) -> None:
-    """Delete every saved report that read any turn holding these refs, known from live rows or from
-    what reports saved.
-    """
+def reports_hit(db: sqlite3.Connection, refs: set[str]) -> set[int]:
+    """The saved reports an erase of these refs deletes: every report that read any turn holding
+    one of them, known from live rows or from what reports saved. The only place that decides it."""
     turns = set()
     for ref in refs:
         turns |= {
@@ -30,14 +29,18 @@ def drop_reports(db: sqlite3.Connection, refs: set[str]) -> None:
                 (ref, ref, ref),
             )
         }
-    reports = {
+    return {
         row["report"]
         for session, turn in turns
         for row in db.execute(
             "SELECT report FROM report_deps WHERE session = ? AND turn = ?", (session, turn)
         )
     }
-    for report in reports:
+
+
+def drop_reports(db: sqlite3.Connection, refs: set[str]) -> None:
+    """Delete every report `reports_hit` names."""
+    for report in reports_hit(db, refs):
         db.execute("DELETE FROM report_deps WHERE report = ?", (report,))
         db.execute("DELETE FROM reports WHERE id = ?", (report,))
 

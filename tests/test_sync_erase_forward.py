@@ -192,6 +192,144 @@ class AStoreAlreadyAtTheSchemaIsChecked(unittest.TestCase):
             migrations.refuse_development_shape(db, 17)
 
 
+SYNC_TABLES = ("peer_notes", "peer_todos", "erased_messages", "erased_notes")
+
+
+def rebuilt(db, table, mutate):
+    """Replace a table by its own definition changed by `mutate`, keeping its indexes."""
+    sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
+    indexes = [
+        row[0]
+        for row in db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? "
+            "AND sql IS NOT NULL",
+            (table,),
+        )
+    ]
+    db.execute(f"DROP TABLE {table}")
+    db.execute(mutate(sql))
+    for statement in indexes:
+        db.execute(statement)
+
+
+def fresh_17():
+    db = sqlite3.connect(":memory:", isolation_level=None)
+    db.row_factory = sqlite3.Row
+    migrations.migrate(db)
+    db.execute("PRAGMA user_version = 17")
+    return db
+
+
+class EverySyncTableMustBeInTheFinalShape(unittest.TestCase):
+    def refused(self, db, version=17):
+        with self.assertRaises(SchemaMismatch) as caught:
+            migrations.refuse_development_shape(db, version)
+        self.assertIn("development build", str(caught.exception))
+
+    def test_a_store_made_by_this_code_is_accepted_at_16_and_17(self):
+        migrations.refuse_development_shape(fresh_17(), 17)
+        migrations.refuse_development_shape(fresh_17(), 16)
+
+    def test_a_table_rebuilt_unchanged_is_accepted(self):
+        for table in SYNC_TABLES:
+            db = fresh_17()
+            rebuilt(db, table, lambda sql: sql)
+            migrations.refuse_development_shape(db, 17)
+
+    def test_the_erased_notes_table_with_only_a_key_is_refused(self):
+        db = fresh_17()
+        db.execute("DROP TABLE erased_notes")
+        db.execute("CREATE TABLE erased_notes (key TEXT PRIMARY KEY)")
+        self.refused(db)
+
+    def test_each_table_changed_in_each_way_is_refused(self):
+        changes = {
+            "a column's not-null dropped": lambda sql: sql.replace(" NOT NULL", "", 1),
+            "the primary key dropped": lambda sql: sql.replace(" PRIMARY KEY", "", 1),
+            "a column's type changed": lambda sql: sql.replace("TEXT", "BLOB", 2).replace(
+                "INTEGER", "BLOB", 1
+            ),
+            "a column added": lambda sql: sql[: sql.rindex(")")] + ", extra TEXT)",
+            "a default dropped": lambda sql: sql.replace(" DEFAULT ''", "", 1),
+            "the check dropped": _without_check,
+        }
+        for table in SYNC_TABLES:
+            for name, change in changes.items():
+                db = fresh_17()
+                before = db.execute(
+                    "SELECT sql FROM sqlite_master WHERE name = ?", (table,)
+                ).fetchone()[0]
+                if change(before) == before:
+                    continue  # this table has nothing of that kind to change
+                rebuilt(db, table, change)
+                with self.subTest(table=table, change=name):
+                    self.refused(db)
+
+    def test_a_missing_column_is_refused_for_each_table(self):
+        plain = {  # a column no index holds, so SQLite lets it go
+            "peer_notes": "origin_session",
+            "peer_todos": "received_at",
+            "erased_notes": "origin_session",
+        }
+        for table, last in plain.items():
+            db = fresh_17()
+            db.execute(f"ALTER TABLE {table} DROP COLUMN {last}")
+            with self.subTest(table=table):
+                self.refused(db)
+
+    def test_a_missing_or_extra_index_is_refused(self):
+        db = fresh_17()
+        db.execute("DROP INDEX peer_notes_ref")
+        self.refused(db)
+        db = fresh_17()
+        db.execute("CREATE INDEX peer_notes_extra ON peer_notes (project)")
+        self.refused(db)
+
+    def test_a_schema_16_store_with_a_changed_table_is_refused_too(self):
+        db = fresh_17()
+        rebuilt(db, "peer_todos", lambda sql: sql.replace(" NOT NULL", "", 1))
+        self.refused(db, 16)
+
+
+def _without_check(sql):
+    start = sql.find("CHECK")
+    if start < 0:
+        return sql
+    depth = 0
+    for end in range(sql.index("(", start), len(sql)):
+        depth += {"(": 1, ")": -1}.get(sql[end], 0)
+        if depth == 0:
+            break
+    return sql[:start] + sql[end + 1 :]
+
+
+class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
+    def assert_exact(self, db):
+        for table, (columns, indexes, check) in migrations.FINAL_SHAPES.items():
+            found = migrations.shape_of(db, table)
+            self.assertEqual(found[0], columns, table)
+            self.assertEqual(found[1], indexes, table)
+            self.assertEqual(check in found[2] if check else True, True, table)
+
+    def test_a_new_store_matches_them_exactly(self):
+        self.assert_exact(fresh_17())
+
+    def test_a_store_migrated_up_from_the_oldest_schema_matches_them_exactly(self):
+        import readlib
+
+        folder = tempfile.mkdtemp(prefix="ts-oldest-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "t.db")
+        readlib.impl(True).store_connection.connect(path).close()
+        raw = sqlite3.connect(path)
+        self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 9)
+        raw.close()
+        db = connection.connect(path)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)
+        self.assert_exact(db)
+
+
 class ADevelopmentStoreIsRefused(unittest.TestCase):
     def claim(self, version, statements):
         db = sqlite3.connect(":memory:", isolation_level=None)

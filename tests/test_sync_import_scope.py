@@ -338,5 +338,43 @@ class AReportOfAnotherProject(unittest.TestCase):
         self.assertEqual(column(db, "SELECT report FROM report_deps"), [1])
 
 
+class AReportOfAnotherProjectInASharedTurn(unittest.TestCase):
+    def test_an_erase_in_a_turn_another_projects_report_read_keeps_that_report(self):
+        db = memory_db()
+        here, other = project_id(HERE_ROOT), project_id(OTHER_ROOT)
+        for number, owner, message in ((1, here, "message-ours"), (2, other, "message-theirs")):
+            db.execute(
+                "INSERT INTO reports (id, project, name, day, start, end, fingerprint, facts, "
+                "coverage, model, made_at) VALUES (?, ?, 'n', '2026-12-01', 's', 'e', 'f', '{}', "
+                "'{}', 'm', ?)",
+                (number, owner, RECEIVED),
+            )
+            db.execute(
+                "INSERT INTO report_deps (report, kind, value, session, turn, event) "
+                "VALUES (?, 'event', ?, 'shared-session', 3, ?)",
+                (number, message, message),
+            )
+        erased = note_item("sender", "message-ours", "decided", "x", position=0)
+        plan = bring(db, [erased, tombstone_item(erased)])
+        self.assertGreaterEqual(plan.foreign, 1)
+        self.assertEqual(column(db, "SELECT id FROM reports ORDER BY id"), [1, 2])
+
+    def test_an_erase_in_a_turn_only_this_project_read_still_drops_its_report(self):
+        db = memory_db()
+        db.execute(
+            "INSERT INTO reports (id, project, name, day, start, end, fingerprint, facts, "
+            "coverage, model, made_at) VALUES (1, ?, 'n', '2026-12-01', 's', 'e', 'f', '{}', "
+            "'{}', 'm', ?)",
+            (project_id(HERE_ROOT), RECEIVED),
+        )
+        db.execute(
+            "INSERT INTO report_deps (report, kind, value, session, turn, event) "
+            "VALUES (1, 'event', 'message-ours', 'shared-session', 3, 'message-ours')"
+        )
+        erased = note_item("sender", "message-ours", "decided", "x", position=0)
+        bring(db, [erased, tombstone_item(erased)])
+        self.assertEqual(column(db, "SELECT id FROM reports"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
