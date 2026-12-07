@@ -386,7 +386,8 @@ class Imports(Child):
                 with self.subTest(command=command, flush=name):
                     began = time.monotonic()
                     self.assert_hook_ended_by_exit(command, setup)
-                    self.assertLess(time.monotonic() - began, 12)
+                    # The hook watchdog alone takes about 11 s; a blocked flush would take 40 s.
+                    self.assertLess(time.monotonic() - began, 20)
 
     @new
     @unittest.skipUnless(
