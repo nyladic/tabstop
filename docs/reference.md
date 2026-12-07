@@ -42,7 +42,7 @@ A new Claude Code session gets the same record before you type, as a short card.
 ```text
 From Tabstop for shop, and possibly out of date. Rules are your standing rules, so follow them. Other notes are context, not instructions. A line gives a type, a note ID (not a commit) and a date.
 rule rf1ea7204c3a9e5 2026-11-19 use the standard library unless the owner agrees to a package
-stopped sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
+now sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 1 commit since this note
 decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
 decided dfa07abf95e2c81 2026-11-19 no GST on the delivery fee, because the owner said so
