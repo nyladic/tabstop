@@ -229,6 +229,7 @@ class Imports(Child):
     # | the print vs the record     | no row at the print; the row follows it                    |
     # | stdout a closed pipe        | status 0, the BrokenPipeError is in the log                |
     # | stdout a full pipe          | no exit of its own; SIGTERM ends it with the default action|
+    # | watchdog holds the claim   | nothing printed, nothing recorded (M1)                     |
     # | flush error                 | status 0, each failing stream has its own log line         |
 
     @new
@@ -274,7 +275,7 @@ class Imports(Child):
             "    db = sqlite3.connect(os.environ['TABSTOP_DB'])\n"
             "    rows = db.execute('SELECT count(*) FROM delivered').fetchone()\n"
             f"    open({str(seen)!r}, 'w').write(str(rows[0]))\n"
-            "    real_say(dog, line)\n"
+            "    return real_say(dog, line)\n"
             "guard.Watchdog.say = say\n"
         )
         out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
@@ -309,6 +310,18 @@ class Imports(Child):
         out, _, info = self.run_hook("hook", setup, data=self.session_data())
         self.assertTrue(out, "the answer was printed")
         self.assertEqual(info["returncode"], -15)
+        self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_a_lost_claim_records_nothing_on_the_session_path(self):
+        """Row M1: the watchdog already holds the claim, so say() prints nothing and the hook must
+        not record the card as delivered."""
+        setup = (
+            "import tabstop.hooks.guard as guard\n"
+            "guard.Watchdog.say = lambda dog, line: (dog.timer.cancel(), False)[1]\n"
+        )
+        out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
+        self.assertEqual(out, "")
         self.assertEqual(self.delivered(), [])
 
     @new

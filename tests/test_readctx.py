@@ -160,7 +160,7 @@ class Snap(Case):
     def transcript(self, session):
         return next(f for f in self.sessions if f.session == session).path
 
-    def hook_events(self, between=None, when="emit", session="sb"):
+    def hook_events(self, between=None, when="emit", session="sb", claimed=False):
         """Run the real `prompt` hook and record the order of: the text write, on_emit, the
         acknowledgement and commit. Returns (events, deliver results)."""
         import json as _json
@@ -180,7 +180,7 @@ class Snap(Case):
             mock.patch.object(
                 self.E.hooks_guard.Watchdog,
                 "say",
-                lambda dog, _line: (events.append("write"), dog.timer.cancel())[1],
+                lambda dog, _line: (events.append("write"), dog.timer.cancel(), not claimed)[2],
             ),
             mock.patch.object(
                 self.E.render_delta,
@@ -826,6 +826,14 @@ class Protocol(Snap):
         again = R.read_surface(self.db, build, session="sb")
         self.assertEqual(effects, [], "render and re-render ran no on_emit / commit")
         self.assertEqual(again.text, first)
+
+    @new
+    def test_a_lost_claim_records_nothing_on_the_prompt_path(self):
+        """The watchdog already holds the claim, so say() printed nothing: no on_emit, no
+        acknowledgement, no commit, and nothing recorded as delivered."""
+        events, results = self.hook_events(None, claimed=True)
+        self.assertEqual(events, ["write"])
+        self.assertEqual(results, [])
 
     @new
     def test_callback_boundaries(

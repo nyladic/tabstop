@@ -204,8 +204,10 @@ def prompt_context(
     Emit order: the text is written (`write`, when given), then `on_emit` runs, the delivery is
     acknowledged under the rebuild generation, and `commit` runs only if it was. The record comes
     straight after the print with nothing waited on between, and a kill in that window repeats the
-    answer on the next turn, never marks as delivered what the model did not see. If `write`
-    raises, nothing after it runs. Without a `write` the returned string is the emission, which is
+    answer on the next turn, never marks as delivered what the model did not see. The record is
+    written only when `write` returns True or nothing was written: a `write` that returns False
+    (the watchdog already gave its own sentence) records nothing. If `write` raises, nothing
+    after it runs. Without a `write` the returned string is the emission, which is
     how the tests drive this function.
     """
     from tabstop.core import readctx
@@ -241,9 +243,10 @@ def prompt_context(
     text = render_text.printable_lines(
         "\n".join(part for part in (context, notice, background) if part)
     )
+    printed = True  # without a `write` the caller prints the returned text
     if write is not None and text:
-        write(text)
-    if delivery is not None:  # the record straight after the print, with no wait between
+        printed = write(text) is not False
+    if delivery is not None and printed:  # the record straight after the print, no wait between
         acknowledge(db, session, delivery)
     return text
 
@@ -259,9 +262,9 @@ def prompt(stdin: str) -> None:
         dog.timer.start()
         said = []
 
-        def write(text: str) -> None:
+        def write(text: str) -> bool:
             said.append(1)
-            dog.say(hook_json("UserPromptSubmit", text))
+            return dog.say(hook_json("UserPromptSubmit", text))
 
         try:
             data = jsontext.loads(stdin)

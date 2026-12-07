@@ -47,13 +47,16 @@ class Watchdog:
             )  # never blocks: a full pipe loses the sentence, not the exit
         leave(0)
 
-    def say(self, line: str) -> None:
-        """Print the answer unless the watchdog is already giving its own."""
+    def say(self, line: str) -> bool:
+        """Print the answer unless the watchdog is already giving its own. Returns whether this
+        call printed it: only then may the caller record the answer as delivered."""
         from tabstop.hooks import entry
 
         try:
             if entry.claim():
                 emit.line(line, flush=True)
+                return True
+            return False
         finally:
             self.timer.cancel()
 

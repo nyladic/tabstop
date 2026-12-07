@@ -179,6 +179,19 @@ entry.run_hook("prompt")
         self.assertEqual(done.returncode, 0)
 
     @new
+    def test_say_returns_whether_this_call_printed(self):
+        from tabstop.hooks import entry
+
+        entry.reopen()
+        out = io.StringIO()
+        dog = self.E.hooks_guard.Watchdog(5, "Stop", "late")
+        with redirect_stdout(out):
+            self.assertIs(dog.say("one"), True)
+            self.assertIs(dog.say("two"), False, "the claim is taken: nothing printed")
+        self.assertEqual(out.getvalue(), "one\n")
+        entry.reopen()
+
+    @new
     def test_two_watchdogs_print_once(self):
         from tabstop.hooks import entry
 
