@@ -191,7 +191,7 @@ def hook(stdin: str) -> None:
         )  # after the text was written a failure adds nothing
     if not context or said:
         if not said:
-            dog.timer.cancel()
+            dog.disarm()
         return
     dog.say(hook_json("SessionStart", context))
 

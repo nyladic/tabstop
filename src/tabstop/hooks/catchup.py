@@ -11,6 +11,7 @@ from tabstop.core import jsontext
 from tabstop.core.projects import claude_home
 from tabstop.core.safewalk import walk_subagents, walk_transcripts  # noqa: F401 - shared walk
 from tabstop.hooks import guard
+from tabstop.hooks.entry import disarm
 from tabstop.ingest.transcript import OutOfTime
 from tabstop.store import (
     connection,
@@ -287,4 +288,4 @@ def stop(stdin: str) -> None:
             db.close()
     except Exception:
         guard.record_hook_failure("stop")
-    dog.cancel()
+    disarm(dog)

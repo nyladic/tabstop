@@ -4,6 +4,10 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A hook no longer ends with its watchdog thread still alive. Each hook now waits, for at most a second, for a cancelled watchdog to finish before it returns. Why: on macOS with Python 3.11 and 3.12 a hook sometimes crashed at exit (signal 11, nothing printed), which a cancelled timer thread waking during interpreter shutdown explains. The crash came from the hook's own exit and changed no stored note.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

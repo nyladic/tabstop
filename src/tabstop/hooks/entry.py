@@ -34,6 +34,7 @@ HOOKS = {
 }
 HANDLER_MODULES = {"hook": "session", "prompt": "prompt", "stop": "catchup"}
 leave = os._exit
+JOIN_SECONDS = 1.0  # the most disarm waits for a cancelled watchdog thread to end
 MARGIN = 0.3  # a backstop behind the hook's own watchdog, so the hook's answer wins
 
 
@@ -60,6 +61,17 @@ def reopen() -> None:
     """Make the claim available again, for a process that runs several hooks in turn."""
     with contextlib.suppress(RuntimeError):
         _claim.release()
+
+
+def disarm(timer: threading.Timer) -> None:
+    """Stop a watchdog and wait for its thread to end, so no thread is alive when the interpreter
+    shuts down. A cancelled Timer thread still wakes a moment later, and one that wakes during
+    finalization is killed from inside with pthread_exit, which crashes CPython 3.11 and 3.12 on
+    macOS (exit -11, nothing on stderr). The wait is short, as a cancelled timer returns at once,
+    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit."""
+    timer.cancel()
+    if timer.is_alive() and timer is not threading.current_thread():
+        timer.join(JOIN_SECONDS)
 
 
 def write_now(text: str) -> None:
@@ -107,9 +119,9 @@ def run_hook(command: str) -> None:
     try:
         emit.flush()  # still under the watchdog; a full pipe is the watchdog's to end
     except (OSError, ValueError):
-        dog.cancel()
+        disarm(dog)
         leave(0)  # a closed reader: skip the interpreter's own flush of the broken stdout
-    dog.cancel()
+    disarm(dog)
     ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
 
 

@@ -275,4 +275,4 @@ def prompt(stdin: str) -> None:
     if context and not said:
         dog.say(hook_json("UserPromptSubmit", context))
     elif not said:
-        dog.timer.cancel()
+        dog.disarm()

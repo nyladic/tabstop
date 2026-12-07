@@ -38,7 +38,8 @@ try:
 except SystemExit as stop:
     code = stop.code or 0
 sys.stderr.flush()
-print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers}), file=sys.stderr)
+alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
+print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive}), file=sys.stderr)
 """  # noqa: E501
 
 
@@ -193,6 +194,27 @@ class Imports(Child):
         ):
             _, _, info = self.run_hook("prompt", script=script)
             self.assertIn(f"{self.E.package}.hooks.entry", info["modules"], str(script))
+
+    @new
+    def test_no_watchdog_thread_outlives_a_hook(self):
+        """A cancelled watchdog still wakes a moment later. The interpreter must not shut down
+        with that thread alive, because on macOS 3.11 and 3.12 it crashes (exit -11). The slow
+        wake below stands for the unlucky timing, so the order is forced, not left to a sleep."""
+        slow = (
+            "real_timer = threading.Timer\n"
+            "class SlowWake(real_timer):\n"
+            "    def run(self):\n"
+            "        super().run()\n"
+            "        time.sleep(0.5)  # the thread ends only half a second after cancel\n"
+            "threading.Timer = SlowWake\n"
+            "import time"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                _, _, info = self.run_hook(command, slow)
+                self.assertEqual(info["code"], 0)
+                self.assertTrue(info["timers"], "the hook started a watchdog")
+                self.assertEqual(info["alive"], [], "a watchdog thread was alive at exit")
 
     @new
     @unittest.skipUnless(

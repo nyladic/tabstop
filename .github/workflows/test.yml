@@ -18,6 +18,7 @@ jobs:
       - name: Test
         env:
           TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
+          PYTHONFAULTHANDLER: "1" # a child that crashes prints every thread's stack to stderr
         run: python tests/tagrun.py all -j auto
       - run: pip install . && tabstop --version && python tabstop.py --version
   lint:
