@@ -612,16 +612,19 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
             ),
             mock.patch.object(transfer.emit, "ask", lambda _q: "yes"),
             mock.patch.object(transfer, "preview", lambda *_a: None),
-            mock.patch.object(transfer, "say", said.append),
+            mock.patch.object(transfer, "say", lambda *_a, **_k: None),
+            mock.patch.object(transfer, "fail", lambda *a, **_k: said.append(a[0]) or 0),
             mock.patch.object(
                 importing, "plan_import", lambda *args: next(calls, None) or real(*args)
             ),
         ):
             transfer.import_(db, SimpleNamespace(project="", file="f"))
-        self.assertEqual(said, ["This file was already imported. Nothing was changed."])
+        self.assertEqual(
+            said, ["Another import wrote some of the same items while you were deciding"]
+        )
         return db
 
-    def test_it_ends_with_one_plain_line_and_no_traceback(self):
+    def test_it_ends_with_one_plain_line_and_no_traceback(self):  # the race, not the preview
         db = self.second_yes([todo_item("t0000000a")])
         self.assertEqual(column(db, "SELECT COUNT(*) FROM todos"), [1])
 
@@ -656,6 +659,17 @@ class TwoFirstImportsOfOneProject(unittest.TestCase):
         self.assertEqual(column(db, "SELECT project FROM project_links"), [project_id(first)])
         self.assertEqual(column(db, "SELECT DISTINCT project FROM todos"), [project_id(first)])
 
+    def test_two_first_imports_into_the_same_project_are_both_fine(self):
+        from test_sync_import_scope import HERE_ROOT, RECEIVED, todo_item
+
+        db = memory_db()
+        link = ("dev", "p1a2b3c4d", "")
+        for ident in ("t0000000a", "t0000000b"):  # neither raises: the target did not change
+            plan = importing.plan_import(db, {"items": [todo_item(ident)]}, project_id(HERE_ROOT))
+            importing.apply_import(db, plan, HERE_ROOT, RECEIVED, None, link)
+        self.assertEqual(column(db, "SELECT COUNT(*) FROM todos"), [2])
+        self.assertEqual(column(db, "SELECT COUNT(*) FROM project_links"), [1])
+
     def test_the_command_says_so_in_one_line(self):
         from types import SimpleNamespace
         from unittest import mock
@@ -688,7 +702,7 @@ class TwoFirstImportsOfOneProject(unittest.TestCase):
             transfer.import_(db, SimpleNamespace(project="", file="f"))
         self.assertEqual(
             failures,
-            ["Another import changed where this file's project goes while you were deciding"],
+            ["Another import moved this file's link to another project while you were deciding"],
         )
         self.assertEqual(column(db, "SELECT DISTINCT project FROM todos"), [project_id(self.OTHER)])
 

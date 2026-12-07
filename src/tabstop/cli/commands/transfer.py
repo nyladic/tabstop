@@ -117,6 +117,22 @@ def write_file(path: str, data: bytes, overwrite: bool) -> None:
             os.unlink(temp)
 
 
+DRIVE = re.compile(r"^[a-z]:", re.I)
+
+
+def plain_name(root: str) -> str:
+    """The folder name of a project, and only that, for the file. A name with a separator or a drive
+    prefix could be read as a path, so it is refused."""
+    name = projects.base_name(root)
+    if not name or "/" in name or "\\" in name or DRIVE.match(name):
+        fail(
+            "This project's folder name could be read as a path, so it cannot go in a file",
+            "Rename the folder, then export again. Nothing was written.",
+            code=1,
+        )
+    return name
+
+
 def export(db, options) -> None:
     """`tabstop export [project]`."""
     try:
@@ -133,7 +149,7 @@ def export(db, options) -> None:
     except device.Damaged:
         fail("This device's key folder is not one Tabstop made", "Nothing was written.", code=1)
     collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
-    project = {"id": project_id(where.root), "name": where.name}
+    project = {"id": project_id(where.root), "name": plain_name(where.root)}
     try:
         data = bundle.encode(collected.items, project, found, secret)
     except (age.MissingDependency, signing.Missing):
@@ -260,6 +276,20 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
         text.counted(len(plan.todos_new) + len(plan.todos_changed), "to-do item"),
     ]
     say(f"Importing adds {', '.join(parts[:-1])} and {parts[-1]}.")
+    changes = {
+        "marks done": sum(one["action"] == "done" for one in plan.actions),
+        "reopens": sum(one["action"] == "reopen" for one in plan.actions),
+        "forgets": sum(one["action"] == "forget" for one in plan.actions),
+        "unforgets": sum(one["action"] == "unforget" for one in plan.actions),
+    }
+    shown = [f"{verb} {text.counted(count, 'note')}" for verb, count in changes.items() if count]
+    if shown:
+        say(f"It also {', '.join(shown)}.")
+    if (
+        not (plan.notes or plan.rules or plan.tombstones or plan.todos_new or plan.todos_changed)
+        and not plan.actions
+    ):
+        say("Nothing in this file is new here.")
     if plan.rules:
         say("A rule from a file never binds a session until you accept it with tabstop accept.")
     for count, reason in (
@@ -275,16 +305,17 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
         say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
 
 
-ALREADY = "This file was already imported. Nothing was changed."
-
-
-def nothing_new_here(db, plan, project: str, link) -> bool:
-    """Whether the file is already all here and its link already names this project."""
-    device, source, _held = link
-    return (
-        peer.linked_project(db, device, source) == project
-        and not plan.skipped_erased  # an erased note the file brings is worth saying
-        and importing.nothing_new(db, plan)
+def moved_link(db, link, project: str, name: str) -> None:
+    """Say, before the question, that a yes moves an existing link, and that what was imported by
+    it stays where it is."""
+    old = link[2]
+    if not old or old == project:
+        return
+    seen = views.view(db, datetime.now(timezone.utc))
+    before = text.printable(seen.names.get(old) or "another project")
+    say(
+        f"This moves the link from {before} to {text.printable(name)}. "
+        f"Notes already imported stay in {before}."
     )
 
 
@@ -296,10 +327,8 @@ def import_(db, options) -> None:
         plan = importing.plan_import(db, body, project)
     except bundle.Refused:
         refused()
-    if nothing_new_here(db, plan, project, link):
-        say(ALREADY)
-        return
     preview(plan, body, name, root)
+    moved_link(db, link, project, name)
     try:
         answer = emit.ask("Type yes to import it? ")
     except EOFError:
@@ -315,16 +344,17 @@ def import_(db, options) -> None:
         )
     except importing.LinkChanged:
         fail(
-            "Another import changed where this file's project goes while you were deciding",
+            "Another import moved this file's link to another project while you were deciding",
             "Run the import again. " + NOTHING,
             code=1,
         )
     except sqlite3.IntegrityError:
-        # another import of this file wrote first, after both were planned
-        if importing.nothing_new(db, importing.plan_import(db, body, project)):
-            say(ALREADY)
-            return
-        raise
+        # another import of this file wrote the same items first, after both were planned
+        fail(
+            "Another import wrote some of the same items while you were deciding",
+            "Run the import again. " + NOTHING,
+            code=1,
+        )
     say(
         f"Imported into {text.printable(name)}. It added {text.counted(len(plan.notes), 'note')}, "
         f"{text.counted(len(plan.rules), 'rule')} kept as a suggestion, "

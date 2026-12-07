@@ -1,5 +1,5 @@
-"""A file goes to the project the person linked it to, once, with --project. A git remote, a name
-or a folder never chooses a project. The remote only appears as a word in a refusal."""
+"""A file goes to the project the person linked it to, with --project. A git remote, a name or a
+folder never chooses a project, and a bundle holds no remote."""
 
 try:  # pins the local zone to noon; see clock.py
     import clock
@@ -73,7 +73,7 @@ class Links(SyncCase):
         self.assertEqual(len(moved), 1)
         self.assertNotEqual(moved, first)
         again = self.assertRan(self.bring(out))  # the link now names other-b
-        self.assertIn("already imported", again.stdout)
+        self.assertIn("Nothing in this file is new here", again.stdout)
 
     def test_two_projects_with_one_remote_are_told_apart_by_the_link_alone(self):
         out = self.bundle()
@@ -144,6 +144,120 @@ class Links(SyncCase):
         self.assertIn("It also blanks the 1 rule you accepted from it", said)
         self.assertIn(accepted[:6], said)
         self.assertNotIn("Erased", said)
+
+    def test_a_repeat_import_shows_the_preview_and_says_nothing_is_new(self):
+        out = self.bundle()
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
+        again = self.assertRan(self.bring(out))
+        self.assertIn("Importing adds 0 notes", again.stdout)
+        self.assertIn("Nothing in this file is new here", again.stdout)
+        self.assertNotIn("already imported", again.stdout)
+
+    def test_a_newer_forget_in_a_second_file_is_shown_and_applied(self):
+        refs = self.seed_notes()
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+
+        def export(name):
+            out = self.a.dir / name
+            self.assertRan(
+                self.a.run("export", "shop", "-o", str(out), "--passphrase-file", str(pass_file))
+            )
+            return out
+
+        first = export("one.tsb")
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(first, "--project", "elsewhere-shop"))
+        self.assertRan(self.a.run("forget", refs["state"], "--yes"))
+        second = export("two.tsb")
+        shown = self.assertRan(self.bring(second, answer="no\n"))
+        self.assertIn("forgets 1 note", shown.stdout)
+        self.assertNotIn("Nothing in this file is new", shown.stdout)
+        self.assertRan(self.bring(second))
+        repeat = self.assertRan(self.bring(second, answer="no\n"))
+        self.assertIn("Nothing in this file is new here", repeat.stdout)
+
+    def test_an_erase_after_a_relink_reaches_the_notes_the_old_link_brought(self):
+        refs = self.seed_notes()
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+        first = self.a.dir / "one.tsb"
+        self.assertRan(
+            self.a.run("export", "shop", "-o", str(first), "--passphrase-file", str(pass_file))
+        )
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(first, "--project", "elsewhere-shop"))
+        held = self.b.sql("SELECT text FROM note_rows WHERE ref = ?", refs["state"])
+        self.assertEqual(held, [("The parser is half done",)])
+        self.assertRan(self.a.run("erase", refs["state"], "--yes"))
+        second = self.a.dir / "two.tsb"
+        self.assertRan(
+            self.a.run("export", "shop", "-o", str(second), "--passphrase-file", str(pass_file))
+        )
+        other = self.b.repo("other-b", "https://example.com/o/other")
+        self.bring_up(other)
+        self.assertRan(self.bring(second, "--project", "other-b"))
+        self.assertEqual(
+            self.b.sql("SELECT text FROM note_rows WHERE ref = ?", refs["state"]), [("",)]
+        )
+        self.assertNotIn(
+            "half done", " ".join(r[0] for r in self.b.sql("SELECT text FROM event_rows"))
+        )
+
+    def test_a_relink_is_said_before_the_question(self):
+        out = self.bundle()
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
+        other = self.b.repo("other-b", "https://example.com/o/other")
+        self.bring_up(other)
+        done = self.assertRan(self.bring(out, "--project", "other-b", answer="no\n"))
+        self.assertIn(
+            "This moves the link from elsewhere-shop to other-b. "
+            "Notes already imported stay in elsewhere-shop.",
+            " ".join(done.stdout.split()),
+        )
+        self.assertEqual(len(self.b.sql("SELECT project FROM project_links")), 1)
+
+    def test_two_projects_sharing_a_folder_name_export_only_the_folder_name(self):
+        import json
+
+        from tabstop.sync import cipher
+
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+        for parent in ("one", "two"):
+            (self.a.dir / parent).mkdir()
+            folder = self.a.repo(f"{parent}/app")
+            self.a.say(folder, "Ok.\ntabstop decided: Decision in " + parent)
+        self.a.read()
+        for parent in ("one", "two"):
+            out = self.a.dir / f"{parent}.tsb"
+            done = self.a.run(
+                "export",
+                "-o",
+                str(out),
+                "--passphrase-file",
+                str(pass_file),
+                cwd=self.a.dir / parent / "app",
+            )
+            self.assertRan(done)
+            body = json.loads(_plain(cipher, out.read_bytes()))
+            self.assertEqual(body["project"]["name"], "app")
+
+    def test_a_folder_name_that_reads_as_a_path_is_refused_with_the_next_step(self):
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+        folder = self.a.repo("c:app")
+        self.a.say(folder, "Ok.\ntabstop decided: A decision")
+        self.a.read()
+        out = self.a.dir / "o.tsb"
+        done = self.a.run("export", "c:app", "-o", str(out), "--passphrase-file", str(pass_file))
+        self.assertEqual(done.returncode, 1)
+        said = " ".join(done.stderr.split())
+        self.assertIn("could be read as a path", said)
+        self.assertIn("Rename the folder, then export again. Nothing was written.", said)
+        self.assertFalse(out.exists())
 
 
 class NoRemote(SyncCase):

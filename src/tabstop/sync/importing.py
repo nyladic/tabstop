@@ -242,7 +242,9 @@ def plan_import(db, body: dict, project: str) -> Plan:
     items = check_items(body["items"])
     plan = Plan()
     erased = erased_sources(db)  # an erased note's whole message, not only its own ID
-    elsewhere = _elsewhere(db, project)
+    device = (body.get("device") or {}).get("id", "")
+    elsewhere = _elsewhere(db, project, device)
+    moved = _brought_by(db, project, device)  # notes this source brought into an earlier link
     for item in items:  # what each erase reaches is known before any note is sorted
         if item["kind"] != "tombstone":
             continue
@@ -275,10 +277,13 @@ def plan_import(db, body: dict, project: str) -> Plan:
             plan.actions.append(item)
         else:
             _plan_todo(plan, item, local_todos, peer_todo, project, planned)
-    known = held | here
+    known = held | here | moved
     plan.foreign += sum(one["ref"] in elsewhere for one in plan.actions)
-    plan.actions = [
-        one for one in plan.actions if one["ref"] in known and one["ref"] not in elsewhere
+    states = action_states(db)
+    plan.actions = [  # only what would change a note here: a newer one than the store holds
+        one
+        for one in plan.actions
+        if one["ref"] in known and one["ref"] not in elsewhere and _later(one, states)
     ]
     plan.tombstones = [one for one in plan.tombstones if one["ref"] in plan.reach]
     return plan
@@ -298,9 +303,12 @@ def reaches_elsewhere(db, reach: set, elsewhere: set, project: str) -> bool:
     )
 
 
-def _elsewhere(db, project: str) -> set:
+def _elsewhere(db, project: str, device: str = "") -> set:
     """Every ID, of a note or of the message it was written in, that another project holds, in its
-    notes, its messages, its peer notes or what its saved reports read."""
+    notes, its messages, its peer notes or what its saved reports read. Except the notes this
+    device itself brought into another project (an earlier link of the same source): an erase or a
+    change from a source reaches what that source brought, wherever it sits now, as a tombstone
+    applies by the note's own ID and origin and not by folder."""
     rows = db.execute(
         "SELECT ref AS id FROM note_rows WHERE project != ? UNION "
         "SELECT event_ref FROM note_rows WHERE project != ? UNION "
@@ -313,7 +321,36 @@ def _elsewhere(db, project: str) -> set:
         "WHERE d.kind != 'folder' AND r.project != ? AND d.event IS NOT NULL AND d.event != ''",
         (project,) * 7,
     )
-    return {row["id"] for row in rows}
+    found = {row["id"] for row in rows}
+    return found - _brought_by(db, project, device) if device else found
+
+
+def _brought_by(db, project: str, device: str) -> set:
+    """The IDs of notes and messages that `device` brought into another project and that no other
+    source holds there: peer notes of that device, less anything a session of this machine read."""
+    brought: set = set()
+    for row in db.execute(
+        "SELECT ref, event_ref FROM peer_notes WHERE project != ? AND origin_device = ?",
+        (project, device),
+    ):
+        brought |= {row["ref"], row["event_ref"]} - {""}
+    own = peer.PREFIX + "%"
+    local = db.execute(
+        "SELECT ref AS id FROM note_rows WHERE project != ? AND session NOT LIKE ? UNION "
+        "SELECT event_ref FROM note_rows WHERE project != ? AND session NOT LIKE ? UNION "
+        "SELECT ref FROM event_rows WHERE project != ? AND session NOT LIKE ?",
+        (project, own) * 3,
+    )
+    held_by_others = {row["id"] for row in local}
+    reports = {
+        row["id"]
+        for row in db.execute(
+            "SELECT d.value AS id FROM report_deps d JOIN reports r ON r.id = d.report "
+            "WHERE d.kind != 'folder' AND r.project != ?",
+            (project,),
+        )
+    }
+    return brought - held_by_others - reports
 
 
 def _plan_note(db, plan: Plan, item: dict, erased: set, present: set, elsewhere: set) -> bool:
@@ -417,19 +454,8 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
 
 
 class LinkChanged(Refused):
-    """The link of the file's project changed since the person was shown where it goes."""
-
-
-def nothing_new(db, plan: Plan) -> bool:
-    """Whether importing this plan would add nothing: the file, erases included, is already here."""
-    held = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
-    return not (
-        plan.notes
-        or plan.rules
-        or plan.todos_new
-        or plan.todos_changed
-        or any(one["key"] not in held for one in plan.tombstones)
-    )
+    """The link of the file's project names a project that is neither the one the person was shown
+    nor the one this import goes to: another import moved it while the person was deciding."""
 
 
 def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> None:
@@ -444,12 +470,13 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> 
 
     project = project_id(root)
     with writing(db):
+        device = link[0] if link else ""
         if link:  # read and written inside this write, so two imports of one project cannot differ
-            device, source, seen = link
-            if peer.linked_project(db, device, source) != seen:
+            _device, source, seen = link
+            if peer.linked_project(db, device, source) not in (seen, project):
                 raise LinkChanged
             peer.link_project(db, device, source, project)
-        elsewhere = _elsewhere(db, project)
+        elsewhere = _elsewhere(db, project, device)
         erased_any = _erase_all(db, plan, elsewhere, project, files is not None)
         held = [  # peer.* still drops whatever an erase reached, whatever order this came in
             one
