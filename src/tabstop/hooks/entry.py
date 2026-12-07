@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 from tabstop.cli import emit
 
@@ -63,21 +64,42 @@ def reopen() -> None:
         _claim.release()
 
 
+def running(timer: threading.Timer) -> bool:
+    """Whether the watchdog thread still exists. It asks the interpreter's thread list, never
+    `is_alive`, because a join that a signal interrupted can leave `is_alive` false for a thread
+    that is still running."""
+    return timer in threading.enumerate()
+
+
+def wait_ended(timer: threading.Timer, seconds: float) -> None:
+    """Wait up to `seconds` for the thread to leave the interpreter's list. An interrupt during
+    the wait does not end it, and the thread is polled when a join can no longer be trusted."""
+    end = time.monotonic() + seconds
+    while running(timer) and time.monotonic() < end:
+        try:
+            timer.join(max(0.0, end - time.monotonic()))
+            if running(timer):
+                time.sleep(0.005)  # a join that returned early must not spin
+        except KeyboardInterrupt:
+            continue
+
+
 def disarm(timer: threading.Timer) -> None:
     """Stop a watchdog and wait for its thread to end, so no thread is alive when the interpreter
     shuts down. A cancelled Timer thread still wakes a moment later, and one that wakes during
     finalization is killed from inside with pthread_exit, which crashes CPython 3.11 and 3.12 on
     macOS (exit -11, nothing on stderr). The wait is short, as a cancelled timer returns at once,
-    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit. When the
-    thread is still alive after the wait, the hook leaves through the same exit the watchdog uses,
-    without a flush that could block with no watchdog left, so normal shutdown never runs with a
-    live watchdog."""
+    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit. The
+    wait and the check after it ask the thread list, not `is_alive`, which an interrupted join can
+    get wrong. When the thread is still there after the wait, the hook leaves through the same
+    exit the watchdog uses, without a flush that could block with no watchdog left, so normal
+    shutdown never runs with a live watchdog."""
     try:
         timer.cancel()
-        if timer.is_alive() and timer is not threading.current_thread():
-            timer.join(JOIN_SECONDS)
-    finally:  # also when the wait is interrupted: never go on with a live watchdog
-        if timer.is_alive() and timer is not threading.current_thread():
+        if timer is not threading.current_thread():
+            wait_ended(timer, JOIN_SECONDS)
+    finally:  # also when the wait fails: never go on with a live watchdog
+        if running(timer) and timer is not threading.current_thread():
             leave(0)  # no flush: every answer was flushed or written without blocking already
 
 

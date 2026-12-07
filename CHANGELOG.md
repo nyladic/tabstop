@@ -6,7 +6,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- Each hook now stops its watchdog thread and waits up to a second for it to end before it returns, also when printing fails. If the thread is still running after the wait, the hook leaves at once instead of shutting down. Why: on macOS with Python 3.11 and 3.12 a hook sometimes crashed at exit (signal 11, nothing printed). A cancelled timer thread waking during interpreter shutdown is the likely cause, not yet proven. The crash came from the hook's own exit and changed no stored note.
+- Each hook now stops its watchdog thread and waits up to a second for it to end before it returns, also when printing fails. The wait goes on when a signal interrupts it, and it asks the interpreter's thread list, not the thread's own alive flag. If the thread is still listed after the wait, the hook leaves at once instead of shutting down, unless the process is killed or blocked before it gets there. Why: on macOS with Python 3.11 and 3.12 a hook sometimes crashed at exit (signal 11, nothing printed). A cancelled timer thread waking during interpreter shutdown is the likely cause, not yet proven. The crash came from the hook's own exit and changed no stored note.
 - `tabstop --help` and the reference no longer name a private product in the `--json` line, and the 0.4.0 notes no longer do either. Why: a user cannot look it up.
 
 ## [0.4.0] - 2026-12-06

@@ -284,6 +284,50 @@ class Imports(Child):
             with self.subTest(command=command):
                 self.hook_leaves_no_thread(command, setup)
 
+    LYING = (
+        "import time\n"
+        "real_timer = threading.Timer\n"
+        "made = [0]\n"
+        "class Lying(real_timer):\n"
+        "    def __init__(self, *a, **k):\n"
+        "        super().__init__(*a, **k)\n"
+        "        made[0] += 1\n"
+        "        self.number = made[0]\n"
+        "        self.lied = False\n"
+        "    def run(self):\n"
+        "        super().run()\n"
+        "        time.sleep(%s)  # the thread ends only this long after cancel\n"
+        "    def join(self, timeout=None):\n"
+        "        if self.number == %d and not self.lied:\n"
+        "            self.lied = True  # a signal during the join: it leaves is_alive false\n"
+        "            raise KeyboardInterrupt\n"
+        "        super().join(timeout)\n"
+        "    def is_alive(self):\n"
+        "        return False if self.lied else super().is_alive()\n"
+        "threading.Timer = Lying\n"
+    )
+
+    @new
+    def test_an_interrupted_join_still_waits_for_the_thread(self):
+        """Both watchdogs: the join is interrupted and is_alive then lies. The thread ends 0.5 s
+        after cancel, inside the wait, so the process must end normally with no thread alive."""
+        for command in ("prompt", "hook", "stop"):
+            for number in (1, 2):
+                with self.subTest(command=command, timer=number):
+                    self.hook_leaves_no_thread(command, self.LYING % ("0.5", number))
+
+    @new
+    def test_an_interrupted_join_with_a_stuck_thread_leaves_without_shutdown(self):
+        """Both watchdogs: the thread outlasts the wait and is_alive lies, so only the thread
+        list shows it. The hook must leave by os._exit(0), and the missing end marker shows
+        that normal shutdown never ran with the timer still running."""
+        for command in ("prompt", "hook", "stop"):
+            for number in (1, 2):
+                with self.subTest(command=command, timer=number):
+                    _, _, info = self.run_hook(command, self.LYING % ("3", number))
+                    self.assertEqual(info["returncode"], 0)
+                    self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
+
     @new
     @unittest.skipUnless(
         os.environ.get("READPATH_NIGHTLY"),
