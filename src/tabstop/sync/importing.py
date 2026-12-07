@@ -88,6 +88,12 @@ class Plan:
     skipped_refs: list = field(default_factory=list)  # notes dropped for an erase, by ID
     reach: dict = field(default_factory=dict)  # tombstone ref -> messages its erase will touch
 
+    def is_empty(self) -> bool:
+        """Whether importing would add or change nothing: the file is already here."""
+        return not (
+            self.notes or self.rules or self.tombstones or self.todos_new or self.todos_changed
+        )
+
 
 MAX_AHEAD = timedelta(hours=24)
 EARLIEST = datetime(

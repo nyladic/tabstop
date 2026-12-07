@@ -303,6 +303,20 @@ def scrub_closure(db: sqlite3.Connection, refs: set[str]) -> set[str]:
     return reached
 
 
+def _accepted_copies(db: sqlite3.Connection, event_refs) -> set[str]:
+    """The rules this person accepted from the suggestions an erase of these messages reaches. An
+    accepted rule is a note of its own, so it is erased too: a note you erased stays erased."""
+    found: set[str] = set()
+    for event_ref in event_refs:
+        for row in db.execute(
+            "SELECT accepted_ref FROM peer_notes WHERE (ref = ? OR event_ref = ?) "
+            "AND accepted_ref != ''",
+            (event_ref, event_ref),
+        ):
+            found.add(row["accepted_ref"])
+    return found
+
+
 def scrub(db: sqlite3.Connection, ref: str) -> None:
     """Blank the text of a note, its source message, every note written in that message and what
     was derived from them."""
@@ -311,6 +325,7 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
     event_refs = scrub_targets(db, ref)
     codex_store.remember_messages(db, event_refs)  # before the text is blanked
     drop_reports(db, event_refs)
+    accepted = _accepted_copies(db, event_refs)
     for event_ref in event_refs:  # kept, so no later bundle brings the message back
         db.execute("INSERT OR IGNORE INTO erased_messages (event_ref) VALUES (?)", (event_ref,))
     for event_ref in event_refs:
@@ -345,3 +360,6 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
     for event_ref in event_refs:
         runs_module().erase(db, event_ref)
     db.execute("INSERT INTO events_search (events_search) VALUES ('optimize')")
+    for own in sorted(accepted):  # the rule accepted from an erased suggestion goes the same way
+        record_action(db, own, "erase", admitted=True)
+        scrub(db, own)

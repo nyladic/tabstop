@@ -374,7 +374,8 @@ FINAL_SHAPES = {
             " '', target TEXT NOT NULL DEFAULT '', target_key TEXT NOT NULL DEFAULT '', at TEXT "
             "NOT NULL, origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, origin_session "
             "TEXT NOT NULL, received_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN "
-            "('stored', 'suggested', 'accepted')), event_ref TEXT NOT NULL)"
+            "('stored', 'suggested', 'accepted')), event_ref TEXT NOT NULL, accepted_ref TEXT NOT "
+            "NULL DEFAULT '')"
         ),
         {
             "peer_notes_ref": ("CREATE INDEX peer_notes_ref ON peer_notes (ref)"),

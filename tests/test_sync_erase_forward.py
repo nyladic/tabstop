@@ -332,7 +332,7 @@ class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
     def test_the_literal_says_what_a_reader_of_it_expects(self):
         # written out here, not read from the code: the table that holds a suggestion's message
         sql, indexes, keys = migrations.FINAL_SHAPES["peer_notes"]
-        self.assertTrue(sql.endswith("event_ref TEXT NOT NULL)"))
+        self.assertTrue(sql.endswith("accepted_ref TEXT NOT NULL DEFAULT '')"))
         self.assertEqual(set(indexes), {"peer_notes_ref", "peer_notes_event"})
         self.assertEqual(keys, ("sqlite_autoindex_peer_notes_1",))
 
@@ -534,6 +534,64 @@ class AcceptingChecksTheSuggestionAgainInTheWriteTransaction(unittest.TestCase):
         self.assertEqual(
             column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [rule["text"]]
         )
+
+    def test_an_erase_of_the_source_reaches_the_rule_that_was_accepted(self):
+        db, rule, ended = self.accept_while(lambda *_args: None)
+        self.assertIsNone(ended)
+        self.assertEqual(
+            column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [rule["text"]]
+        )
+        actions.record_action(db, rule["ref"], "erase", admitted=True)
+        actions.scrub(db, rule["ref"])
+        self.assertEqual(column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [""])
+        self.assertEqual(
+            column(
+                db, "SELECT COUNT(*) FROM event_rows WHERE text LIKE ?", "%" + rule["text"] + "%"
+            ),
+            [0],
+        )
+        self.assertEqual(column(db, "SELECT text FROM peer_notes"), [""])
+
+    def test_an_erase_leaves_a_rule_that_was_not_accepted_from_it(self):
+        db, rule, _ended = self.accept_while(lambda *_args: None)
+        db.execute("UPDATE peer_notes SET accepted_ref = ''")  # as if typed by hand
+        actions.record_action(db, rule["ref"], "erase", admitted=True)
+        actions.scrub(db, rule["ref"])
+        self.assertEqual(
+            column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [rule["text"]]
+        )
+
+
+class ASecondYesOnTheSameFile(unittest.TestCase):
+    def test_it_ends_with_one_plain_line_and_no_traceback(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import transfer
+        from test_sync_import_scope import HERE_ROOT, todo_item
+
+        items = [todo_item("t0000000a")]
+        body = {"items": items, "project": {"remote": "", "name": "n"}}
+        db = memory_db()
+        project = project_id(HERE_ROOT)
+        stale = importing.plan_import(db, body, project)  # both runs planned before either wrote
+        bring(db, items)  # the first run's write
+        said = []
+        real = importing.plan_import
+        calls = iter([stale, stale])
+        with (
+            mock.patch.object(transfer, "decode_file", lambda _o: body),
+            mock.patch.object(transfer, "target_project", lambda *_a: (project, HERE_ROOT, "n")),
+            mock.patch.object(transfer.emit, "ask", lambda _q: "yes"),
+            mock.patch.object(transfer, "preview", lambda *_a: None),
+            mock.patch.object(transfer, "say", said.append),
+            mock.patch.object(
+                importing, "plan_import", lambda *args: next(calls, None) or real(*args)
+            ),
+        ):
+            transfer.import_(db, SimpleNamespace(project="", file="f"))
+        self.assertEqual(said, ["This file was already imported. Nothing was changed."])
+        self.assertEqual(column(db, "SELECT COUNT(*) FROM todos"), [1])
 
 
 class ADevelopmentStoreIsRefused(unittest.TestCase):

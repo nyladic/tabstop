@@ -3,6 +3,7 @@ file, and `tabstop rules` and `tabstop accept` decide what to do with the rules 
 network is used and no model is called."""
 
 import os
+import sqlite3
 import sys
 from datetime import datetime, timezone
 
@@ -284,7 +285,16 @@ def import_(db, options) -> None:
         say(NOTHING)
         return
     plan = importing.plan_import(db, body, project)
-    importing.apply_import(db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports)
+    try:
+        importing.apply_import(
+            db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports
+        )
+    except sqlite3.IntegrityError:
+        # another import of this file wrote first, after both were planned
+        if importing.plan_import(db, body, project).is_empty():
+            say("This file was already imported. Nothing was changed.")
+            return
+        raise
     say(
         f"Imported into {text.printable(name)}. It added {text.counted(len(plan.notes), 'note')}, "
         f"{text.counted(len(plan.rules), 'rule')} kept as a suggestion, "
@@ -348,6 +358,6 @@ def accept(db, options) -> None:
                 "Nothing was added. Run tabstop rules to see what is left.",
                 code=2,
             )
-        addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
-        peer.mark_accepted(db, row["ref"], row["project"])
+        own = addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
+        peer.mark_accepted(db, row["ref"], row["project"], own)
     say(f"Accepted rule {row['ref']}. It is now one of this project's own rules.")

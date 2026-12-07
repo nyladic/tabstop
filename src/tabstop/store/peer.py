@@ -185,11 +185,13 @@ def still_suggested(db: sqlite3.Connection, seen) -> bool:
     )
 
 
-def mark_accepted(db: sqlite3.Connection, ref: str, project: str) -> None:
+def mark_accepted(db: sqlite3.Connection, ref: str, project: str, own_ref: str) -> None:
+    """The suggestion became the rule `own_ref`. It is kept, so an erase of the source reaches the
+    accepted copy too."""
     db.execute(
-        "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND project = ? "
+        "UPDATE peer_notes SET state = 'accepted', accepted_ref = ? WHERE ref = ? AND project = ? "
         "AND state = 'suggested'",
-        (ref, project),
+        (own_ref, ref, project),
     )
 
 

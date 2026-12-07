@@ -187,7 +187,7 @@ class BoundToProject(unittest.TestCase):
         db = memory_db()
         item = note_item("sender", EVENT, "rule", "rule line", position=0)
         bring(db, [item], HERE_ROOT)
-        peer.mark_accepted(db, item["ref"], project_id(OTHER_ROOT))
+        peer.mark_accepted(db, item["ref"], project_id(OTHER_ROOT), "own-ref")
         self.assertEqual(db.execute("SELECT state FROM peer_notes").fetchone()[0], "suggested")
 
 
