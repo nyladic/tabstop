@@ -87,6 +87,13 @@ class Plan:
     todos_skipped: int = 0
     skipped_refs: list = field(default_factory=list)  # notes dropped for an erase, by ID
     reach: dict = field(default_factory=dict)  # tombstone ref -> messages its erase will touch
+    held_erases: set = field(default_factory=set)  # keys of the erases this store already holds
+
+    @property
+    def fresh_tombstones(self) -> list:
+        """The erases of the plan that this store does not hold yet. A held one is still applied,
+        so its cleanup is owed again, but it is neither counted nor listed."""
+        return [one for one in self.tombstones if one["key"] not in self.held_erases]
 
 
 MAX_AHEAD = timedelta(hours=24)
@@ -286,6 +293,7 @@ def plan_import(db, body: dict, project: str) -> Plan:
         if one["ref"] in known and one["ref"] not in elsewhere and _later(one, states)
     ]
     plan.tombstones = [one for one in plan.tombstones if one["ref"] in plan.reach]
+    plan.held_erases = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
     return plan
 
 
@@ -330,7 +338,7 @@ def _brought_by(db, project: str, device: str) -> set:
     source holds there: peer notes of that device, less anything a session of this machine read."""
     brought: set = set()
     for row in db.execute(
-        "SELECT ref, event_ref FROM peer_notes WHERE project != ? AND origin_device = ?",
+        "SELECT ref, event_ref FROM peer_notes WHERE project != ? AND via_device = ?",
         (project, device),
     ):
         brought |= {row["ref"], row["event_ref"]} - {""}
@@ -399,17 +407,24 @@ def _plan_todo(
         plan.todos_skipped += 1  # an ID this machine already uses for something else
 
 
+# The order of two actions on one register at the same millisecond. Every machine has the action
+# word of both, so every machine picks the same one. (A device ID and an action ID are not kept for
+# an action recorded here, so they cannot be part of a rule every machine can apply.)
+RANK = {"done": 2, "reopen": 1, "forget": 2, "unforget": 1}
+
+
 def _later(item: dict, states: dict) -> bool:
-    """Whether the bundle's action is newer than the newest this machine holds for the same
-    register of the same note."""
+    """Whether the bundle's action beats the best this machine holds for the same register of the
+    same note: the later time, and at the same millisecond the higher RANK. The same on every
+    machine, so two machines that exchange their actions end in one state."""
     state = states.get(item["ref"])
     if state is None:
         return True
     register = (
         ("done", "reopen") if item["action"] in ("done", "reopen") else ("forget", "unforget")
     )
-    times = [millis(at) for _, at, action in state.events if action in register]
-    return not times or millis(item["at"]) > max(times)
+    held = [(millis(at), RANK[action]) for _, at, action in state.events if action in register]
+    return not held or (millis(item["at"]), RANK[item["action"]]) > max(held)
 
 
 def _erase_all(db, plan: Plan, elsewhere: set, project: str, owes_files: bool) -> bool:
@@ -484,9 +499,9 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> 
             if one["ref"] not in elsewhere and one["event_ref"] not in elsewhere
         ]
         if notes := [one for one in held if one["type"] != "rule"]:
-            peer.store_notes(db, root, notes, received)
+            peer.store_notes(db, root, notes, received, device)
         for rule in (one for one in held if one["type"] == "rule"):
-            peer.suggest_rule(db, project, rule, received)
+            peer.suggest_rule(db, project, rule, received, device)
         _record_actions(db, plan, elsewhere)
         for todo in plan.todos_new:
             peer.store_todo(db, project, todo, received)

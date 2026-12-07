@@ -16,6 +16,7 @@ from tabstop.core import projects, todorules
 from tabstop.core import view as views
 from tabstop.core.projects import project_id
 from tabstop.render import text
+from tabstop.store import actions as store_actions
 from tabstop.store import addnote, peer
 from tabstop.store.importfiles import scrub_imports
 from tabstop.store.transactions import writing
@@ -264,7 +265,7 @@ def target_project(db, body: dict, named: str) -> tuple[str, str, str, tuple[str
     return held, root, seen.names.get(held) or projects.base_name(root), link
 
 
-def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
+def preview(db, plan: importing.Plan, body: dict, name: str, root: str) -> None:
     project = body["project"] if isinstance(body["project"], dict) else {}
     held = text.printable(str(project.get("name") or "a project"))
     say(f"This file holds {held}.")
@@ -272,7 +273,7 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
     parts = [
         text.counted(len(plan.notes), "note"),
         text.counted(len(plan.rules), "rule") + " as a suggestion" * bool(plan.rules),
-        text.counted(len(plan.tombstones), "erase"),
+        text.counted(len(plan.fresh_tombstones), "erase"),
         text.counted(len(plan.todos_new) + len(plan.todos_changed), "to-do item"),
     ]
     say(f"Importing adds {', '.join(parts[:-1])} and {parts[-1]}.")
@@ -286,10 +287,22 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
     if shown:
         say(f"It also {', '.join(shown)}.")
     if (
-        not (plan.notes or plan.rules or plan.tombstones or plan.todos_new or plan.todos_changed)
+        not (
+            plan.notes
+            or plan.rules
+            or plan.fresh_tombstones
+            or plan.todos_new
+            or plan.todos_changed
+        )
         and not plan.actions
     ):
         say("Nothing in this file is new here.")
+    reached = set().union(*(plan.reach[one["ref"]] for one in plan.fresh_tombstones))
+    blanked = sorted(store_actions.accepted_copies(db, reached))
+    if blanked:
+        ids = ", ".join(text.printable(one) for one in blanked)
+        shown = text.counted(len(blanked), "rule")
+        say(f"It also blanks the {shown} you accepted from them, {ids}.")
     if plan.rules:
         say("A rule from a file never binds a session until you accept it with tabstop accept.")
     for count, reason in (
@@ -303,6 +316,9 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
         say(f"{text.counted(plan.todos_skipped, 'to-do item')} skipped.")
     if plan.foreign:
         say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
+
+
+DUPLICATES = ("todos.id", "peer_notes.key", "peer_todos.id")
 
 
 def moved_link(db, link, project: str, name: str) -> None:
@@ -327,7 +343,7 @@ def import_(db, options) -> None:
         plan = importing.plan_import(db, body, project)
     except bundle.Refused:
         refused()
-    preview(plan, body, name, root)
+    preview(db, plan, body, name, root)
     moved_link(db, link, project, name)
     try:
         answer = emit.ask("Type yes to import it? ")
@@ -348,8 +364,11 @@ def import_(db, options) -> None:
             "Run the import again. " + NOTHING,
             code=1,
         )
-    except sqlite3.IntegrityError:
-        # another import of this file wrote the same items first, after both were planned
+    except sqlite3.IntegrityError as error:
+        # another import of this file wrote the same items first, after both were planned. Only
+        # the constraints that rule out writing an item twice are that. Any other is a plain error.
+        if not any(name in str(error) for name in DUPLICATES):
+            raise
         fail(
             "Another import wrote some of the same items while you were deciding",
             "Run the import again. " + NOTHING,
@@ -358,7 +377,7 @@ def import_(db, options) -> None:
     say(
         f"Imported into {text.printable(name)}. It added {text.counted(len(plan.notes), 'note')}, "
         f"{text.counted(len(plan.rules), 'rule')} kept as a suggestion, "
-        f"{text.counted(len(plan.tombstones), 'erase')}, "
+        f"{text.counted(len(plan.fresh_tombstones), 'erase')}, "
         f"{text.counted(len(plan.todos_new) + len(plan.todos_changed), 'to-do item')}."
     )
     if plan.rules:

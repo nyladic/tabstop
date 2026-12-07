@@ -32,7 +32,9 @@ def admitted(db: sqlite3.Connection, items: list[dict]) -> list[dict]:
     ]
 
 
-def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: str) -> None:
+def store_notes(
+    db: sqlite3.Connection, root: str, notes: list[dict], received: str, via: str = ""
+) -> None:
     """Store notes as replies of a session named for the device they came from, so every reader
     treats them like any note. A note keeps the ID it had, since that is made from where it was
     written, not from where it was stored. Where each came from is kept in peer_notes."""
@@ -88,7 +90,7 @@ def store_notes(db: sqlite3.Connection, root: str, notes: list[dict], received: 
         ]
         add_notes(db, session, event_ref, project, group_list[0]["at"], parsed, set())
         for item in group_list:
-            _remember(db, item, project, "stored", received)
+            _remember(db, item, project, "stored", received, via=via)
     stamp.flush()
 
 
@@ -104,14 +106,16 @@ def _append_lines(db: sqlite3.Connection, held, lines: list[str]) -> None:
     db.execute("INSERT INTO events_search (rowid, text) VALUES (?, ?)", (held["id"], text))
 
 
-def _remember(db, item: dict, project: str, state: str, received: str, text: str = "") -> None:
+def _remember(
+    db, item: dict, project: str, state: str, received: str, text: str = "", via: str = ""
+) -> None:
     """One row of provenance. The text is kept only for a suggestion: a stored note's text is in
     note_rows, where an erase reaches it."""
     origin = item["origin"]
     db.execute(
         "INSERT OR IGNORE INTO peer_notes (key, ref, project, named, type, text, target, "
         "target_key, at, origin_device, origin_tool, origin_session, received_at, state, "
-        "event_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "event_ref, via_device) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             item["key"],
             item["ref"],
@@ -128,15 +132,18 @@ def _remember(db, item: dict, project: str, state: str, received: str, text: str
             received,
             state,
             item["event_ref"],
+            via or origin["device"],  # the device whose signed file brought it
         ),
     )
 
 
-def suggest_rule(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:
+def suggest_rule(
+    db: sqlite3.Connection, project: str, item: dict, received: str, via: str = ""
+) -> None:
     """Keep a rule from a bundle as a suggestion. It is not a note, so no card and no status shows
     it as a rule until its owner accepts it here."""
     if admitted(db, [item]):
-        _remember(db, item, project, "suggested", received, item["text"])
+        _remember(db, item, project, "suggested", received, item["text"], via)
 
 
 def store_todo(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:

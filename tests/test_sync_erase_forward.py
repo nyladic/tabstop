@@ -338,7 +338,7 @@ class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
     def test_the_literal_says_what_a_reader_of_it_expects(self):
         # written out here, not read from the code: the table that holds a suggestion's message
         sql, indexes, keys = migrations.FINAL_SHAPES["peer_notes"]
-        self.assertTrue(sql.endswith("accepted_ref TEXT NOT NULL DEFAULT '')"))
+        self.assertTrue(sql.endswith("via_device TEXT NOT NULL DEFAULT '')"))
         self.assertEqual(set(indexes), {"peer_notes_ref", "peer_notes_event"})
         self.assertEqual(keys, ("sqlite_autoindex_peer_notes_1",))
 
@@ -586,6 +586,26 @@ class AcceptingChecksTheSuggestionAgainInTheWriteTransaction(unittest.TestCase):
         db.execute("UPDATE peer_notes SET accepted_ref = ''")
         self.assertEqual(edit.accepted_line(db, rule["ref"]), "")
 
+    def test_an_import_erase_that_blanks_an_accepted_rule_says_so_in_the_preview(self):
+        from types import SimpleNamespace  # noqa: F401
+        from unittest import mock
+
+        from tabstop.cli.commands import transfer
+        from test_sync_import_scope import tombstone_item
+
+        db, rule, _ended = self.accept_while(lambda *_args: None)
+        here = column(db, "SELECT project FROM peer_notes")[0]
+        plan = importing.plan_import(db, {"items": [tombstone_item(rule)]}, here)
+        self.assertEqual(len(plan.tombstones), 1)
+        said = []
+        with mock.patch.object(transfer, "say", said.append):
+            transfer.preview(db, plan, {"project": {"name": "n"}}, "n", "/scratch/project-a")
+        own = column(db, "SELECT accepted_ref FROM peer_notes")[0]
+        line = [one for one in said if one.startswith("It also blanks")]
+        self.assertEqual(len(line), 1)
+        self.assertIn("1 rule", line[0])
+        self.assertIn(own, line[0])
+
 
 class ASecondYesOnTheSameFile(unittest.TestCase):
     def second_yes(self, items):
@@ -636,6 +656,48 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
         self.assertEqual(column(db, "SELECT COUNT(*) FROM erased_notes"), [1])
 
 
+class ForwardedNotesFollowARelink(unittest.TestCase):
+    """Three devices: the file's device D forwarded a note that device T wrote. After a relink the
+    erase still reaches it, because the match is on the device whose file brought it."""
+
+    def test_an_erase_from_the_bringing_device_reaches_a_forwarded_note(self):
+        from tabstop.store import peer
+        from test_sync_import_scope import HERE_ROOT, OTHER_ROOT, RECEIVED
+
+        note = note_item("third", EVENT, "decided", "Forwarded words", position=0)
+        db = memory_db()
+        peer.store_notes(db, OTHER_ROOT, [note], RECEIVED, "dev")  # D's file brought T's note
+        body = {"device": {"id": "dev"}, "items": [tombstone_item(note, "third")]}
+        plan = importing.plan_import(db, body, project_id(HERE_ROOT))  # linked to another one now
+        self.assertEqual((len(plan.tombstones), plan.foreign), (1, 0))
+        other = {"device": {"id": "stranger"}, "items": [tombstone_item(note, "third")]}
+        refused = importing.plan_import(db, other, project_id(HERE_ROOT))
+        self.assertEqual((len(refused.tombstones), refused.foreign), (0, 1))
+
+
+class TiesBreakTheSameOnEveryMachine(unittest.TestCase):
+    def state(self, action):
+        from tabstop.store.states import ActionState
+
+        return {"r": ActionState(events=[(1, "2026-12-06T00:00:01+00:00", action)])}
+
+    def item(self, action):
+        return {"ref": "r", "action": action, "at": "2026-12-06T00:00:01+00:00"}
+
+    def test_two_machines_with_one_millisecond_end_in_the_same_state(self):
+        for one, other in (("done", "reopen"), ("forget", "unforget")):
+            # machine A holds `one` and receives `other`, machine B the reverse
+            a_takes = importing._later(self.item(other), self.state(one))
+            b_takes = importing._later(self.item(one), self.state(other))
+            self.assertNotEqual(a_takes, b_takes, (one, other))  # exactly one of them moves
+            self.assertTrue(b_takes if one in ("done", "forget") else a_takes)
+
+    def test_a_later_time_always_wins_and_the_same_action_never_moves(self):
+        later = {**self.item("reopen"), "at": "2026-12-06T00:00:02+00:00"}
+        self.assertTrue(importing._later(later, self.state("done")))
+        self.assertFalse(importing._later(self.item("done"), self.state("done")))
+
+
 class TwoFirstImportsOfOneProject(unittest.TestCase):
     """Both read an empty link, then one finishes first. The second must end with nothing written,
     so the link and every note of the file name one project."""
@@ -669,6 +731,31 @@ class TwoFirstImportsOfOneProject(unittest.TestCase):
             importing.apply_import(db, plan, HERE_ROOT, RECEIVED, None, link)
         self.assertEqual(column(db, "SELECT COUNT(*) FROM todos"), [2])
         self.assertEqual(column(db, "SELECT COUNT(*) FROM project_links"), [1])
+
+    def test_another_integrity_error_is_not_called_a_race(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import transfer
+        from test_sync_import_scope import HERE_ROOT, todo_item
+
+        body = {"items": [todo_item("t0000000a")], "project": {"id": "p1a2b3c4d", "name": "n"}}
+        db = memory_db()
+        broken = sqlite3.IntegrityError("UNIQUE constraint failed: erased_messages.event_ref")
+        with (
+            mock.patch.object(transfer, "decode_file", lambda _o: body),
+            mock.patch.object(
+                transfer,
+                "target_project",
+                lambda *_a: (project_id(HERE_ROOT), HERE_ROOT, "n", ("d", "p1a2b3c4d", "")),
+            ),
+            mock.patch.object(transfer.emit, "ask", lambda _q: "yes"),
+            mock.patch.object(transfer, "preview", lambda *_a: None),
+            mock.patch.object(transfer, "say", lambda *_a, **_k: None),
+            mock.patch.object(importing, "apply_import", mock.Mock(side_effect=broken)),
+            self.assertRaises(sqlite3.IntegrityError),
+        ):
+            transfer.import_(db, SimpleNamespace(project="", file="f"))
 
     def test_the_command_says_so_in_one_line(self):
         from types import SimpleNamespace

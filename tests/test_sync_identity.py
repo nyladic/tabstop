@@ -178,6 +178,22 @@ class Links(SyncCase):
         repeat = self.assertRan(self.bring(second, answer="no\n"))
         self.assertIn("Nothing in this file is new here", repeat.stdout)
 
+    def test_a_repeat_of_a_file_with_an_erase_lists_no_erase_and_says_nothing_is_new(self):
+        refs = self.seed_notes()
+        self.assertRan(self.a.run("erase", refs["state"], "--yes"))
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+        out = self.a.dir / "e.tsb"
+        self.assertRan(
+            self.a.run("export", "shop", "-o", str(out), "--passphrase-file", str(pass_file))
+        )
+        self.bring_up(self.shop_b)
+        first = self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
+        self.assertIn("3 erases", first.stdout)
+        again = self.assertRan(self.bring(out, answer="no\n"))
+        self.assertIn("0 erases", again.stdout)
+        self.assertIn("Nothing in this file is new here", again.stdout)
+
     def test_an_erase_after_a_relink_reaches_the_notes_the_old_link_brought(self):
         refs = self.seed_notes()
         pass_file = self.a.dir / "p.txt"
