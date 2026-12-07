@@ -179,6 +179,20 @@ entry.run_hook("prompt")
         self.assertEqual(done.returncode, 0)
 
     @new
+    def test_a_broken_debug_echo_cannot_stop_the_log_line(self):
+        guard = self.E.hooks_guard
+        env = {"TABSTOP_DB": str(self.dir / "x.db"), "TABSTOP_DEBUG": "1"}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(guard.emit, "err", side_effect=OSError("broken stderr")),
+        ):
+            try:
+                raise ValueError("x")
+            except ValueError:
+                guard.record_hook_failure("prompt")
+        self.assertRegex((self.dir / "hook-errors.log").read_text(), r" prompt ValueError at ")
+
+    @new
     def test_say_returns_whether_this_call_printed(self):
         from tabstop.hooks import entry
 

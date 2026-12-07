@@ -239,7 +239,7 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
             )
         return ""
     context = delivery.text
-    printed = True
+    printed = False  # an empty card prints nothing, so it records nothing
     if context:
         printed = dog.say(hook_json("SessionStart", context))
         said.append(1)

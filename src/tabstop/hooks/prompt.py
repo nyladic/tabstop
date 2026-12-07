@@ -205,8 +205,8 @@ def prompt_context(
     acknowledged under the rebuild generation, and `commit` runs only if it was. The record comes
     straight after the print with nothing waited on between, and a kill in that window repeats the
     answer on the next turn, never marks as delivered what the model did not see. The record is
-    written only when `write` returns True or nothing was written: a `write` that returns False
-    (the watchdog already gave its own sentence) records nothing. If `write` raises, nothing
+    written only when this call printed: a `write` that returns False (the watchdog already gave its
+    own sentence) records nothing, and neither does an empty text. If `write` raises, nothing
     after it runs. Without a `write` the returned string is the emission, which is
     how the tests drive this function.
     """
@@ -243,9 +243,9 @@ def prompt_context(
     text = render_text.printable_lines(
         "\n".join(part for part in (context, notice, background) if part)
     )
-    printed = True  # without a `write` the caller prints the returned text
-    if write is not None and text:
-        printed = write(text) is not False
+    # Record only what this call printed, empty text included. Without a `write` the caller
+    # prints the returned text, which is how the tests drive this function.
+    printed = write is None or bool(text and write(text) is not False)
     if delivery is not None and printed:  # the record straight after the print, no wait between
         acknowledge(db, session, delivery)
     return text

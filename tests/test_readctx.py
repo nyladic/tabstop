@@ -160,7 +160,7 @@ class Snap(Case):
     def transcript(self, session):
         return next(f for f in self.sessions if f.session == session).path
 
-    def hook_events(self, between=None, when="emit", session="sb", claimed=False):
+    def hook_events(self, between=None, when="emit", session="sb", claimed=False, empty=False):
         """Run the real `prompt` hook and record the order of: the text write, on_emit, the
         acknowledgement and commit. Returns (events, deliver results)."""
         import json as _json
@@ -190,7 +190,10 @@ class Snap(Case):
             mock.patch.object(
                 self.E.render_text,
                 "printable_lines",
-                lambda text: (once() if when == "emit" else None, real_lines(text))[1],
+                lambda text: (
+                    once() if when == "emit" else None,
+                    "" if empty else real_lines(text),
+                )[1],
             ),
         ]
         if hasattr(self.E.store_meta, "mark_delivered"):  # the legacy hook acknowledges through it
@@ -826,6 +829,11 @@ class Protocol(Snap):
         again = R.read_surface(self.db, build, session="sb")
         self.assertEqual(effects, [], "render and re-render ran no on_emit / commit")
         self.assertEqual(again.text, first)
+
+    @new
+    def test_an_empty_result_prints_nothing_and_records_nothing(self):
+        events, results = self.hook_events(None, empty=True)
+        self.assertEqual((events, results), ([], []))
 
     @new
     def test_a_lost_claim_records_nothing_on_the_prompt_path(self):

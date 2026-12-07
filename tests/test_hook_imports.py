@@ -325,6 +325,35 @@ class Imports(Child):
         self.assertEqual(self.delivered(), [])
 
     @new
+    def test_a_signal_anywhere_in_a_hook_ends_it_by_signal_with_no_record(self):
+        """SIGINT and SIGTERM have their default action from the hook's entry, so the kernel ends
+        the process at once: in the handler, at the print, and at the boundary before finish."""
+        import signal as sig
+
+        places = {
+            "handler": "import tabstop.hooks.guard as g\n"
+            "g.Watchdog.say = lambda d, l: (os.kill(os.getpid(), SIG), time.sleep(10))\n",
+            "boundary": "import tabstop.hooks.entry as e\n"
+            "e.run_hook = lambda c: (os.kill(os.getpid(), SIG), time.sleep(10))\n",
+        }
+        for number in (sig.SIGINT, sig.SIGTERM):
+            for place, body in places.items():
+                with self.subTest(signal=number.name, place=place):
+                    setup = f"import time\nSIG = {int(number)}\n" + body
+                    out, _, info = self.run_hook("hook", setup, data=self.session_data())
+                    self.assertEqual((out, info["returncode"]), ("", -int(number)))
+                    self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_an_empty_card_prints_nothing_and_records_nothing(self):
+        setup = (
+            "import tabstop.hooks.session as session\n"
+            "session.session_context = lambda *a, **k: ''\n"
+        )
+        out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
+        self.assertEqual((out, self.delivered()), ("", []))
+
+    @new
     def test_stdout_a_closed_pipe_exits_zero_and_logs_the_error(self):
         setup = (
             "class Closed:\n"

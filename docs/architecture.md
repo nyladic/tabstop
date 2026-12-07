@@ -101,7 +101,7 @@ Hooks run on every prompt, so start-up cost matters. The dispatcher in `hooks/en
 
 ### The hook rule
 
-A hook is designed to fail without interrupting your session. `hooks/entry.py` starts a backstop timer before importing anything else, and each hook runs its own watchdog of 11 seconds for session start, 3.5 for a prompt and for stop. A hook process ends in one ordered step (`finish` in `hooks/entry.py`): it flushes stdout and stderr, logs a flush error to `hook-errors.log`, then calls `os._exit`, so the interpreter never shuts down. It masks no signal and starts no timer for this. A hook that hangs after that, for example on a full pipe, is ended by Claude Code's own hook timeout. The delivery record is written right after the answer is printed, with no wait between, and only when this hook printed it (not when the time-out sentence took its place); a kill between the print and the record repeats that answer on the next turn.
+A hook is designed to fail without interrupting your session. `hooks/entry.py` starts a backstop timer before importing anything else, and each hook runs its own watchdog of 11 seconds for session start, 3.5 for a prompt and for stop. A hook process ends in one ordered step (`finish` in `hooks/entry.py`): it flushes stdout and stderr, logs a flush error to `hook-errors.log`, then calls `os._exit`, so the interpreter never shuts down. It masks no signal and starts no timer for this, and it sets SIGINT and SIGTERM to their default action first, so a signal ends the process at once. A hook that hangs after that, for example on a full pipe, is ended by Claude Code's own hook timeout. The delivery record is written right after the answer is printed, with no wait between, and only when this hook printed it (not when the time-out sentence took its place, and not for an empty result); a kill between the print and the record repeats that answer on the next turn.
 
 If a hook is slow, or raises anything at all, a single lock lets only one answer through.
 
@@ -110,7 +110,7 @@ If a hook is slow, or raises anything at all, a single lock lets only one answer
 
 There are five fixed sentences, three for a failure and two for a time-out. Stop prints none of them. The process exits with status 0 either way.
 
-The sentences never contain stored text, paths, counts or exception text. A closed or full pipe is handled the same way, with exit 0 and no traceback. Setting `TABSTOP_OFF=1` turns every hook into a no-op.
+The sentences never contain stored text, paths, counts or exception text. A closed pipe ends with exit 0 and no traceback. A full pipe blocks the final flush, and Claude Code's hook timeout ends the process by signal, not with status 0. Setting `TABSTOP_OFF=1` turns every hook into a no-op.
 
 ## Codex
 

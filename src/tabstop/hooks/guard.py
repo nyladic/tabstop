@@ -1,5 +1,6 @@
 """The hook's hard limit: a watchdog that answers once, and a guard on the database."""
 
+import contextlib
 import json
 import os
 import sys
@@ -110,11 +111,20 @@ def _lock(handle) -> None:
         pass  # Windows has no fcntl. O_APPEND alone keeps each line whole
 
 
+def _debug(line: str) -> None:
+    """Echo a failure line to stderr when TABSTOP_DEBUG is 1. Its own failure is dropped."""
+    if os.environ.get("TABSTOP_DEBUG") == "1":
+        with contextlib.suppress(Exception):
+            emit.err(f"tabstop hook failed, {line}")
+
+
 def record_hook_failure(hook_name: str) -> None:
     """Leave one line about a hook that failed, where a maintainer can find it, and stay quiet for
     the user. The line holds the time, the hook, the kind of error and where it was raised, and
     never the error's message, which can hold note text. It goes to `hook-errors.log` beside the
-    store (mode 0600), and to stderr too when TABSTOP_DEBUG is 1. Nothing here may raise."""
+    store (mode 0600), and to stderr too when TABSTOP_DEBUG is 1, after the log. Nothing here may
+    raise."""
+    line = ""
     try:
         import traceback  # only a failed hook needs it
         from datetime import datetime, timezone
@@ -128,11 +138,10 @@ def record_hook_failure(hook_name: str) -> None:
             f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} {hook_name} "
             f"{kind.__name__ if kind else 'Error'} at {where}"
         )
-        if os.environ.get("TABSTOP_DEBUG") == "1":
-            emit.err(f"tabstop hook failed, {line}")
         log = paths.default_db_path().parent / "hook-errors.log"
         log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if log.is_symlink():  # never write through a link, with or without O_NOFOLLOW
+            _debug(line)
             return
         descriptor = os.open(
             log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600
@@ -144,5 +153,7 @@ def record_hook_failure(hook_name: str) -> None:
                     handle.fileno(), 0
                 )  # the next write lands at the start, being O_APPEND
             handle.write(line + "\n")
+        _debug(line)  # after the log, so a broken stderr cannot stop the log line
     except Exception:
-        pass
+        if line:
+            _debug(line)  # the log failed, the echo may still reach a maintainer
