@@ -345,13 +345,13 @@ class Imports(Child):
                     self.assertEqual(self.delivered(), [])
 
     @new
-    def test_an_empty_card_prints_nothing_and_records_nothing(self):
+    def test_a_card_with_nothing_to_show_prints_nothing_and_is_recorded(self):
         setup = (
             "import tabstop.hooks.session as session\n"
             "session.session_context = lambda *a, **k: ''\n"
         )
         out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
-        self.assertEqual((out, self.delivered()), ("", []))
+        self.assertEqual((out, self.delivered()), ("", ["sess"]))
 
     @new
     def test_stdout_a_closed_pipe_exits_zero_and_logs_the_error(self):

@@ -160,7 +160,9 @@ class Snap(Case):
     def transcript(self, session):
         return next(f for f in self.sessions if f.session == session).path
 
-    def hook_events(self, between=None, when="emit", session="sb", claimed=False, empty=False):
+    def hook_events(
+        self, between=None, when="emit", session="sb", claimed=False, empty=False, blank=False
+    ):
         """Run the real `prompt` hook and record the order of: the text write, on_emit, the
         acknowledgement and commit. Returns (events, deliver results)."""
         import json as _json
@@ -221,7 +223,7 @@ class Snap(Case):
             def delta(*a, **k):
                 rendered = real_delta(*a, **k)
                 return R.Rendered(
-                    rendered.text,
+                    "" if blank else rendered.text,
                     lambda: (events.append("emit"), rendered.on_emit and rendered.on_emit())[1],
                     lambda: (events.append("commit"), rendered.commit and rendered.commit())[1],
                 )
@@ -831,9 +833,15 @@ class Protocol(Snap):
         self.assertEqual(again.text, first)
 
     @new
-    def test_an_empty_result_prints_nothing_and_records_nothing(self):
+    def test_content_that_renders_to_empty_is_not_recorded(self):
         events, results = self.hook_events(None, empty=True)
         self.assertEqual((events, results), ([], []))
+
+    @new
+    def test_a_turn_with_nothing_new_is_recorded_and_prints_nothing(self):
+        """Nothing to show: the empty answer is complete, and the cursor moves."""
+        events, results = self.hook_events(None, blank=True)
+        self.assertEqual((events, results), (["emit", "deliver", "commit"], [True]))
 
     @new
     def test_a_lost_claim_records_nothing_on_the_prompt_path(self):
