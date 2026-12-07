@@ -233,7 +233,8 @@ def correct(db, command: str, ref: str, yes: bool = False) -> bool:
             return True
         *warning, described = text.split("\n")
         if warning and not yes:
-            say(warning[0])
+            for line in warning:
+                say(line)
         if not agreed("erase", described, yes, ", for good"):
             return True
     else:

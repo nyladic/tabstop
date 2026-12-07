@@ -95,6 +95,53 @@ class Links(SyncCase):
         body["project"]["id"] = "p1a2b3c4d"
         self.assertEqual(transfer.source_of(body), ("d", "p1a2b3c4d"))
 
+    def test_a_link_to_a_project_that_is_gone_is_refused_with_the_next_step(self):
+        import sqlite3
+
+        out = self.bundle()
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
+        db = sqlite3.connect(self.b.db_path)
+        db.execute(
+            "INSERT INTO ignored (path, at) VALUES (?, ?)",
+            (str(self.shop_b), "2026-12-06T00:00:00+00:00"),
+        )
+        db.commit()
+        db.close()
+        before = self.b.digest()
+        done = self.bring(out)
+        self.assertEqual(done.returncode, 1)
+        said = " ".join(done.stderr.split())
+        self.assertIn("linked to a project that Tabstop is not on for here", said)
+        self.assertIn("Turn Tabstop on there, or say which with --project NAME", said)
+        self.assertEqual(self.b.digest(), before)
+
+    def test_the_erase_question_names_an_accepted_rule_it_also_blanks(self):
+        import sqlite3
+
+        out = self.bundle()
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
+        suggested = self.b.sql("SELECT ref FROM peer_notes WHERE state = 'suggested'")[0][0]
+        self.b.say(self.shop_b, "Ok.\ntabstop rule: Keep the tests green")  # what accept makes
+        self.b.read()
+        accepted = self.b.sql("SELECT ref FROM note_rows WHERE type = 'rule' AND text != ''")[0][0]
+        held = self.b.sql("SELECT ref, event_ref FROM note_rows WHERE text = 'B has started'")
+        note, message = held[0]
+        db = sqlite3.connect(self.b.db_path)  # the suggestion came from a message this store holds
+        db.execute(
+            "UPDATE peer_notes SET state = 'accepted', accepted_ref = ?, event_ref = ? "
+            "WHERE ref = ?",
+            (accepted, message, suggested),
+        )
+        db.commit()
+        db.close()
+        done = self.b.run("erase", note, stdin="no\n")
+        said = " ".join((done.stdout + done.stderr).split())
+        self.assertIn("It also blanks the 1 rule you accepted from it", said)
+        self.assertIn(accepted[:6], said)
+        self.assertNotIn("Erased", said)
+
 
 class Hint(SyncCase):
     def test_the_remote_hint_never_carries_a_secret(self):
