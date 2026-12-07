@@ -179,7 +179,12 @@ def describe(item) -> tuple[str, str]:
     """(what the item is called, the command that removes it) for a message about an item."""
     kind = item.get("kind") if isinstance(item, dict) else None
     if kind == "todo":
-        return f"To-do item {item.get('id')}", "tabstop todo"
+        ident = item.get("id")
+        return f"To-do item {ident}", (
+            f"tabstop todo remove {ident}"
+            if isinstance(ident, str) and TODO_ID.match(ident)
+            else ""
+        )
     ref = item.get("ref") if isinstance(item, dict) else None
     name = {"note": "Note", "tombstone": "Erase of note", "action": "Change to note"}.get(kind)
     if name is None or not isinstance(ref, str):

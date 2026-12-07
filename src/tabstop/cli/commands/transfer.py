@@ -140,7 +140,11 @@ def export(db, options) -> None:
     except bundle.TooBig:
         fail(bundle.TOO_BIG, "Nothing was written.", code=1)
     except bundle.Invalid as refusal:
-        step = f"Run {refusal.remedy} to remove it, then export again. " if refusal.remedy else ""
+        step = (
+            f"Run {text.printable(refusal.remedy)} to remove it, then export again. "
+            if refusal.remedy
+            else ""
+        )
         fail(
             f"{text.printable(refusal.label)} cannot go in the file because {refusal.why}",
             step + "Nothing was written.",

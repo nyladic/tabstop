@@ -71,6 +71,21 @@ class UndatedNote(Export):
         self.assertIn("Nothing was written", " ".join(done.stderr.split()))
         self.assertFalse(out.exists())
 
+    def test_a_to_do_with_a_far_future_time_is_named_with_the_command_that_removes_it(self):
+        import sqlite3
+
+        self.seed_notes()
+        db = sqlite3.connect(self.a.db_path)
+        ident = db.execute("SELECT id FROM todos").fetchone()[0]
+        db.execute("UPDATE todos SET touched_at = '2999-01-01T00:00:00+00:00'")
+        db.commit()
+        db.close()
+        done, out = self.export()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"To-do item {ident}", done.stderr)
+        self.assertIn(f"tabstop todo remove {ident}", " ".join(done.stderr.split()))
+        self.assertFalse(out.exists())
+
 
 class RoundTrip(Export):
     def test_round_trip_keeps_refs_and_status(self):
@@ -387,15 +402,7 @@ class Golden(SyncCase):
             bundle.write_bytes((DATA / "golden-bundle.tsb").read_bytes())
         else:
             bundle.write_bytes(age.encrypt(self.golden(), PASSPHRASE))
-        # the frozen file names its project by the old scheme-less remote, so it is named here
-        done = self.b.run(
-            "import",
-            str(bundle),
-            "--project",
-            "elsewhere-shop",
-            stdin=PASSPHRASE + "\nyes\n",
-            real_sign=True,
-        )
+        done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n", real_sign=True)
         self.assertRan(done)
         refs = refs_of(self.b)
         self.assertEqual(refs[note_ref("state", "g1", 0)][1], "Golden state note")
