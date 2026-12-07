@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "tabstop",
-      "source": "./",
+      "source": "./plugin",
       "description": "Press Tab, see where you stopped. Hooks for the tabstop command."
     }
   ]

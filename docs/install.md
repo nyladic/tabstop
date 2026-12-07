@@ -25,7 +25,7 @@ claude plugin marketplace add nyladic/tabstop
 claude plugin install tabstop@tabstop
 ```
 
-Then run `tabstop install FOLDER` for each project, which turns the reading on and adds no hooks to your settings, because the plugin's hooks already run. Restart Claude Code. Run `/plugin` in Claude Code to see it. Third-party marketplaces are not reviewed by Anthropic, so read the plugin's two small files first, `.claude-plugin/plugin.json` and `hooks/hooks.json`.
+Then run `tabstop install FOLDER` for each project, which turns the reading on and adds no hooks to your settings, because the plugin's hooks already run. Restart Claude Code. Run `/plugin` in Claude Code to see it. Third-party marketplaces are not reviewed by Anthropic, so read the plugin's two small files first, `plugin/.claude-plugin/plugin.json` and `plugin/hooks/hooks.json`.
 
 If the `tabstop` command is missing, a new session prints one line saying so and how to install it, and every other hook stays silent. Your session starts as usual.
 

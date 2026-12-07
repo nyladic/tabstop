@@ -33,7 +33,7 @@ def package_version():
 
 class Files(unittest.TestCase):
     def test_manifest_names_tabstop_and_pins_the_package_version(self):
-        manifest = load(".claude-plugin/plugin.json")
+        manifest = load("plugin/.claude-plugin/plugin.json")
         self.assertEqual(manifest["name"], "tabstop")
         self.assertEqual(manifest["version"], package_version())
 
@@ -41,10 +41,12 @@ class Files(unittest.TestCase):
         market = load(".claude-plugin/marketplace.json")
         self.assertEqual(market["name"], "tabstop")
         self.assertTrue(market["description"])  # the real validator warns without one
-        self.assertEqual([(p["name"], p["source"]) for p in market["plugins"]], [("tabstop", "./")])
+        self.assertEqual(
+            [(p["name"], p["source"]) for p in market["plugins"]], [("tabstop", "./plugin")]
+        )
 
     def test_hooks_json_has_exactly_the_events_install_writes(self):
-        hooks = load("hooks/hooks.json")["hooks"]
+        hooks = load("plugin/hooks/hooks.json")["hooks"]
         self.assertEqual(set(hooks), set(EVENTS))
         for event, (argument, seconds) in EVENTS.items():
             with self.subTest(event=event):
@@ -55,13 +57,18 @@ class Files(unittest.TestCase):
                 self.assertIn(f"TABSTOP_VIA=plugin exec tabstop {argument}", one["command"])
 
     def test_nothing_else_ships_in_the_plugin(self):
-        for name in ("bin", "commands", "skills", "agents", ".mcp.json", "monitors"):
-            self.assertFalse((ROOT / name).exists(), name)
+        for name in ("bin", "commands", "skills", "agents", ".mcp.json", "monitors", "hooks"):
+            self.assertFalse((ROOT / name).exists(), name)  # none at the repository root either
         self.assertEqual(
-            sorted(p.name for p in (ROOT / ".claude-plugin").iterdir()),
-            ["marketplace.json", "plugin.json"],
+            [p.name for p in (ROOT / ".claude-plugin").iterdir()], ["marketplace.json"]
         )
-        self.assertEqual([p.name for p in (ROOT / "hooks").iterdir()], ["hooks.json"])
+        self.assertEqual(
+            sorted(p.name for p in (ROOT / "plugin").iterdir()), [".claude-plugin", "hooks"]
+        )
+        self.assertEqual(
+            [p.name for p in (ROOT / "plugin/.claude-plugin").iterdir()], ["plugin.json"]
+        )
+        self.assertEqual([p.name for p in (ROOT / "plugin/hooks").iterdir()], ["hooks.json"])
 
     def test_install_and_the_plugin_agree_on_events_and_timeouts(self):
         from tabstop.cli.commands import install as install_module
@@ -82,7 +89,7 @@ class Plugin(CliTest):
         self.env["HOME"] = str(self.home)
         self.bin = self.dir / "bin"
         tool_path(self.bin, False)
-        self.hooks = load("hooks/hooks.json")["hooks"]
+        self.hooks = load("plugin/hooks/hooks.json")["hooks"]
 
     def shim(self):
         """A tabstop on the path that runs this checkout, as an installed command would."""

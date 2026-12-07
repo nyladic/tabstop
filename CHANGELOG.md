@@ -6,7 +6,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- A Claude Code plugin at the repository root, with `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and `hooks/hooks.json`. Add it with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, and remove it with `claude plugin uninstall tabstop@tabstop`. Why: Claude Code can then list, install and remove the hooks itself. It ships no commands, skills, agents, MCP server or `bin/`, and it needs the `tabstop` command.
+- A Claude Code plugin in `plugin/`, with `plugin/.claude-plugin/plugin.json` and `plugin/hooks/hooks.json`, listed by `.claude-plugin/marketplace.json` at the repository root. Add it with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, and remove it with `claude plugin uninstall tabstop@tabstop`. Why: Claude Code can then list, install and remove the hooks itself. It ships no commands, skills, agents, MCP server or `bin/`, and it needs the `tabstop` command. The plugin sits in its own folder so Claude Code copies only its two small files, not the tests and docs.
 - Without the `tabstop` command, the plugin's session start prints one line saying how to install it, and its other hooks stay silent. Why: a missing command must not break a session.
 - `docs/plugin-spec.md` names each check and the test that holds it.
 

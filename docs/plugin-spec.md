@@ -6,13 +6,14 @@ What the Tabstop Claude Code plugin is, the choices behind it, and the check and
 
 Read on 7 December 2026 at code.claude.com.
 
-1. The manifest is `.claude-plugin/plugin.json`. Only `name` is required, and `version` pins a release (plugins/manifest-reference.md).
+1. The manifest is `.claude-plugin/plugin.json` inside the plugin folder. Only `name` is required, and `version` pins a release (plugins/manifest-reference.md).
 2. Hooks live in `hooks/hooks.json` as `{"type":"command","command":"..."}`, and a command on the path works (hooks.md).
 3. Installing records `enabledPlugins` in `~/.claude/settings.json` and copies the files to `~/.claude/plugins/cache`. Uninstalling removes them (plugins/loading.md, plugins/cli-reference.md).
 4. A plugin's hooks merge with hooks in settings. The same handler in both runs twice (plugins/loading.md).
 5. A marketplace is `.claude-plugin/marketplace.json` in a git repository, added with `/plugin marketplace add nyladic/tabstop`. Third-party marketplaces are not reviewed (plugins/install.md, plugins/publish.md).
 6. There is no documented way for a plugin to install a pip or uv command. The documented pattern is that the tool's own installer runs `claude plugin marketplace add` and then `claude plugin install` (plugins/publish.md, "Ship a plugin with your own tool").
 7. A plugin with `bin/` is not installed by claude.ai, so none ships.
+8. A marketplace entry may be a relative path to a folder inside the marketplace repository, written from the marketplace root. The docs say "Write a relative path string for a plugin inside the marketplace directory" and show `"source": "./plugins/my-first-plugin"` (plugin-marketplaces.md, "Add plugin entries" and "Write relative paths from the marketplace root"). Claude Code then caches that folder, which is why the plugin lives in `plugin/` and the cache holds none of our tests or docs.
 
 ## Prior art
 
@@ -20,9 +21,9 @@ Plugins that wrap a command line tool, such as the pattern in fact 6, keep the t
 
 ## What ships
 
-1. `.claude-plugin/plugin.json` with name `tabstop` and the package version.
-2. `.claude-plugin/marketplace.json` with one entry, source `./`, so the marketplace is this repository.
-3. `hooks/hooks.json` with the three events `tabstop install` writes, with the same timeouts. SessionStart runs `tabstop hook` for 15 seconds, UserPromptSubmit runs `tabstop prompt` for 5, and Stop runs `tabstop stop` for 5.
+1. `plugin/.claude-plugin/plugin.json` with name `tabstop` and the package version.
+2. `.claude-plugin/marketplace.json` at the repository root with one entry, source `./plugin`.
+3. `plugin/hooks/hooks.json` with the three events `tabstop install` writes, with the same timeouts. SessionStart runs `tabstop hook` for 15 seconds, UserPromptSubmit runs `tabstop prompt` for 5, and Stop runs `tabstop stop` for 5.
 4. No commands, skills, agents, MCP server, monitors or `bin/`.
 
 Each command is `if command -v tabstop ...; then TABSTOP_VIA=plugin exec tabstop <hook>; fi` for the shell Claude Code runs it in. The `TABSTOP_VIA=plugin` part is the one change from what install writes, and the next section says why. No wrapper file is needed.
@@ -55,7 +56,7 @@ Tabstop never runs `claude plugin`. A later `tabstop install --plugin` would be 
 | Check | Test |
 | --- | --- |
 | The manifest names `tabstop` and pins the package version | `test_manifest_names_tabstop_and_pins_the_package_version` |
-| One marketplace entry with source `./` | `test_marketplace_has_one_entry_that_is_this_repository` |
+| One marketplace entry with source `./plugin` | `test_marketplace_has_one_entry_that_is_this_repository` |
 | Exactly the three events, commands and timeouts | `test_hooks_json_has_exactly_the_events_install_writes` |
 | Install and the plugin agree on events and timeouts | `test_install_and_the_plugin_agree_on_events_and_timeouts` |
 | Nothing else ships, and no `bin/` | `test_nothing_else_ships_in_the_plugin` |
