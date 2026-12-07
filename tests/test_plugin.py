@@ -54,7 +54,7 @@ class Files(unittest.TestCase):
                 (one,) = group["hooks"]
                 self.assertEqual(one["type"], "command")
                 self.assertEqual(one["timeout"], seconds)
-                self.assertIn(f"TABSTOP_VIA=plugin exec tabstop {argument}", one["command"])
+                self.assertIn(f"exec tabstop {argument}", one["command"])
 
     def test_nothing_else_ships_in_the_plugin(self):
         for name in ("bin", "commands", "skills", "agents", ".mcp.json", "monitors", "hooks"):
@@ -153,97 +153,186 @@ class Plugin(CliTest):
 
     # never twice
 
+    def hook_input(self, session="sess-1", **more):
+        return json.dumps({"cwd": "/work/alpha", "session_id": session, **more})
+
     def test_without_the_plugin_the_settings_hook_still_runs(self):
         self.session().ai("tabstop decided: use sqlite")
         self.assertIn("use sqlite", self.context())
 
-    def test_with_the_plugin_on_the_settings_copy_is_silent_and_the_plugin_copy_speaks_once(self):
+    def test_the_second_copy_of_one_hook_is_silent_however_each_was_loaded(self):
         self.shim()
         self.session().ai("tabstop decided: use sqlite")
-        self.enable_plugin()
-        stdin = json.dumps({"cwd": "/work/alpha"})
-        settings = self.settings_hook()
-        plugin = self.plugin_hook("SessionStart", stdin)
-        self.assertEqual((settings.returncode, settings.stdout), (0, ""))
-        delivered = [r for r in (settings, plugin) if "use sqlite" in r.stdout]
-        self.assertEqual(len(delivered), 1)
-        self.assertIs(delivered[0], plugin)
+        self.run_tabstop("read")
+        stdin = self.hook_input()
+        first = self.plugin_hook("SessionStart", stdin)  # as the plugin loads it
+        second = self.settings_hook_with(stdin)  # as settings load it
+        third = self.plugin_hook("SessionStart", stdin)  # a second plugin load, --plugin-dir
+        self.assertIn("use sqlite", first.stdout)
+        for later in (second, third):
+            self.assertEqual((later.returncode, later.stdout, later.stderr), (0, "", ""))
 
-    def test_every_event_yields_to_the_plugin_not_only_the_card(self):
-        self.enable_plugin()
-        for argument in ("hook", "prompt", "stop"):
-            with self.subTest(event=argument):
-                result = self.settings_hook(argument)
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+    def settings_hook_with(self, stdin, argument="hook"):
+        return self.run_tabstop(argument, stdin=stdin)
 
-    def test_a_plugin_enabled_in_the_project_settings_also_silences_the_settings_copy(self):
+    def test_a_plugin_listed_in_any_settings_file_changes_nothing(self):
+        self.session().ai("tabstop decided: use sqlite")
         folder = self.project()
-        for name in ("settings.json", "settings.local.json"):
-            with self.subTest(file=name):
-                self.enable_plugin(folder / ".claude" / name)
-                self.session().ai("tabstop decided: use sqlite")
-                result = self.run_tabstop(
-                    "hook", stdin=json.dumps({"cwd": "/work/alpha"}), cwd=folder
-                )
-                self.assertEqual(result.stdout, "")
-                (folder / ".claude" / name).unlink()
-
-    def test_a_disabled_or_absent_plugin_never_silences_the_settings_copy(self):
-        self.session().ai("tabstop decided: use sqlite")
-        self.enable_plugin(value=False)
-        self.assertIn("use sqlite", self.context())
-        (self.claude / "settings.json").write_text("{not json")
-        self.assertIn("use sqlite", self.context())
-
-    def test_when_the_plugin_is_off_again_the_settings_copy_resumes(self):
-        self.session().ai("tabstop decided: use sqlite")
         self.enable_plugin()
-        self.assertEqual(self.settings_hook().stdout, "")
-        (self.claude / "settings.json").unlink()
-        self.assertIn("use sqlite", self.context())
+        self.enable_plugin(folder / ".claude" / "settings.json")
+        result = self.run_tabstop("hook", stdin=self.hook_input(), cwd=folder)
+        self.assertIn("use sqlite", result.stdout)  # no settings file is read to decide
 
-    def test_install_with_the_plugin_on_adds_no_hooks_and_says_why(self):
+    def test_a_different_session_or_source_speaks_again(self):
+        self.session().ai("tabstop decided: use sqlite")
+        for stdin in (
+            self.hook_input("a"),
+            self.hook_input("b"),
+            self.hook_input("b", source="compact"),
+            self.hook_input("b", source="resume"),
+        ):
+            with self.subTest(stdin=stdin):
+                self.assertIn("use sqlite", self.settings_hook_with(stdin).stdout)
+
+    def test_a_hook_without_a_usable_session_id_always_runs(self):
+        self.session().ai("tabstop decided: use sqlite")
+        for stdin in (
+            json.dumps({"cwd": "/work/alpha"}),
+            json.dumps({"cwd": "/work/alpha", "session_id": ""}),
+            json.dumps({"cwd": "/work/alpha", "session_id": 7}),
+            json.dumps(["session_id"]),
+        ):
+            for _ in range(2):
+                with self.subTest(stdin=stdin):
+                    got = self.settings_hook_with(stdin)
+                    self.assertEqual(got.returncode, 0)
+                    if stdin.startswith("{"):
+                        self.assertIn("use sqlite", got.stdout)
+
+    def test_each_prompt_is_claimed_apart_and_a_missing_prompt_id_never_silences(self):
+        self.session().ai("tabstop decided: use sqlite")
+        from tabstop.hooks import once
+
+        folder = self.dir / "claims"
+        for command in ("prompt", "stop"):
+            same = json.dumps({"session_id": "s", "prompt_id": "p1"})
+            other = json.dumps({"session_id": "s", "prompt_id": "p2"})
+            bare = json.dumps({"session_id": "s"})
+            with self.subTest(command=command):
+                self.assertFalse(once.duplicate(command, same, folder))
+                self.assertTrue(once.duplicate(command, same, folder))
+                self.assertFalse(once.duplicate(command, other, folder))
+                self.assertFalse(once.duplicate(command, bare, folder))
+                self.assertFalse(once.duplicate(command, bare, folder))
+        self.assertFalse(once.duplicate("hook", same, folder))  # another event, own claim
+
+    def test_a_claim_is_forgotten_after_the_window(self):
+        from tabstop.hooks import once
+
+        folder = self.dir / "claims"
+        stdin = json.dumps({"session_id": "s"})
+        self.assertFalse(once.duplicate("hook", stdin, folder, now=1000.0))
+        self.assertTrue(once.duplicate("hook", stdin, folder, now=1000.0 + once.WINDOW - 1))
+        later = 1000.0 + once.WINDOW + 5
+        self.assertFalse(once.duplicate("hook", stdin, folder, now=later))
+        self.assertEqual(len(list(folder.iterdir())), 1)  # the old one was pruned, not piled up
+
+    def test_many_copies_at_once_give_exactly_one_answer(self):
+        import threading
+
+        from tabstop.hooks import once
+
+        folder = self.dir / "claims"
+        stdin = json.dumps({"session_id": "s"})
+        got = []
+        gate = threading.Barrier(16)
+
+        def one():
+            gate.wait()
+            got.append(once.duplicate("hook", stdin, folder))
+
+        threads = [threading.Thread(target=one) for _ in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(got.count(False), 1)
+        self.assertEqual(got.count(True), 15)
+
+    def test_a_claim_that_cannot_be_made_runs_the_hook(self):
+        from tabstop.hooks import once
+
+        blocked = self.dir / "claims"
+        blocked.write_text("a file where the folder should be")
+        stdin = json.dumps({"session_id": "s"})
+        self.assertFalse(once.duplicate("hook", stdin, blocked))
+        self.assertFalse(once.duplicate("hook", stdin, blocked))
+        self.assertFalse(once.duplicate("hook", "{not json", blocked))
+
+    def test_the_claims_sit_beside_the_store_and_are_private(self):
+        self.session().ai("tabstop decided: use sqlite")
+        self.settings_hook_with(self.hook_input())
+        folder = self.db_path.parent / "claims"
+        self.assertTrue(folder.is_dir())
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        (one,) = list(folder.iterdir())
+        self.assertRegex(one.name, r"^[0-9a-f]{32}$")  # a hash, never the session id
+        self.assertEqual(one.read_bytes(), b"")
+
+    def test_install_writes_the_hooks_whether_or_not_the_plugin_is_on(self):
         self.enable_plugin()
         folder = self.project()
         result = self.run_tabstop("install", str(folder), tty=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((folder / ".claude" / "settings.local.json").exists())
-        self.assertIn("plugin", result.stdout)
-        self.assertNotRegex(result.stdout, r"changed\s+hooks in")
-        self.assertIn(str(folder), self.run_tabstop("folders", "--json").stdout)
+        written = json.loads((folder / ".claude" / "settings.local.json").read_text())
+        self.assertEqual(set(written["hooks"]), set(EVENTS))
+        self.assertRegex(result.stdout, r"changed\s+hooks in")
 
-    def test_install_with_the_plugin_off_still_writes_the_hooks(self):
+    def test_removing_the_plugin_leaves_an_installed_project_with_its_hooks(self):
         folder = self.project()
+        self.enable_plugin()
         self.run_tabstop("install", str(folder), tty=True)
+        (self.claude / "settings.json").unlink()  # claude plugin uninstall
         written = json.loads((folder / ".claude" / "settings.local.json").read_text())
         self.assertEqual(set(written["hooks"]), set(EVENTS))
 
-    def test_install_with_the_plugin_on_keeps_hooks_an_earlier_install_wrote(self):
+    def test_an_empty_hooks_setting_the_owner_added_survives_install_and_uninstall(self):
         folder = self.project()
-        self.run_tabstop("install", str(folder), tty=True)
-        before = (folder / ".claude" / "settings.local.json").read_text()
-        self.enable_plugin()
-        result = self.run_tabstop("install", str(folder), tty=True)
-        self.assertEqual((folder / ".claude" / "settings.local.json").read_text(), before)
-        self.assertIn("tabstop uninstall", result.stdout)
+        settings = folder / ".claude" / "settings.local.json"
+        for shape in ({"hooks": {}}, {}, {"hooks": {"Stop": []}}):
+            with self.subTest(shape=shape):
+                self.enable_plugin()
+                settings.parent.mkdir(exist_ok=True)
+                settings.write_text(json.dumps(shape))
+                self.run_tabstop("install", str(folder), tty=True)
+                (self.claude / "settings.json").unlink()
+                settings.write_text(json.dumps({"hooks": {}}))  # the owner adds it afterwards
+                self.run_tabstop("install", str(folder), tty=True)
+                self.run_tabstop("uninstall", str(folder), tty=True)
+                self.assertEqual(json.loads(settings.read_text()), {"hooks": {}})
 
-    def test_uninstall_after_a_plugin_install_leaves_no_settings_file_behind(self):
-        self.enable_plugin()
+    def test_folders_names_only_files_that_exist_and_says_nothing_of_the_plugin(self):
         folder = self.project()
+        other = self.project("other")
         self.run_tabstop("install", str(folder), tty=True)
-        result = self.run_tabstop("uninstall", str(folder), tty=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((folder / ".claude" / "settings.local.json").exists())
-        self.assertEqual(json.loads(self.run_tabstop("folders", "--json").stdout)["folders"], [])
-
-    def test_folders_reports_the_plugin_and_the_settings_hooks_together(self):
-        folder = self.project()
-        self.run_tabstop("install", str(folder), tty=True)
-        self.assertNotIn("plugin", self.run_tabstop("folders").stdout.lower())
-        self.enable_plugin()
+        self.enable_plugin(other / ".claude" / "settings.json")  # on for one project only
+        said = self.run_tabstop("install", str(other), tty=True)
+        self.assertEqual(said.returncode, 0, said.stderr)
         shown = self.run_tabstop("folders").stdout
-        self.assertIn("settings.local.json", shown)
-        self.assertRegex(shown, r"(?i)plugin is on")
+        self.assertNotIn("plugin", shown.lower())
+        listed = json.loads(self.run_tabstop("folders", "--json").stdout)["folders"]
+        self.assertTrue(listed)
+        for entry in listed:
+            for file in [entry["settings"], *entry["settings_more"]]:
+                self.assertTrue(Path(file).exists(), file)
+
+    def test_the_command_is_missing_message_names_the_version_and_both_remedies(self):
+        line = self.plugin_hook("SessionStart").stdout
+        self.assertIn("0.5.0", line)
+        self.assertRegex(line, r"(?i)\bPATH\b")
+        self.assertIn("uv tool install git+https://github.com/nyladic/tabstop", line)
+        self.assertEqual(len(line.splitlines()), 1)
+        self.assertNotIn("TABSTOP_VIA", json.dumps(self.hooks))
 
 
 class Docs(unittest.TestCase):
@@ -261,9 +350,21 @@ class Docs(unittest.TestCase):
         self.assertIn("claude plugin marketplace remove tabstop", install)
         self.assertIn(f"claude plugin uninstall {PLUGIN_ID}", self.read("docs/reference.md"))
 
-    def test_the_changelog_names_the_plugin_under_unreleased(self):
-        unreleased = self.read("CHANGELOG.md").split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-        self.assertIn("plugin", unreleased)
+    def test_the_changelog_names_the_plugin_under_the_release_that_ships_it(self):
+        section = self.read("CHANGELOG.md").split("## [0.5.0]", 1)[1].split("\n## [", 1)[0]
+        self.assertIn("plugin", section)
+
+    def test_the_release_commits_every_place_that_names_the_version(self):
+        workflow = self.read(".github/workflows/release.yml")
+        release = self.read("scripts/release.py")
+        self.assertIn("plugin/.claude-plugin/plugin.json", release)
+        self.assertRegex(workflow, r"git add [^\n]*plugin/\.claude-plugin/plugin\.json")
+
+    def test_the_release_says_0_5_0_in_every_place(self):
+        self.assertEqual(package_version(), "0.5.0")
+        self.assertEqual(load("plugin/.claude-plugin/plugin.json")["version"], "0.5.0")
+        self.assertRegex(self.read("CHANGELOG.md"), r"(?m)^## \[0\.5\.0\] - ")
+        self.assertIn('__version__ = "0.5.0"', self.read("src/tabstop/__init__.py"))
 
     def test_the_spec_names_a_test_that_exists_for_every_check(self):
         spec = self.read("docs/plugin-spec.md")

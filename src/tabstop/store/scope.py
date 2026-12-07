@@ -102,15 +102,22 @@ def record_install(
     root: str,
     empty_hooks: int = 0,
     now: datetime | None = None,
+    fresh: bool = False,
 ) -> None:
     """Remember that install changed the settings file of this folder, which is inside the project
     whose root is `root`. `empty_hooks` is a bit set: bit 0 says the file had an empty `hooks`
     setting, and bit n says the event number n of HOOK_EVENTS was an empty list, which uninstall
-    then gives back."""
+    then gives back. A later install keeps the first record, unless `fresh` says the file held
+    none of Tabstop's hooks, so this install changed it from what the owner has now."""
+    at = (now or datetime.now(timezone.utc)).isoformat()
     db.execute(
         "INSERT OR IGNORE INTO installs (folder, root, at, empty_hooks) VALUES (?, ?, ?, ?)",
-        (folder, root, (now or datetime.now(timezone.utc)).isoformat(), int(empty_hooks)),
+        (folder, root, at, int(empty_hooks)),
     )
+    if fresh:
+        db.execute(
+            "UPDATE installs SET empty_hooks = ? WHERE folder = ?", (int(empty_hooks), folder)
+        )
 
 
 # what `outputStyle` held before install, where STYLE_NULL is a key that was there and set to null

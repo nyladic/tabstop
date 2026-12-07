@@ -1,6 +1,6 @@
 {
   "name": "tabstop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Press Tab, see where you stopped. Start cards and notes for Claude Code sessions, from the tabstop command.",
   "homepage": "https://github.com/nyladic/tabstop",
   "repository": "https://github.com/nyladic/tabstop",

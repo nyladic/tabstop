@@ -1,0 +1,77 @@
+"""One answer for one hook call, however many copies of the hook Claude Code started.
+
+Claude Code runs the hooks of a plugin and the hooks in settings side by side, and gives a hook no
+way to tell where it came from, so the same hook can start twice for one event (its hooks
+reference, "Hook handler fields"). Each copy is told the same session_id, and a prompt's events
+the same prompt_id. A copy takes a claim named by those fields and the event, as a file made with
+O_EXCL, which only one process can make. The copy that makes it runs, and the rest stay silent. No
+settings file is read, so it holds for the plugin, settings hooks, and a plugin loaded by
+--plugin-dir.
+
+A claim is forgotten after WINDOW seconds, because a session starts again with the same session_id
+on resume and compact. Anything that goes wrong in here means the hook runs, never that it is lost.
+"""
+
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+
+WINDOW = 60  # seconds a claim holds; copies of one call start within a few seconds of each other
+NEEDS_PROMPT = ("prompt", "stop")  # without a prompt_id two prompts could look alike, so no claim
+
+
+def folder() -> Path:
+    """Beside the store, so a scratch store gets scratch claims."""
+    from tabstop.store.paths import default_db_path
+
+    return default_db_path().parent / "claims"
+
+
+def name(command: str, stdin: str) -> str | None:
+    """The claim's file name for this call, or None when the input does not identify it."""
+    given = json.loads(stdin)
+    if not isinstance(given, dict):
+        return None
+    fields = [given.get(key) for key in ("session_id", "prompt_id", "source", "agent_id")]
+    session, prompt, source, agent = (v if isinstance(v, str) else "" for v in fields)
+    if not session or (command in NEEDS_PROMPT and not prompt):
+        return None
+    joined = "\0".join((command, session, prompt, source, agent))
+    return hashlib.sha256(joined.encode()).hexdigest()[:32]
+
+
+def forget_old(where: Path, now: float) -> None:
+    """Remove claims past the window, so the folder stays a handful of files."""
+    for entry in os.scandir(where):
+        try:
+            if now - entry.stat().st_mtime >= WINDOW:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
+def duplicate(
+    command: str, stdin: str, where: Path | None = None, now: float | None = None
+) -> bool:
+    """True when another copy already took this call, so this one stays silent."""
+    try:
+        key = name(command, stdin)
+        if key is None:
+            return False
+        where = where or folder()
+        now = time.time() if now is None else now
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        forget_old(where, now)
+        made = where / key
+    except Exception:  # not JSON, no folder, a full disk: run the hook
+        return False
+    try:
+        os.close(os.open(made, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        os.utime(made, (now, now))
+    except FileExistsError:
+        return True
+    except OSError:
+        pass
+    return False

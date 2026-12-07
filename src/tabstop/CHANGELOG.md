@@ -2,6 +2,24 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- A Claude Code plugin in `plugin/`, with `plugin/.claude-plugin/plugin.json` and `plugin/hooks/hooks.json`, listed by `.claude-plugin/marketplace.json` at the repository root. Add it with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, and remove it with `claude plugin uninstall tabstop@tabstop`. Why: Claude Code can then list, install and remove the hooks itself. It ships no commands, skills, agents, MCP server or `bin/`, and it needs the `tabstop` command. The plugin sits in its own folder so Claude Code copies only its two small files, not the tests and docs.
+- Without the `tabstop` command, the plugin's session start prints one line saying how to install it, and its other hooks stay silent. Why: a missing command must not break a session.
+- `docs/plugin-spec.md` names each check and the test that holds it.
+
+### Changed
+
+- A hook now claims its call before it runs. Claude Code gives a hook the same session_id, prompt_id and event whichever way it was loaded, so the first copy to start runs and any other copy of that call stays silent. This holds for the plugin, for hooks in settings, and for a plugin loaded with `--plugin-dir`, and no settings file is read to decide. Claims are small files in a `claims` folder beside the store, forgotten after 60 seconds. Why: Claude Code runs a plugin's hooks and settings hooks side by side, so one event could answer twice, and guessing from `enabledPlugins` was wrong for project settings, `--plugin-dir` and older copies. A hook with no session_id, or a prompt or stop hook with no prompt_id, always runs. A copy older than 0.5.0 takes no claim, so after updating run `tabstop install FOLDER` again, which points the settings hooks at the new copy.
+- `tabstop install` writes the hooks to settings as before, with or without the plugin, and `tabstop folders` lists them. Why: stand-down is now decided when a hook runs, so removing the plugin never leaves a project without hooks, and install records only what it changed.
+- The plugin's missing-command line names version 0.5.0 or newer and both remedies, adding the folder to the PATH Claude Code uses or installing the command. Why: the command can be installed but absent from that PATH.
+
+### Fixed
+
+- The release tooling now writes and commits `plugin/.claude-plugin/plugin.json` too, so a release no longer leaves the plugin on the old version. Why: only three files were listed.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

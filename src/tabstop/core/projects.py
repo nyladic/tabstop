@@ -216,6 +216,11 @@ def has_our_hook(settings: Path) -> bool:
         hooks = jsontext.loads(settings.read_text()).get("hooks", {})
     except (OSError, ValueError, AttributeError):
         return False
+    return hooks_have_ours(hooks)
+
+
+def hooks_have_ours(hooks: object) -> bool:
+    """Say whether a settings `hooks` value holds a command Tabstop wrote."""
     if not isinstance(hooks, dict):
         return False
     for groups in hooks.values():

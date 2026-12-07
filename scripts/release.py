@@ -28,7 +28,12 @@ TITLE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?(?P<bang>!)?: \S")
 BREAKING = re.compile(r"(?m)^BREAKING[ -]CHANGE: ")
 PATCH_TYPES = {"fix", "perf", "refactor"}
 RANK = {"patch": 1, "minor": 2, "major": 3}
-FILES = ("pyproject.toml", "CHANGELOG.md", "src/tabstop/__init__.py")
+FILES = (
+    "pyproject.toml",
+    "CHANGELOG.md",
+    "src/tabstop/__init__.py",
+    "plugin/.claude-plugin/plugin.json",
+)
 EMPTY_UNRELEASED = "## [Unreleased]\n\n"
 
 

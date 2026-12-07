@@ -18,18 +18,20 @@ Install with one of them only. The hooks Tabstop adds name the Python of the cop
 
 ## As a Claude Code plugin
 
-The plugin only adds Tabstop's hooks, and Claude Code installs and removes them. It needs the `tabstop` command, so install that first with uv or pipx. Claude Code has no way to install a command for a plugin.
+The plugin only adds Tabstop's hooks, and Claude Code installs and removes them. It needs the `tabstop` command, version 0.5.0 or newer, so install that first with uv or pipx. Claude Code has no way to install a command for a plugin.
 
 ```sh
 claude plugin marketplace add nyladic/tabstop
 claude plugin install tabstop@tabstop
 ```
 
-Then run `tabstop install FOLDER` for each project, which turns the reading on and adds no hooks to your settings, because the plugin's hooks already run. Restart Claude Code. Run `/plugin` in Claude Code to see it. Third-party marketplaces are not reviewed by Anthropic, so read the plugin's two small files first, `plugin/.claude-plugin/plugin.json` and `plugin/hooks/hooks.json`.
+Then run `tabstop install FOLDER` for each project, which turns the reading on and adds the hooks to your settings as usual. Restart Claude Code. Run `/plugin` in Claude Code to see it. Third-party marketplaces are not reviewed by Anthropic, so read the plugin's two small files first, `plugin/.claude-plugin/plugin.json` and `plugin/hooks/hooks.json`.
 
-If the `tabstop` command is missing, a new session prints one line saying so and how to install it, and every other hook stays silent. Your session starts as usual.
+If the plugin and the hooks in your settings both run, only the first answers each event and the other stays silent, so nothing shows twice. Tabstop decides this when the hook runs, from the session and the event, and reads no settings file. Claude Code's own advice, when you move hooks into a plugin, is to remove the originals, and you can do that with `tabstop uninstall FOLDER`. Then the plugin is the only copy, and `tabstop install FOLDER` brings the settings hooks back if you remove the plugin.
 
-If you ran `tabstop install` before adding the plugin, the hooks in your settings stay but go silent while the plugin is on, so no hook runs twice. To remove them, run `tabstop uninstall FOLDER` and then `tabstop install FOLDER`. `tabstop folders` shows both.
+A Tabstop older than 0.5.0 cannot take part in this. If you updated, run `tabstop install FOLDER` again for each project, so the settings hooks name the new copy.
+
+If the `tabstop` command is missing from the PATH Claude Code uses, a new session prints one line saying so, and every other hook stays silent. Your session starts as usual. If tabstop is installed, add its folder to that PATH, as Command not found below says. Otherwise install it.
 
 To remove the plugin, run these two commands. Your notes and the `tabstop` command stay.
 

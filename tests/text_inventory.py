@@ -205,11 +205,6 @@ SOURCES = {
             }
         ),
     ),
-    ("config", "TABSTOP_VIA"): Source(
-        "LABEL",
-        "a configuration value, never printed as prose",
-        frozenset({"hooks/entry.py"}),
-    ),
     ("config", "TABSTOP_SNAPSHOT_TRACE"): Source(
         "LABEL",
         "a configuration value, never printed as prose",

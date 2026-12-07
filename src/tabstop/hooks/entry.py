@@ -15,6 +15,7 @@ import sys
 import threading
 
 from tabstop.cli import emit
+from tabstop.hooks import once
 
 HOOKS = {
     # command: (event, seconds before the watchdog leaves, failure sentence, timeout sentence)
@@ -98,6 +99,10 @@ def run_hook(command: str) -> None:
     dog.start()
     try:
         stdin = sys.stdin.read()
+        if once.duplicate(command, stdin):  # another copy of this call (plugin and settings) has it
+            dog.cancel()
+            ACTIVE = False
+            return
         module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
         getattr(module, command)(stdin)
     except BaseException:  # a failed import or anything the hook did not catch: never the exception
@@ -113,26 +118,11 @@ def run_hook(command: str) -> None:
     ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
 
 
-def stands_down() -> bool:
-    """A hook that settings started stays silent while the plugin is on, since the plugin's own
-    copy runs the same hook. Any trouble finding out means it runs."""
-    if os.environ.get("TABSTOP_VIA") == "plugin":
-        return False
-    try:
-        from tabstop.core import plugin
-
-        return plugin.settings_copy_stands_down()
-    except Exception:
-        return False
-
-
 def main() -> None:
     """Route hooks to the hook code and every other command to the command line."""
     arguments = sys.argv[1:]
     if len(arguments) == 1 and arguments[0] in HOOKS:
         if os.environ.get("TABSTOP_OFF") == "1":
-            return
-        if stands_down():
             return
         run_hook(arguments[0])
         return

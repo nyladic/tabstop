@@ -62,7 +62,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C release/next
           python scripts/release.py prepare >/dev/null
-          git add pyproject.toml CHANGELOG.md src/tabstop/__init__.py src/tabstop/CHANGELOG.md
+          git add pyproject.toml CHANGELOG.md src/tabstop/__init__.py src/tabstop/CHANGELOG.md plugin/.claude-plugin/plugin.json
           git commit -m "chore(release): v${version}"
           git push --force origin release/next
           python scripts/release.py notes "$version" > "$RUNNER_TEMP/notes.md"

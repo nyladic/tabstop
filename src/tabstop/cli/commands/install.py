@@ -27,8 +27,8 @@ from tabstop.cli.settings import (
     write_settings,
 )
 from tabstop.cli.target import refuse_target
-from tabstop.core import gitrun, plugin, projects, textclean
-from tabstop.core.projects import HOOK_MARK, is_inside
+from tabstop.core import gitrun, projects, textclean
+from tabstop.core.projects import HOOK_MARK, hooks_have_ours, is_inside
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
 from tabstop.store import connection, paths
@@ -70,17 +70,11 @@ def welcome(
     project: str | None = None,
     width: int = grid.MAX_WIDTH,
     extra: Sequence[tuple] = (),
-    plugin_on: bool = False,
 ) -> str:
-    """Return what `tabstop install` prints. With the plugin on, its hooks do the work, so none are
-    added to settings."""
+    """Return what `tabstop install` prints."""
     items = [
-        *(
-            [("hooks", "from the Tabstop plugin, so none were added to settings")]
-            if plugin_on
-            else [("changed", f"hooks in {settings}")]
-        ),
-        ("" if not plugin_on else "changed", f"your record in {store}"),
+        ("changed", f"hooks in {settings}"),
+        ("", f"your record in {store}"),
         ("reads", reads_text(folder, project)),
         *more_items("worktrees", list(trees)),
         ("stores", "the text of your conversations, on this computer only"),
@@ -164,33 +158,31 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     style_target = check_style(named, settings, retry) if status_style else None
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
-    plugin_on = plugin.is_on(folder)
-    hooks = settings.get("hooks", {}) if plugin_on else without_ours(settings.get("hooks", {}))
+    hooks = without_ours(settings.get("hooks", {}))
     for event, command, seconds in (
         ("SessionStart", "hook", 15),
         ("UserPromptSubmit", "prompt", 5),
         ("Stop", "stop", 5),
     ):
-        if plugin_on:
-            break  # the plugin's own hooks run these, so settings get none
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
         )
+    fresh = not hooks_have_ours(
+        settings.get("hooks")
+    )  # else an earlier install's record still holds
     was_empty = store_scope.empty_bits(settings.get("hooks"), settings.get("hooks") == {})
-    if not plugin_on:
-        settings["hooks"] = hooks
+    settings["hooks"] = hooks
     db = connection.connect()  # a store that cannot be opened is found before any file changes
     try:
         if style_target:
             write_style(style_target, named, retry)
             settings["outputStyle"] = style.STYLE_NAME
             store_scope.record_style(db, os.path.realpath(named), made, was)
-        if not plugin_on or style_target:  # the plugin's hooks need no settings file
-            write_settings(target, settings, folder, retry)
+        write_settings(target, settings, folder, retry)
         root = store_scope.add_scope(db, folder)
         if folder:
-            store_scope.record_install(db, os.path.realpath(folder), root, was_empty)
+            store_scope.record_install(db, os.path.realpath(folder), root, was_empty, fresh=fresh)
     finally:
         db.close()
     from tabstop.hooks.guard import SELF
@@ -206,30 +198,12 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
         text.printable(text.tilde(root)),
         screen_width(),
         [*([] if codex_too else codex_items(codex)), *([STYLE_ROW] if status_style else [])],
-        plugin_on,
     )
     lines = screen.split("\n")
     hint = ""
     if not shutil.which("tabstop"):
         hint = f"tabstop is not a command in this terminal yet, so run it as {real_command()}"
-    notes = [hint] if hint else []
-    if plugin_on and has_hooks(settings):
-        shown = text.printable(text.tilde(str(path)))
-        said = OLD_HOOKS.format(path=shown, folder=command_path(named))
-        notes.append("\n".join(grid.wrapped(said, screen_width())))
-    emit.line("\n".join([*lines, *notes]))
-
-
-OLD_HOOKS = (
-    "Hooks from an earlier install stay in {path} and stay silent while the plugin is on. "
-    "To remove them, run tabstop uninstall {folder} and then tabstop install {folder}."
-)
-
-
-def has_hooks(settings: dict) -> bool:
-    """Whether settings still hold Tabstop's own hooks."""
-    hooks = settings.get("hooks", {})
-    return without_ours(hooks) != hooks
+    emit.line("\n".join([*lines, *([hint] if hint else [])]))
 
 
 def codex_items(codex) -> list[tuple]:

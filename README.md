@@ -25,7 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run this next.
+To add the Claude Code plugin, which Claude Code can remove again, run this next. It needs the command above.
 
 ```sh
 claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop
@@ -39,7 +39,7 @@ claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@t
    tabstop install PROJECT-FOLDER
    ```
 
-2. Restart Claude Code. With the plugin on, `tabstop install` adds no hooks to your settings. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
+2. Restart Claude Code. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
 3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project.
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)

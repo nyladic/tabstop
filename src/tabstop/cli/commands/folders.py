@@ -3,17 +3,12 @@
 from tabstop.cli import emit
 from tabstop.cli.output import screen_width, show_json, styler
 from tabstop.cli.settings import settings_path
-from tabstop.core import plugin, projects, textclean
+from tabstop.core import projects, textclean
 from tabstop.render import grid, text
 from tabstop.store import connection
 from tabstop.store import scope as store_scope
 
 NONE = "No folders are on. To turn one on, run tabstop install <folder>."
-PLUGIN_ON = (
-    "The Tabstop plugin is on, so its hooks run in every folder above. Hooks listed in a "
-    "settings file stay silent while it is on. To turn the plugin off, run claude plugin "
-    "uninstall tabstop@tabstop."
-)
 EVERY = (
     "The every-project install is on, so Tabstop reads every project except the ones you ignore. "
     "To turn it off, run tabstop uninstall --global."
@@ -102,8 +97,6 @@ def folders(as_json: bool, everything: bool = False) -> None:
         emit.line("\n".join(grid.wrapped(EVERY if every else NONE, screen_width())))
     else:
         text_ = screen(found, everything)
-        if plugin.is_on():
-            text_ += "\n\n" + "\n".join(grid.wrapped(PLUGIN_ON, screen_width()))
         if every:
             text_ += "\n\n" + "\n".join(grid.wrapped(EVERY, screen_width()))
         emit.line(text_)
