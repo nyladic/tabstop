@@ -555,9 +555,9 @@ class Protocol(Snap):
         events, results = self.hook_events(bump, when="emit")
         self.assertEqual(
             events,
-            ["emit", "deliver", "write"],
-            "on_emit run, the acknowledgement attempted and refused, commit never called, then the "
-            "text written",
+            ["write", "emit", "deliver"],
+            "text written, on_emit run, the acknowledgement attempted and refused, commit never "
+            "called",
         )
         self.assertEqual(results, [False])
         self.assertEqual(self.delivered("sb"), 0, "nothing recorded as delivered")
@@ -830,12 +830,12 @@ class Protocol(Snap):
     @new
     def test_callback_boundaries(
         self,
-    ):  # on_emit, acknowledgement, commit, write in that order; commit never after a refusal
+    ):  # write, on_emit, acknowledgement, commit in that order; commit never after a refusal
         events, results = self.hook_events(None)
         self.assertEqual(
             events,
-            ["emit", "deliver", "commit", "write"],
-            "on_emit, then the acknowledgement, then commit, then the text written",
+            ["write", "emit", "deliver", "commit"],
+            "text written, then on_emit, then the acknowledgement, then commit",
         )
         self.assertEqual(results, [True])
 
@@ -848,7 +848,7 @@ class Protocol(Snap):
 
         events, results = self.hook_events(bump, when="emit")
         self.assertEqual(
-            events, ["emit", "deliver", "write"], "commit is not called when deliver refuses"
+            events, ["write", "emit", "deliver"], "commit is not called when deliver refuses"
         )
 
 

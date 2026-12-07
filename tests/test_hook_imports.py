@@ -224,9 +224,9 @@ class Imports(Child):
     # | case                        | expected                                                   |
     # | normal exit                 | status 0 by os._exit, nothing alive, no log line           |
     # | exception in the work       | one fixed sentence, a log line, status 0                   |
-    # | SIGTERM before the record   | killed by SIGTERM, nothing printed, no record              |
-    # | SIGTERM after the record    | killed by SIGTERM, nothing printed, the record exists      |
-    # | the record vs the print     | the delivery row exists when the answer is printed         |
+    # | SIGTERM before the print    | killed by SIGTERM, nothing printed, no record (repeats)    |
+    # | SIGTERM after print, before the record | killed, answer printed, no record (repeats)     |
+    # | the print vs the record     | no row at the print; the row follows it                    |
     # | stdout a closed pipe        | status 0, the BrokenPipeError is in the log                |
     # | stdout a full pipe          | no exit of its own; SIGTERM ends it with the default action|
     # | flush error                 | status 0, each failing stream has its own log line         |
@@ -262,8 +262,9 @@ class Imports(Child):
         return {"cwd": str(self.dir), "session_id": "sess", "transcript_path": ""}
 
     @new
-    def test_the_record_exists_when_the_answer_is_printed(self):
-        """Order, not waiting: the delivery row is read at the instant the answer is printed."""
+    def test_the_record_follows_the_print_with_no_wait(self):
+        """Order, not waiting: the delivery row is read at the instant the answer is printed, and
+        exists once the hook has ended."""
         seen = self.dir / "seen"
         setup = (
             "import tabstop.hooks.guard as guard\n"
@@ -278,24 +279,11 @@ class Imports(Child):
         )
         out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
         self.assertTrue(out, "the card was printed")
-        self.assertEqual(seen.read_text(), "1", "the record was written before the print")
+        self.assertEqual(seen.read_text(), "0", "the print comes first")
+        self.assertEqual(self.delivered(), ["sess"], "and the record follows it")
 
     @new
-    def test_sigterm_before_the_record_prints_nothing_and_records_nothing(self):
-        setup = (
-            "import signal, tabstop.store.meta as meta\n"
-            "def deliver(*a, **k):\n"
-            "    os.kill(os.getpid(), signal.SIGTERM)\n"
-            "    import time; time.sleep(10)\n"
-            "meta.deliver = deliver\n"
-        )
-        out, _, info = self.run_hook("hook", setup, data=self.session_data())
-        self.assertEqual((out, info["returncode"]), ("", -15))
-        self.assertEqual(self.delivered(), [])
-
-    @new
-    def test_sigterm_after_the_record_before_the_print_loses_only_the_print(self):
-        """Accepted and documented: the record exists and the answer was never printed."""
+    def test_sigterm_before_the_print_prints_nothing_and_records_nothing(self):
         setup = (
             "import signal, tabstop.hooks.guard as guard\n"
             "def say(dog, line):\n"
@@ -305,7 +293,23 @@ class Imports(Child):
         )
         out, _, info = self.run_hook("hook", setup, data=self.session_data())
         self.assertEqual((out, info["returncode"]), ("", -15))
-        self.assertEqual(self.delivered(), ["sess"])
+        self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_sigterm_between_the_print_and_the_record_repeats_the_answer(self):
+        """Accepted and documented: the answer was printed and no record exists, so the next turn
+        shows it again, never the reverse."""
+        setup = (
+            "import signal, tabstop.store.meta as meta\n"
+            "def deliver(*a, **k):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    import time; time.sleep(10)\n"
+            "meta.deliver = deliver\n"
+        )
+        out, _, info = self.run_hook("hook", setup, data=self.session_data())
+        self.assertTrue(out, "the answer was printed")
+        self.assertEqual(info["returncode"], -15)
+        self.assertEqual(self.delivered(), [])
 
     @new
     def test_stdout_a_closed_pipe_exits_zero_and_logs_the_error(self):

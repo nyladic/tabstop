@@ -239,10 +239,10 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
             )
         return ""
     context = delivery.text
-    # A closed folder acknowledges nothing, as on the prompt path. The record comes before the
-    # print, so a kill never leaves printed text without its record.
-    acknowledge(db, session if gate.get("open") else "", delivery)
     if context:
         dog.say(hook_json("SessionStart", context))
         said.append(1)
+    # A closed folder acknowledges nothing, as on the prompt path. The record follows the print at
+    # once; a kill between them repeats the answer on the next turn.
+    acknowledge(db, session if gate.get("open") else "", delivery)
     return context
