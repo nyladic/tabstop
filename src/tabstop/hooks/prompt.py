@@ -266,7 +266,8 @@ def prompt_context(
 
 
 def prompt(stdin: str) -> None:
-    """Add what is new since this session's previous turn, and nothing at all when nothing is."""
+    """Add what is new since this session's previous turn. With nothing new it adds only a notice
+    still to show or the background-read line, and otherwise nothing."""
     began = time.monotonic()
     deadline, hard = began + PROMPT_SECONDS, began + PROMPT_HARD_SECONDS
     dog = Watchdog(
