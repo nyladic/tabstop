@@ -17,7 +17,7 @@ import unittest
 from synckit import note_item
 from tabstop.core.notes import note_ref
 from tabstop.core.projects import project_id
-from tabstop.store import batch, checkpoint, connection, migrations, states
+from tabstop.store import actions, batch, checkpoint, connection, migrations, peer, states
 from tabstop.store.errors import SchemaMismatch
 from tabstop.sync import importing, items
 from tabstop.sync.bundle import Refused
@@ -305,11 +305,9 @@ def _without_check(sql):
 
 class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
     def assert_exact(self, db):
-        for table, (columns, indexes, check) in migrations.FINAL_SHAPES.items():
-            found = migrations.shape_of(db, table)
-            self.assertEqual(found[0], columns, table)
-            self.assertEqual(found[1], indexes, table)
-            self.assertEqual(check in found[2] if check else True, True, table)
+        for table, shape in migrations.FINAL_SHAPES.items():
+            self.assertEqual(migrations.shape_of(db, table), shape, table)
+        self.assertFalse(migrations.has_trigger_on_sync_tables(db))
 
     def test_a_new_store_matches_them_exactly(self):
         self.assert_exact(fresh_17())
@@ -328,6 +326,186 @@ class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
         self.addCleanup(db.close)
         self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)
         self.assert_exact(db)
+
+    def test_the_literal_says_what_a_reader_of_it_expects(self):
+        # written out here, not read from the code: the table that holds a suggestion's message
+        sql, indexes, keys = migrations.FINAL_SHAPES["peer_notes"]
+        self.assertTrue(sql.endswith("event_ref TEXT NOT NULL)"))
+        self.assertEqual(set(indexes), {"peer_notes_ref", "peer_notes_event"})
+        self.assertEqual(keys, ("sqlite_autoindex_peer_notes_1",))
+
+
+class AnExtraRuleOnAnOtherwiseFinalTableIsRefused(unittest.TestCase):
+    def refused(self, db):
+        with self.assertRaises(SchemaMismatch):
+            migrations.refuse_development_shape(db, 17)
+
+    def test_an_added_check_that_rejects_every_insert(self):
+        db = fresh_17()
+        rebuilt(db, "peer_notes", lambda sql: sql[:-1] + ", CHECK (0))")
+        self.refused(db)
+
+    def test_an_index_made_partial(self):
+        db = fresh_17()
+        db.execute("DROP INDEX peer_notes_ref")
+        db.execute("CREATE INDEX peer_notes_ref ON peer_notes (ref) WHERE state = 'stored'")
+        self.refused(db)
+
+    def test_an_index_with_another_collation(self):
+        db = fresh_17()
+        db.execute("DROP INDEX peer_notes_event")
+        db.execute("CREATE INDEX peer_notes_event ON peer_notes (event_ref COLLATE NOCASE)")
+        self.refused(db)
+
+    def test_a_column_with_another_collation(self):
+        db = fresh_17()
+        rebuilt(db, "erased_messages", lambda sql: sql.replace("TEXT", "TEXT COLLATE NOCASE", 1))
+        self.refused(db)
+
+    def test_a_trigger_on_a_sync_table(self):
+        db = fresh_17()
+        db.execute(
+            "CREATE TRIGGER no_more BEFORE INSERT ON erased_notes BEGIN "
+            "SELECT RAISE(ABORT, 'no'); END"
+        )
+        self.refused(db)
+
+
+class AnHlcTheStoreCannotHoldIsRefusedCleanly(unittest.TestCase):
+    def tombstone_with(self, hlc):
+        item = tombstone_item(note_item("sender", EVENT, "decided", "Fine", position=0))
+        item["hlc"] = hlc
+        return item
+
+    def test_a_part_of_two_to_the_hundred_is_refused_and_nothing_is_written(self):
+        db = memory_db()
+        for hlc in ([2**100, 0, "sender"], [1800000000000, 2**100, "sender"]):
+            with self.subTest(hlc=hlc), self.assertRaises(Refused):
+                importing.check_item(self.tombstone_with(hlc))
+            with self.assertRaises(Refused):
+                bring(db, [self.tombstone_with(hlc)])
+        self.assertEqual(column(db, "SELECT key FROM erased_notes"), [])
+
+    def test_the_edges_of_what_a_column_holds(self):
+        for hlc in ([-1, 0, "sender"], [0, -1, "sender"], [2**63, 0, "sender"]):
+            with self.subTest(hlc=hlc), self.assertRaises(Refused):
+                importing.check_item(self.tombstone_with(hlc))
+        for hlc in ([0, 0, "sender"], [2**63 - 1, 2**63 - 1, "sender"]):
+            with self.subTest(hlc=hlc):
+                importing.check_item(self.tombstone_with(hlc))
+                db = memory_db()
+                bring(db, [self.tombstone_with(hlc)])
+                self.assertEqual(len(column(db, "SELECT key FROM erased_notes")), 1)
+
+
+class AnExportIsOnlyWrittenIfItCanBeOpened(unittest.TestCase):
+    def setUp(self):
+        from tabstop.sync import bundle, cipher
+
+        try:
+            cipher.get()
+        except cipher.Unavailable:
+            self.skipTest("no real age module")
+        self.bundle = bundle
+
+    def encode(self, items):
+        return self.bundle.encode(items, {"remote": "", "name": "n"}, DEVICE, "pass-phrase-x")
+
+    def test_more_items_than_an_import_reads_are_refused_before_any_bytes(self):
+        from unittest import mock
+
+        with mock.patch.object(self.bundle, "MAX_ITEMS", 2):
+            with self.assertRaises(self.bundle.TooBig):
+                self.encode([{}, {}, {}])
+            self.encode([{}, {}])
+
+    def test_a_body_over_the_plaintext_cap_is_refused(self):
+        from unittest import mock
+
+        with (
+            mock.patch.object(self.bundle, "MAX_BYTES", 600),
+            self.assertRaises(self.bundle.TooBig),
+        ):
+            self.encode([{"text": "x" * 700}])
+
+    def test_a_file_over_the_file_cap_is_refused_though_its_body_fits(self):
+        from unittest import mock
+
+        with (
+            mock.patch.object(self.bundle, "MAX_FILE_BYTES", 100),
+            self.assertRaises(self.bundle.TooBig),
+        ):
+            self.encode([])
+
+    def test_the_file_cap_leaves_room_for_the_encryption_around_a_full_body(self):
+        # age adds under 17 KiB to 64 MiB (a 16-byte tag on each 64 KiB chunk, plus a header)
+        room = self.bundle.MAX_FILE_BYTES - self.bundle.MAX_BYTES
+        self.assertGreaterEqual(room, 16 * 1024 + 4096)
+
+    def test_the_command_reads_as_many_bytes_as_an_export_may_write(self):
+        import inspect
+
+        from tabstop.cli.commands import transfer
+
+        self.assertIn("MAX_FILE_BYTES + 1", inspect.getsource(transfer.decode_file))
+        self.assertIn("bundle.TooBig", inspect.getsource(transfer.export))
+
+
+class AcceptingChecksTheSuggestionAgainInTheWriteTransaction(unittest.TestCase):
+    def accept_while(self, between):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import transfer
+
+        db = memory_db()
+        here = project_id(HERE_ROOT)
+        rule = note_item("sender", "pending-message", "rule", "Always run the linter", position=0)
+        peer.suggest_rule(db, here, rule, RECEIVED)
+
+        def agreed(*_args, **_kwargs):
+            between(db, rule)
+            return True
+
+        with (
+            mock.patch.object(transfer, "agreed", agreed),
+            mock.patch.object(transfer.views, "view", lambda *_a: None),
+            mock.patch.object(transfer.views, "visible_roots", lambda *_a: [(here, HERE_ROOT)]),
+            mock.patch.object(transfer, "say", lambda *_a, **_k: None),
+        ):
+            options = SimpleNamespace(id=rule["ref"], yes=False)
+            try:
+                transfer.accept(db, options)
+                ended = None
+            except SystemExit as stopped:
+                ended = stopped.code
+        return db, rule, ended
+
+    def test_a_rule_erased_while_the_question_was_open_is_not_added(self):
+        def erase(db, rule):
+            actions.record_action(db, rule["ref"], "erase", admitted=True)
+            actions.scrub(db, rule["ref"])
+
+        db, _rule, ended = self.accept_while(erase)
+        self.assertEqual(ended, 2)
+        self.assertEqual(column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [])
+        self.assertEqual(column(db, "SELECT state FROM peer_notes"), ["suggested"])
+
+    def test_a_rule_whose_message_an_erase_scrubbed_is_not_added(self):
+        def erase(db, _rule):
+            db.execute("INSERT INTO erased_messages (event_ref) VALUES ('pending-message')")
+
+        db, _rule, ended = self.accept_while(erase)
+        self.assertEqual(ended, 2)
+        self.assertEqual(column(db, "SELECT 1 FROM note_rows WHERE type = 'rule'"), [])
+
+    def test_an_untouched_rule_is_still_accepted(self):
+        db, rule, ended = self.accept_while(lambda *_args: None)
+        self.assertIsNone(ended)
+        self.assertEqual(column(db, "SELECT state FROM peer_notes"), ["accepted"])
+        self.assertEqual(
+            column(db, "SELECT text FROM note_rows WHERE type = 'rule'"), [rule["text"]]
+        )
 
 
 class ADevelopmentStoreIsRefused(unittest.TestCase):

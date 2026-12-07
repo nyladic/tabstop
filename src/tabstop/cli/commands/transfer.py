@@ -137,6 +137,8 @@ def export(db, options) -> None:
         missing()
     except age.AgeError:
         fail("Tabstop could not encrypt the file", NOTHING, code=1)
+    except bundle.TooBig:
+        fail(bundle.TOO_BIG, "Nothing was written.", code=1)
     write_file(path, data, options.overwrite)
     say(f"Exported {text.printable(where.name)} to {text.home_path(os.path.abspath(path))}.")
     say(
@@ -169,7 +171,7 @@ def decode_file(options):
     """The checked body of the file, or an end with the fixed sentence."""
     try:
         with open(options.file, "rb") as file:
-            data = file.read(bundle.MAX_BYTES + 1)
+            data = file.read(bundle.MAX_FILE_BYTES + 1)
     except OSError:
         fail("Tabstop cannot read that file", NOTHING, code=1)
     secret = (
@@ -328,6 +330,13 @@ def accept(db, options) -> None:
     if not agreed("accept", described, options.yes):
         return
     with writing(db):
+        # the person's yes was for the text shown: an erase since then, or any change, ends it
+        if not peer.still_suggested(db, row):
+            fail(
+                "That rule was erased or changed while you were deciding",
+                "Nothing was added. Run tabstop rules to see what is left.",
+                code=2,
+            )
         addnote.record(db, root, "rule", clean, todorules.who(), datetime.now(timezone.utc))
         peer.mark_accepted(db, row["ref"], row["project"])
     say(f"Accepted rule {row['ref']}. It is now one of this project's own rules.")

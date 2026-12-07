@@ -268,19 +268,40 @@ def holds_anything(db: sqlite3.Connection, ref: str) -> bool:
     ).fetchone() is not None or runs_module().holds(db, ref)
 
 
-def scrub(db: sqlite3.Connection, ref: str) -> None:
-    """Blank the text of a note, its source message, every note written in that message and what
-    was derived from them."""
-    sources = db.execute(
-        "SELECT DISTINCT event_ref FROM note_rows WHERE ref = ?", (ref,)
-    ).fetchall()
-    event_refs = {row["event_ref"] for row in sources} | {ref}
-    event_refs |= {  # a suggestion keeps its message only in peer_notes
+def scrub_targets(db: sqlite3.Connection, ref: str) -> set[str]:
+    """The IDs `scrub` of `ref` works on: the ID itself and every message a note of that ID was
+    written in, in notes and in suggestions. The only place that decides it."""
+    found = {ref}
+    found |= {
+        row["event_ref"]
+        for row in db.execute("SELECT DISTINCT event_ref FROM note_rows WHERE ref = ?", (ref,))
+    }
+    found |= {  # a suggestion keeps its message only in peer_notes
         row["event_ref"]
         for row in db.execute(
             "SELECT DISTINCT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''", (ref,)
         )
     }
+    return found
+
+
+def scrub_closure(db: sqlite3.Connection, refs: set[str]) -> set[str]:
+    """Everything scrubbing these IDs can reach, however many hops: an ID that is also the ID of
+    a note leads on to that note's messages. A fixed point of `scrub_targets` over finite rows, so
+    it always ends, and scrubbing any member works on a subset of it."""
+    reached = set(refs)
+    waiting = list(refs)
+    while waiting:
+        for one in scrub_targets(db, waiting.pop()) - reached:
+            reached.add(one)
+            waiting.append(one)
+    return reached
+
+
+def scrub(db: sqlite3.Connection, ref: str) -> None:
+    """Blank the text of a note, its source message, every note written in that message and what
+    was derived from them."""
+    event_refs = scrub_targets(db, ref)
     drop_reports(db, event_refs)
     for event_ref in event_refs:  # kept, so no later bundle brings the message back
         db.execute("INSERT OR IGNORE INTO erased_messages (event_ref) VALUES (?)", (event_ref,))

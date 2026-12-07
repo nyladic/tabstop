@@ -13,7 +13,7 @@ from unittest import mock
 
 from synckit import note_item
 from tabstop.core.projects import project_id
-from tabstop.store import migrations, peer
+from tabstop.store import actions, migrations, peer
 from tabstop.sync import importing
 from tabstop.sync.bundle import Refused
 from tabstop.sync.importing import check_item
@@ -374,6 +374,43 @@ class AReportOfAnotherProjectInASharedTurn(unittest.TestCase):
         erased = note_item("sender", "message-ours", "decided", "x", position=0)
         bring(db, [erased, tombstone_item(erased)])
         self.assertEqual(column(db, "SELECT id FROM reports"), [])
+
+
+class AChainedReferenceIsFollowedToItsEnd(unittest.TestCase):
+    def test_a_message_that_is_also_a_local_suggestions_id_does_not_reach_a_shared_message(self):
+        db = memory_db()
+        here, other = project_id(HERE_ROOT), project_id(OTHER_ROOT)
+        mine = note_item(
+            "elsewhere", "chain-shared-message", "rule", "Always run the linter", position=0
+        )
+        theirs = note_item(
+            "elsewhere", "chain-shared-message", "rule", "Never skip review", position=1
+        )
+        peer.suggest_rule(db, here, mine, RECEIVED)
+        peer.suggest_rule(db, other, theirs, RECEIVED)
+        # the tombstone's message ID is this project's suggestion's own ID, so scrubbing that
+        # message goes on to the message the suggestion was written in, which the other project
+        # shares
+        erased = note_item("sender", mine["ref"], "decided", "x", position=0)
+        plan = bring(db, [erased, tombstone_item(erased)])
+        self.assertGreaterEqual(plan.foreign, 1)
+        self.assertEqual(
+            column(db, "SELECT text FROM peer_notes WHERE project = ?", other),
+            ["Never skip review"],
+        )
+        self.assertEqual(column(db, "SELECT event_ref FROM erased_messages"), [])
+
+    def test_the_closure_holds_every_hop_and_scrubbing_any_member_stays_inside_it(self):
+        db = memory_db()
+        here = project_id(HERE_ROOT)
+        first = note_item("elsewhere", "hop-b", "rule", "one", position=0)
+        second = note_item("elsewhere", first["ref"], "rule", "two", position=0)
+        peer.suggest_rule(db, here, first, RECEIVED)
+        peer.suggest_rule(db, here, second, RECEIVED)
+        reached = actions.scrub_closure(db, {second["ref"]})
+        self.assertEqual(reached, {second["ref"], first["ref"], "hop-b"})
+        for one in reached:
+            self.assertLessEqual(actions.scrub_targets(db, one), reached)
 
 
 if __name__ == "__main__":

@@ -167,6 +167,24 @@ def update_todo(db: sqlite3.Connection, project: str, item: dict) -> None:
     )
 
 
+def still_suggested(db: sqlite3.Connection, seen) -> bool:
+    """Whether a suggestion read earlier is still the same, unerased, suggested rule. Read inside
+    the write transaction that would accept it: an erase that came in between blanks its text and
+    records its message and note as erased."""
+    from .states import erased_sources, message_erased
+
+    now = db.execute(
+        "SELECT * FROM peer_notes WHERE key = ? AND state = 'suggested' AND text != ''",
+        (seen["key"],),
+    ).fetchone()
+    return (
+        now is not None
+        and now["text"] == seen["text"]
+        and now["ref"] not in erased_sources(db)
+        and not message_erased(db, now["event_ref"])
+    )
+
+
 def mark_accepted(db: sqlite3.Connection, ref: str, project: str) -> None:
     db.execute(
         "UPDATE peer_notes SET state = 'accepted' WHERE ref = ? AND project = ? "

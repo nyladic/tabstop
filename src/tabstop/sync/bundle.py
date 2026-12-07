@@ -15,9 +15,14 @@ FORMAT = "tabstop-bundle"
 VERSION = 1
 MAX_ITEMS = 100_000
 MAX_BYTES = 64 * 1024 * 1024
+# the largest encrypted file: the plaintext cap plus room for age's header and its tag on every
+# 64 KiB chunk. A file over it is neither written nor read, so what export says it made can be
+# opened.
+MAX_FILE_BYTES = MAX_BYTES + 1024 * 1024
 FIELDS = ("format", "v", "created", "device", "project", "items", "sig")
 
 CANNOT_OPEN = "That file cannot be opened"
+TOO_BIG = "This project has more than one file can hold"
 HEAVY = "That file asks for more work than Tabstop will do to open it (work factor above 2^20)"
 NEWER = "That file was made by a newer Tabstop"
 
@@ -28,6 +33,10 @@ class Refused(Exception):
 
 class TooHeavy(Refused):
     """The file asks for a work factor above the cap."""
+
+
+class TooBig(Refused):
+    """The items, as a file, are more than a file of this version can hold."""
 
 
 class Newer(Refused):
@@ -53,10 +62,18 @@ def encode(items: list, project: dict, device: Device, passphrase: str) -> bytes
         "project": project,
         "items": items,
     }
+    if len(items) > MAX_ITEMS:
+        raise TooBig
     body["sig"] = base64.b64encode(
         signing.get().sign(device.signing_seed, canonical(body))
     ).decode()
-    return cipher.get().encrypt(canonical(body) + b"\n", passphrase, log_n=cipher.WRITE_LOG_N)
+    plain = canonical(body) + b"\n"
+    if len(plain) > MAX_BYTES:
+        raise TooBig
+    data = cipher.get().encrypt(plain, passphrase, log_n=cipher.WRITE_LOG_N)
+    if len(data) > MAX_FILE_BYTES:
+        raise TooBig
+    return data
 
 
 def decode(data: bytes, passphrase: str) -> dict:
@@ -64,6 +81,8 @@ def decode(data: bytes, passphrase: str) -> dict:
     passphrase, any damaged or cut byte, a work factor above the cap or a signature that does not
     match."""
     age = cipher.get()
+    if len(data) > MAX_FILE_BYTES:
+        raise Refused
     try:
         plain = age.decrypt(data, passphrase, max_log_n=cipher.MAX_LOG_N)
     except age.WorkFactorTooHigh:

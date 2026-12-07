@@ -359,108 +359,104 @@ def migrate(db: sqlite3.Connection) -> int:
     return version
 
 
-def _col(name, kind="TEXT", notnull=1, default=None, pk=0):
-    return (name, kind, notnull, default, pk)
-
-
-# The one final shape of each sync table, written out and never computed from a store: the columns
-# as PRAGMA table_info gives them (name, type, not null, default, primary key) and the indexes as
-# PRAGMA index_list gives them ((columns), unique). A store that claims schema 16 or 17 and holds
-# any of these in another shape was made by a development build. A test holds this literal to what
-# a new store and an upgraded one really make, so it cannot drift from the migrations.
+# The one final shape of each sync table, written out and never computed from a store: its CREATE
+# statement, each named index's CREATE statement, and the names of the indexes SQLite makes for its
+# keys, all with runs of whitespace as one space. Comparing the statements compares everything they
+# say (types, defaults, constraints, collation, partial-index conditions), so nothing is left to a
+# list of properties. A store that claims schema 16 or 17 and holds any of these in another form,
+# or any trigger on them, was made by a development build. A test holds this literal to what a new
+# store and an upgraded one really make, so it cannot drift from the migrations.
 FINAL_SHAPES = {
     "peer_notes": (
         (
-            _col("key", notnull=0, pk=1),
-            _col("ref"),
-            _col("project"),
-            _col("named", default="''"),
-            _col("type"),
-            _col("text", default="''"),
-            _col("target", default="''"),
-            _col("target_key", default="''"),
-            _col("at"),
-            _col("origin_device"),
-            _col("origin_tool"),
-            _col("origin_session"),
-            _col("received_at"),
-            _col("state"),
-            _col("event_ref"),
+            "CREATE TABLE peer_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, project TEXT NOT "
+            "NULL, named TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, text TEXT NOT NULL DEFAULT"
+            " '', target TEXT NOT NULL DEFAULT '', target_key TEXT NOT NULL DEFAULT '', at TEXT "
+            "NOT NULL, origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, origin_session "
+            "TEXT NOT NULL, received_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN "
+            "('stored', 'suggested', 'accepted')), event_ref TEXT NOT NULL)"
         ),
-        frozenset({(("key",), 1), (("ref",), 0), (("event_ref",), 0)}),
-        "CHECK (state IN ('stored', 'suggested', 'accepted'))",
+        {
+            "peer_notes_ref": ("CREATE INDEX peer_notes_ref ON peer_notes (ref)"),
+            "peer_notes_event": ("CREATE INDEX peer_notes_event ON peer_notes (event_ref)"),
+        },
+        ("sqlite_autoindex_peer_notes_1",),
     ),
     "peer_todos": (
         (
-            _col("id", notnull=0, pk=1),
-            _col("origin_device"),
-            _col("received_at"),
+            "CREATE TABLE peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
+            "received_at TEXT NOT NULL)"
         ),
-        frozenset({(("id",), 1)}),
-        "",
+        {},
+        ("sqlite_autoindex_peer_todos_1",),
     ),
     "erased_messages": (
-        (_col("event_ref", notnull=0, pk=1),),
-        frozenset({(("event_ref",), 1)}),
-        "",
+        ("CREATE TABLE erased_messages (event_ref TEXT PRIMARY KEY)"),
+        {},
+        ("sqlite_autoindex_erased_messages_1",),
     ),
     "erased_notes": (
         (
-            _col("key", notnull=0, pk=1),
-            _col("ref"),
-            _col("event_ref"),
-            _col("position", "INTEGER"),
-            _col("project"),
-            _col("hlc_ms", "INTEGER"),
-            _col("origin_device"),
-            _col("origin_tool"),
-            _col("origin_session"),
+            "CREATE TABLE erased_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, event_ref TEXT "
+            "NOT NULL, position INTEGER NOT NULL, project TEXT NOT NULL, hlc_ms INTEGER NOT NULL,"
+            " origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, origin_session TEXT NOT "
+            "NULL)"
         ),
-        frozenset({(("key",), 1)}),
-        "",
+        {},
+        ("sqlite_autoindex_erased_notes_1",),
     ),
 }
 
 
 def shape_of(db: sqlite3.Connection, table: str) -> tuple:
-    """What a table's columns, indexes and check constraint really are, in FINAL_SHAPES's form."""
-    columns = tuple(
-        (row["name"], row["type"], row["notnull"], row["dflt_value"], row["pk"])
-        for row in db.execute(f"PRAGMA table_info({table})")
-    )
-    indexes = frozenset(
-        (
-            tuple(col["name"] for col in db.execute(f"PRAGMA index_info({one['name']})")),
-            one["unique"],
-        )
-        for one in db.execute(f"PRAGMA index_list({table})")
-    )
+    """A table's CREATE statement, its named indexes' statements and its key indexes' names, in
+    FINAL_SHAPES's form."""
+
+    def one_line(sql: str) -> str:
+        return " ".join(sql.split())
+
     sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()["sql"]
-    return columns, indexes, sql
+    named, keys = {}, []
+    for row in db.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?", (table,)
+    ):
+        if row["sql"] is None:
+            keys.append(row["name"])
+        else:
+            named[row["name"]] = one_line(row["sql"])
+    return one_line(sql), named, tuple(sorted(keys))
 
 
 def matches_final(db: sqlite3.Connection, table: str) -> bool:
-    columns, indexes, check = FINAL_SHAPES[table]
-    found_columns, found_indexes, sql = shape_of(db, table)
+    return shape_of(db, table) == FINAL_SHAPES[table]
+
+
+def has_trigger_on_sync_tables(db: sqlite3.Connection) -> bool:
+    marks = ",".join("?" for _ in FINAL_SHAPES)
     return (
-        found_columns == columns
-        and found_indexes == indexes
-        and (check in sql if check else "CHECK" not in sql.upper())
+        db.execute(
+            f"SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ({marks})",
+            tuple(FINAL_SHAPES),
+        ).fetchone()
+        is not None
     )
 
 
 def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
     """A store that claims schema 16 or 17 was made by a development build when any sync table it
-    holds is not in the final shape (FINAL_SHAPES), or at 17 when one is missing, or when it holds
-    the quarantine table. Refuse it plainly rather than read it as something it is not."""
+    holds is not in the final shape (FINAL_SHAPES), at 17 when one is missing, when a trigger sits
+    on one, or when it holds the quarantine table. Refuse it plainly rather than read it as
+    something it is not."""
     if version not in (16, 17):
         return
     tables = {
         row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     needed = set(FINAL_SHAPES) if version == 17 else set()
-    final = needed <= tables and all(
-        matches_final(db, table) for table in FINAL_SHAPES if table in tables
+    final = (
+        needed <= tables
+        and all(matches_final(db, table) for table in FINAL_SHAPES if table in tables)
+        and not has_trigger_on_sync_tables(db)
     )
     if "peer_quarantine" in tables or not final:
         raise SchemaMismatch(

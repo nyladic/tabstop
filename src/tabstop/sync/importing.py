@@ -68,6 +68,7 @@ TODO_ID = re.compile(r"^t[0-9a-f]{8}$")
 HEX = re.compile(r"^[0-9a-f]{64}$")
 ACTIONS = ("forget", "unforget", "done", "reopen")
 MAX_EVENT_REF = 300
+INT64 = 2**63  # a whole number a store column can hold is below this
 LETTERS = {*LETTER.values(), *KIND_LETTERS.values()}
 
 
@@ -138,7 +139,7 @@ def check_item(item) -> dict:
     if not (
         isinstance(hlc, list)
         and len(hlc) == 3
-        and all(type(part) is int for part in hlc[:2])
+        and all(type(part) is int and 0 <= part < INT64 for part in hlc[:2])
         and isinstance(hlc[2], str)
     ):
         raise Refused
@@ -198,16 +199,9 @@ def _check_todo(found: dict) -> dict:
 
 def erase_reach(db, ref: str, event_ref: str) -> set:
     """Every ID an erase of `ref` will touch: the note, the message the tombstone itself names, and
-    each message this store holds the note in. The tombstone's own message is what a store that
-    never saw the note relies on."""
-    reach = {ref, event_ref}
-    for row in db.execute(
-        "SELECT event_ref FROM note_rows WHERE ref = ? UNION "
-        "SELECT event_ref FROM peer_notes WHERE ref = ? AND event_ref != ''",
-        (ref, ref),
-    ):
-        reach.add(row["event_ref"])
-    return reach
+    every ID scrubbing those reaches in turn (`scrub_closure`), so the check and the erase work on
+    one set. The tombstone's own message is what a store that never saw the note relies on."""
+    return store_actions.scrub_closure(db, {ref, event_ref})
 
 
 def plan_import(db, body: dict, project: str) -> Plan:
