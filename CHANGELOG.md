@@ -4,11 +4,18 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. Projects match by git remote, an erase stays final, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds two tables for what came from a file.
+
+### Changed
+
+- Note IDs are a letter and 14 hex (15 characters), up from a letter and 8. Schema 16 widens every stored note ID, keeps every note and action, and an older 8-hex ID in a `was:` or on the command line still names its note, because it is the start of the new one. One that starts two notes names neither and shows as a `colliding-ref` problem. Why: two notes shared an ID about once in a hundred at 10,000 notes, and a shared ID hides the words of both.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
 
-- `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. Projects match by git remote, an erase stays final, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds two tables for what came from a file.
 - `tabstop update` runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy, then prints the changelog sections between your old version and the new one. It says which manager it chose and why. When it cannot tell, it prints both commands and changes nothing. Why: updating meant knowing how you installed and then reading the changelog by hand. Tabstop still makes no network call, because the package manager downloads.
 - `src/tabstop/CHANGELOG.md` ships in the package, so the upgraded copy can print its own changes. Why: an installed copy had no changelog to read.
 - `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.
@@ -19,7 +26,6 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Changed
 
-- Note IDs are a letter and 14 hex (15 characters), up from a letter and 8. Schema 16 widens every stored note ID, keeps every note and action, and an older 8-hex ID in a `was:` or on the command line still names its note, because it is the start of the new one. One that starts two notes names neither and shows as a `colliding-ref` problem. Why: two notes shared an ID about once in a hundred at 10,000 notes, and a shared ID hides the words of both.
 - The README is rewritten to the Nyladic README guide, and the long notes on git hardening, colours and wrapping moved to `docs/privacy.md` and `docs/reference.md`. A new `docs/install.md` holds the pipx steps. The pitch sentence is split in two, so each sentence is 20 words or fewer. Tests now check the README against the guide, which has no Quickstart or Python badge. Why: a stranger could not tell in one screen what Tabstop is and what to type first, and the caveats sat above the install command.
 - The version is kept in `pyproject.toml`, and `scripts/version_sync.py` writes it to `tabstop.__version__` and the shipped changelog. A test fails when a place disagrees. Why: the version was written by hand in several places and the README had drifted from the package.
 - The to-do list and the notes `tabstop add` writes print in format D, like the other reading commands.
