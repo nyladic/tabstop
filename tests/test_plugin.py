@@ -40,6 +40,7 @@ class Files(unittest.TestCase):
     def test_marketplace_has_one_entry_that_is_this_repository(self):
         market = load(".claude-plugin/marketplace.json")
         self.assertEqual(market["name"], "tabstop")
+        self.assertTrue(market["description"])  # the real validator warns without one
         self.assertEqual([(p["name"], p["source"]) for p in market["plugins"]], [("tabstop", "./")])
 
     def test_hooks_json_has_exactly_the_events_install_writes(self):

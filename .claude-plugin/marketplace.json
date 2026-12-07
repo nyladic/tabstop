@@ -4,6 +4,7 @@
     "name": "Nyladic Labs",
     "url": "https://nyladic.com"
   },
+  "description": "Tabstop for Claude Code. Press Tab, see where you stopped.",
   "plugins": [
     {
       "name": "tabstop",
