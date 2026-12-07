@@ -8,6 +8,10 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 - `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. Projects match by git remote, an erase stays final, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds two tables for what came from a file.
 
+### Fixed
+
+- Sync: an imported erase also remembers the Codex messages it blanks, so the same words under another ID stay erased. A git remote keeps its port unless it is the scheme's own, so two ports are two projects. `tabstop export` runs the same item check as import and writes nothing for a file this version would refuse.
+
 ### Changed
 
 - Note IDs are a letter and 14 hex (15 characters), up from a letter and 8. Schema 16 widens every stored note ID, keeps every note and action, and an older 8-hex ID in a `was:` or on the command line still names its note, because it is the start of the new one. One that starts two notes names neither and shows as a `colliding-ref` problem. Why: two notes shared an ID about once in a hundred at 10,000 notes, and a shared ID hides the words of both.

@@ -21,6 +21,7 @@ MAX_BYTES = 64 * 1024 * 1024
 MAX_FILE_BYTES = MAX_BYTES + 1024 * 1024
 FIELDS = ("format", "v", "created", "device", "project", "items", "sig")
 
+UNREADABLE = "Some of this project's items are in a form this version of Tabstop would refuse"
 CANNOT_OPEN = "That file cannot be opened"
 TOO_BIG = "This project has more than one file can hold"
 HEAVY = "That file asks for more work than Tabstop will do to open it (work factor above 2^20)"
@@ -33,6 +34,10 @@ class Refused(Exception):
 
 class TooHeavy(Refused):
     """The file asks for a work factor above the cap."""
+
+
+class Invalid(Refused):
+    """An item that import would refuse: nothing is written for it."""
 
 
 class TooBig(Refused):
@@ -64,6 +69,12 @@ def encode(items: list, project: dict, device: Device, passphrase: str) -> bytes
     }
     if len(items) > MAX_ITEMS:
         raise TooBig
+    from tabstop.sync import importing
+
+    try:
+        importing.check_items(items)  # the exact check import runs, before a byte is written
+    except Refused:
+        raise Invalid from None
     body["sig"] = base64.b64encode(
         signing.get().sign(device.signing_seed, canonical(body))
     ).decode()

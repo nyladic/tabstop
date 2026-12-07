@@ -7,6 +7,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 
+import contextlib
 import os
 import shutil
 import sqlite3
@@ -25,6 +26,7 @@ from tabstop.sync.device import Device
 from test_sync_import_scope import (
     HERE_ROOT,
     RECEIVED,
+    action_item,
     bring,
     column,
     memory_db,
@@ -408,8 +410,28 @@ class AnExportIsOnlyWrittenIfItCanBeOpened(unittest.TestCase):
             self.skipTest("no real age module")
         self.bundle = bundle
 
-    def encode(self, items):
-        return self.bundle.encode(items, {"remote": "", "name": "n"}, DEVICE, "pass-phrase-x")
+    def encode(self, items, checked=False):
+        from unittest import mock
+
+        # the size tests use placeholder items; the item check has its own tests below
+        keep = mock.patch.object(importing, "check_items", lambda one: one)
+        with contextlib.nullcontext() if checked else keep:
+            return self.bundle.encode(items, {"remote": "", "name": "n"}, DEVICE, "pass-phrase-x")
+
+    def test_an_item_import_refuses_is_refused_before_any_bytes(self):
+        note = note_item("sender", EVENT, "decided", "Fine", position=0)
+        good = tombstone_item(note)
+        self.assertTrue(self.encode([good], checked=True))
+        for name, change in (("an undated action", {"at": ""}), ("a bad key", {"key": "x"})):
+            bad = {**action_item(note["ref"], "done"), **change}
+            with self.subTest(name), self.assertRaises(self.bundle.Invalid):
+                self.encode([good, bad], checked=True)
+
+    def test_export_and_import_check_items_through_one_function(self):
+        import inspect
+
+        self.assertIn("importing.check_items", inspect.getsource(self.bundle.encode))
+        self.assertIn("check_items(body", inspect.getsource(importing.plan_import))
 
     def test_more_items_than_an_import_reads_are_refused_before_any_bytes(self):
         from unittest import mock

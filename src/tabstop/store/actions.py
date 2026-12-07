@@ -306,7 +306,10 @@ def scrub_closure(db: sqlite3.Connection, refs: set[str]) -> set[str]:
 def scrub(db: sqlite3.Connection, ref: str) -> None:
     """Blank the text of a note, its source message, every note written in that message and what
     was derived from them."""
+    from tabstop.store import codex_store
+
     event_refs = scrub_targets(db, ref)
+    codex_store.remember_messages(db, event_refs)  # before the text is blanked
     drop_reports(db, event_refs)
     for event_ref in event_refs:  # kept, so no later bundle brings the message back
         db.execute("INSERT OR IGNORE INTO erased_messages (event_ref) VALUES (?)", (event_ref,))

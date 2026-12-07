@@ -159,6 +159,11 @@ def check_item(item) -> dict:
     return found
 
 
+def check_items(items) -> list:
+    """Every item of a body checked, or Refused. Import and export both pass through here."""
+    return [check_item(item) for item in items]
+
+
 def _check_place(found: dict) -> None:
     """The message and position a note or a tombstone claims must make its key and its ID."""
     event_ref, position = found["event_ref"], found["position"]
@@ -206,7 +211,7 @@ def erase_reach(db, ref: str, event_ref: str) -> set:
 
 def plan_import(db, body: dict, project: str) -> Plan:
     """What this bundle would do here, from checked items. Writes nothing."""
-    items = [check_item(item) for item in body["items"]]
+    items = check_items(body["items"])
     plan = Plan()
     erased = erased_sources(db)  # an erased note's whole message, not only its own ID
     elsewhere = _elsewhere(db, project)

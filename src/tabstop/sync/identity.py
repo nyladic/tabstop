@@ -3,18 +3,29 @@ path or the way the remote is spelled."""
 
 import re
 
-SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/:@]+)(?::\d+)?/(.+)$", re.I)
+SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*)://(?:[^@/]*@)?([^/:@]+)(?::(\d+))?/(.+)$", re.I)
+# the port a scheme means when none is written: a remote on any other port is another server
+DEFAULT_PORTS = {"ssh": "22", "https": "443", "http": "80", "git": "9418"}
 SCP = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(?!//)([^/\s].*)$")
 
 
 def normalize_remote(url: str) -> str:
-    """`host/owner/repo` from a remote URL: the host in lower case, no scheme, user, port,
-    trailing slash or `.git`. Empty for no remote or a path on this machine."""
+    """`host/owner/repo` from a remote URL: the host in lower case, no scheme, user, trailing slash
+    or `.git`. A port is kept unless it is the scheme's own (`host:2222/owner/repo`), because two
+    ports are two servers and may hold two repositories. Empty for no remote or a path on this
+    machine."""
     url = url.strip()
     found = SCHEME.match(url) or (None if url.startswith(("/", ".", "~")) else SCP.match(url))
     if not found:
         return ""
-    host, path = found.group(1).lower(), found.group(2).strip("/")
+    if found.re is SCHEME:
+        scheme, host, port, path = found.groups()
+        host = host.lower()
+        if port and port.lstrip("0") != DEFAULT_PORTS.get(scheme.lower(), ""):
+            host = f"{host}:{port.lstrip('0') or '0'}"
+        path = path.strip("/")
+    else:
+        host, path = found.group(1).lower(), found.group(2).strip("/")
     while path.endswith(".git") or path.endswith("/"):
         path = path.removesuffix(".git").rstrip("/")
     return f"{host}/{path}" if path else ""

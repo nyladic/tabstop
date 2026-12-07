@@ -35,6 +35,21 @@ class Normalize(unittest.TestCase):
         self.assertEqual(normalize_remote("/srv/git/local.git"), "")
 
 
+class Ports(unittest.TestCase):
+    def test_a_port_other_than_the_schemes_own_is_another_server(self):
+        from tabstop.sync.identity import normalize_remote
+
+        two = normalize_remote("ssh://git@example.com:2222/team/app.git")
+        three = normalize_remote("ssh://git@example.com:3333/team/app.git")
+        self.assertEqual(two, "example.com:2222/team/app")
+        self.assertNotEqual(two, three)
+        self.assertNotEqual(two, normalize_remote("git@example.com:team/app.git"))
+        self.assertEqual(
+            normalize_remote("https://example.com:443/team/app"), "example.com/team/app"
+        )
+        self.assertEqual(normalize_remote("ssh://example.com:022/team/app"), "example.com/team/app")
+
+
 class Mapping(SyncCase):
     def bundle(self):
         self.seed_notes()

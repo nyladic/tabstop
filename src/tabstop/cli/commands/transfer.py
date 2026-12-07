@@ -139,6 +139,8 @@ def export(db, options) -> None:
         fail("Tabstop could not encrypt the file", NOTHING, code=1)
     except bundle.TooBig:
         fail(bundle.TOO_BIG, "Nothing was written.", code=1)
+    except bundle.Invalid:
+        fail(bundle.UNREADABLE, "Nothing was written.", code=1)
     write_file(path, data, options.overwrite)
     say(f"Exported {text.printable(where.name)} to {text.home_path(os.path.abspath(path))}.")
     say(

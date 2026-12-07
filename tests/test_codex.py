@@ -1581,6 +1581,36 @@ class Erase(CodexCase):
         self.assertEqual(self.counters(path)["real_messages"], 1)
 
 
+class ScrubKeepsFingerprint(CodexCase):
+    """An erase that reaches a Codex message only by scrubbing it (an imported erase does) must
+    still remember it by fingerprint, so the same words under another ID never come back."""
+
+    TEXT = "scrubbed quokka words"
+
+    def test_scrub_remembers_the_fingerprint_and_the_gate_refuses_another_ref(self):
+        from types import SimpleNamespace
+
+        from tabstop.store import ingest, transactions
+
+        self.register()
+        cf.session(self.home, 1, self.cwd, [cf.context(self.cwd), cf.user_item(self.TEXT, "u1")])
+        self.read()
+        mine = self.session_name(1)
+        ref = self.db.execute(
+            "SELECT ref FROM event_rows WHERE session = ? AND text = ?", (mine, self.TEXT)
+        ).fetchone()[0]
+        with transactions.writing(self.db):
+            actions.scrub(self.db, ref)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM codex_erased").fetchone()[0], 1)
+        row = self.db.execute(
+            "SELECT who, how FROM event_rows WHERE session = ? AND ref = ?", (mine, ref)
+        ).fetchone()
+        again = SimpleNamespace(who=row["who"], how=row["how"], text=self.TEXT, ref="e-another")
+        self.assertTrue(ingest.codex_message_erased(self.db, mine, again))
+        other = SimpleNamespace(who=row["who"], how=row["how"], text="other words", ref="e-x")
+        self.assertFalse(ingest.codex_message_erased(self.db, mine, other))
+
+
 class Helpers(CodexCase):
     """The digest helpers take an open file and give what the path-based ones gave before they
     changed."""

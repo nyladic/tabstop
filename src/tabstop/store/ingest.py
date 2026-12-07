@@ -92,6 +92,21 @@ def session_folders(db: sqlite3.Connection, session: str) -> list[str]:
     ]
 
 
+def codex_message_erased(db: sqlite3.Connection, session: str, event) -> bool:
+    """Whether an erase remembered this Codex message by its fingerprint. The one gate every write
+    of a Codex message's text passes, whatever ID the message arrives under."""
+    if not session.startswith("codex:"):
+        return False
+    from tabstop.ingest import codex
+
+    _, home_id, ident = session.split(":", 2)
+    found = codex.fingerprint(home_id, ident, codex.role_of(event.who, event.how), event.text)
+    return (
+        db.execute("SELECT 1 FROM codex_erased WHERE fingerprint = ?", (found,)).fetchone()
+        is not None
+    )
+
+
 def store_event(
     db: sqlite3.Connection,
     session: str,
@@ -114,6 +129,8 @@ def store_event(
     if is_ignored(event.cwd, ignored) or is_ignored(event.root, ignored):
         return False
     if scope is not None and not scope.allows("" if event.inherited else event.cwd, event.root):
+        return False
+    if codex_message_erased(db, session, event):
         return False
     held = db.execute(
         "SELECT text FROM event_rows WHERE session = ? AND ref = ?", (session, event.ref)
