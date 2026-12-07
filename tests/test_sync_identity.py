@@ -13,41 +13,46 @@ from synckit import PASSPHRASE, SyncCase
 
 
 class Normalize(unittest.TestCase):
-    def test_spellings_of_one_remote_are_one(self):
+    def test_only_trivial_differences_are_the_same_remote(self):
         import importlib.util
 
         self.assertIsNotNone(importlib.util.find_spec("tabstop.sync"), "tabstop.sync exists")
-        from tabstop.sync.identity import normalize_remote
+        from tabstop.sync.identity import normalize_remote as norm
 
         same = (
-            "git@github.com:o/r.git",
-            "https://github.com/o/r",
-            "https://user@GitHub.com/o/r.git/",
-            "ssh://git@github.com/o/r.git",
-            "ssh://git@github.com:22/o/r",
-            "git://github.com/o/r.git",
-            "HTTP://GITHUB.COM/o/r",
+            ("https://github.com/o/r", "HTTPS://GitHub.com/o/r.git/"),
+            ("https://github.com/o/r", "https://github.com:443/o/r"),
+            ("ssh://git@github.com/o/r", "ssh://git@GITHUB.com:22/o/r.git"),
+            ("git@github.com:o/r", "git@github.com:o/r.git/"),
         )
-        for spelling in same:
-            self.assertEqual(normalize_remote(spelling), "github.com/o/r", spelling)
-        self.assertEqual(normalize_remote("git@github.com:o/r2.git"), "github.com/o/r2")
-        self.assertEqual(normalize_remote(""), "")
-        self.assertEqual(normalize_remote("/srv/git/local.git"), "")
+        for one, other in same:
+            self.assertEqual(norm(one), norm(other), (one, other))
+            self.assertNotEqual(norm(one), "", one)
+        self.assertEqual(norm(""), "")
+        self.assertEqual(norm("/srv/git/local.git"), "")
 
+    def test_different_spellings_are_different_projects(self):
+        from tabstop.sync.identity import normalize_remote as norm
 
-class Ports(unittest.TestCase):
-    def test_a_port_other_than_the_schemes_own_is_another_server(self):
-        from tabstop.sync.identity import normalize_remote
-
-        two = normalize_remote("ssh://git@example.com:2222/team/app.git")
-        three = normalize_remote("ssh://git@example.com:3333/team/app.git")
-        self.assertEqual(two, "example.com:2222/team/app")
-        self.assertNotEqual(two, three)
-        self.assertNotEqual(two, normalize_remote("git@example.com:team/app.git"))
-        self.assertEqual(
-            normalize_remote("https://example.com:443/team/app"), "example.com/team/app"
+        apart = (
+            ("ssh://alice@h.com/~/proj.git", "ssh://bob@h.com/~/proj.git"),
+            ("alice@h.com:proj.git", "bob@h.com:proj.git"),
+            ("git+ssh://git@h.com/o/r", "git@h.com:o/r"),
+            ("git+ssh://git@h.com/o/r", "ssh://git@h.com/o/r"),
+            ("https://h.com/o/r", "git@h.com:o/r"),
+            ("https://h.com/o/r", "ssh://git@h.com/o/r"),
+            ("ssh://git@h.com:2222/o/r", "ssh://git@h.com:3333/o/r"),
+            ("ssh://git@h.com:2222/o/r", "ssh://git@h.com/o/r"),
+            ("ssh://git@h.com/O/r", "ssh://git@h.com/o/r"),
         )
-        self.assertEqual(normalize_remote("ssh://example.com:022/team/app"), "example.com/team/app")
+        for one, other in apart:
+            self.assertNotEqual(norm(one), norm(other), (one, other))
+
+    def test_a_credential_in_an_http_remote_is_never_a_key(self):
+        from tabstop.sync.identity import normalize_remote as norm
+
+        for url in ("https://token123@github.com/o/r", "https://ada:pw@github.com/o/r"):
+            self.assertEqual(norm(url), "", url)
 
 
 class Mapping(SyncCase):
@@ -84,6 +89,19 @@ class Mapping(SyncCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("github.com/o/shop", done.stderr)
         self.assertEqual(self.b.digest(), before)
+
+    def test_the_same_repository_spelled_another_way_needs_a_name(self):
+        out = self.bundle()
+        other = self.b.repo("ssh-shop", "git@github.com:o/shop.git")
+        self.b.say(other, "Hello.\ntabstop state: B has started")
+        self.b.read()
+        before = self.b.digest()
+        done = self.b.run("import", str(out), stdin=PASSPHRASE + "\nyes\n")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("--project NAME", done.stderr)
+        self.assertEqual(self.b.digest(), before)
+        done = self.b.run("import", str(out), "--project", "ssh-shop", stdin=PASSPHRASE + "\nyes\n")
+        self.assertRan(done)
 
     def test_no_remote_asks_for_a_name(self):
         local = self.a.repo("plain")

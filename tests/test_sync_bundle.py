@@ -54,6 +54,24 @@ class Guard(SyncCase):
             self.assertRan(self.a.run(command, "--help", tty=False), 0)
 
 
+class UndatedNote(Export):
+    def test_export_names_the_note_why_and_the_next_step_and_writes_nothing(self):
+        import sqlite3
+
+        refs = self.seed_notes()
+        db = sqlite3.connect(self.a.db_path)
+        db.execute("UPDATE note_rows SET at = '' WHERE ref = ?", (refs["state"],))
+        db.commit()
+        db.close()
+        done, out = self.export()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(refs["state"], done.stderr)
+        self.assertIn("its time is missing", done.stderr)
+        self.assertIn(f"tabstop erase {refs['state']}", done.stderr)
+        self.assertIn("Nothing was written", " ".join(done.stderr.split()))
+        self.assertFalse(out.exists())
+
+
 class RoundTrip(Export):
     def test_round_trip_keeps_refs_and_status(self):
         refs = self.seed_notes()
@@ -369,7 +387,15 @@ class Golden(SyncCase):
             bundle.write_bytes((DATA / "golden-bundle.tsb").read_bytes())
         else:
             bundle.write_bytes(age.encrypt(self.golden(), PASSPHRASE))
-        done = self.b.run("import", str(bundle), stdin=PASSPHRASE + "\nyes\n", real_sign=True)
+        # the frozen file names its project by the old scheme-less remote, so it is named here
+        done = self.b.run(
+            "import",
+            str(bundle),
+            "--project",
+            "elsewhere-shop",
+            stdin=PASSPHRASE + "\nyes\n",
+            real_sign=True,
+        )
         self.assertRan(done)
         refs = refs_of(self.b)
         self.assertEqual(refs[note_ref("state", "g1", 0)][1], "Golden state note")

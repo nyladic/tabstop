@@ -427,11 +427,17 @@ class AnExportIsOnlyWrittenIfItCanBeOpened(unittest.TestCase):
             with self.subTest(name), self.assertRaises(self.bundle.Invalid):
                 self.encode([good, bad], checked=True)
 
-    def test_export_and_import_check_items_through_one_function(self):
-        import inspect
-
-        self.assertIn("importing.check_items", inspect.getsource(self.bundle.encode))
-        self.assertIn("check_items(body", inspect.getsource(importing.plan_import))
+    def test_export_and_import_refuse_the_same_item_for_the_same_reason(self):
+        note = note_item("sender", EVENT, "decided", "Fine", position=0)
+        bad = {**action_item(note["ref"], "done"), "at": ""}
+        with self.assertRaises(self.bundle.Invalid) as sent:
+            self.encode([bad], checked=True)
+        with self.assertRaises(self.bundle.Invalid) as received:
+            importing.plan_import(memory_db(), {"items": [bad]}, "p0")
+        self.assertEqual(sent.exception.args, received.exception.args)
+        self.assertIn(note["ref"], sent.exception.label)
+        self.assertIn("time", sent.exception.why)
+        self.assertEqual(sent.exception.remedy, f"tabstop erase {note['ref']}")
 
     def test_more_items_than_an_import_reads_are_refused_before_any_bytes(self):
         from unittest import mock

@@ -1,34 +1,46 @@
-"""A project is the same project on every machine when its git remote is the same, whatever its
-path or the way the remote is spelled."""
+"""A project is the same project on every machine when its git remote is the same after only
+trivial changes (see `normalize_remote`). Two different spellings are two projects."""
 
 import re
 
-SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*)://(?:[^@/]*@)?([^/:@]+)(?::(\d+))?/(.+)$", re.I)
-# the port a scheme means when none is written: a remote on any other port is another server
+SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*)://(?:([^@/:]*)@)?([^/:@]+)(?::(\d+))?/(.+)$", re.I)
+SCP = re.compile(r"^(?:([^@/:\s]+)@)?([^@/:\s]+):(?!//)([^/\s].*)$")
+# the port a scheme means when none is written
 DEFAULT_PORTS = {"ssh": "22", "https": "443", "http": "80", "git": "9418"}
-SCP = re.compile(r"^(?:[^@/:\s]+@)?([^@/:\s]+):(?!//)([^/\s].*)$")
 
 
 def normalize_remote(url: str) -> str:
-    """`host/owner/repo` from a remote URL: the host in lower case, no scheme, user, trailing slash
-    or `.git`. A port is kept unless it is the scheme's own (`host:2222/owner/repo`), because two
-    ports are two servers and may hold two repositories. Empty for no remote or a path on this
-    machine."""
+    """A remote as a key, changed only in trivial ways: the scheme and the host in lower case, a
+    trailing slash and `.git` dropped, the scheme's own port dropped. The scheme, the user, any
+    other port and the path stay, so `https://h/o/r`, `ssh://git@h/o/r` and `git@h:o/r` are three
+    keys: Tabstop never decides that two spellings are one repository. Empty for no remote, a path
+    on this machine, or a remote with a password or a user on http or https, which is a
+    credential and is never put in a file. An empty key matches nothing, and import then asks for
+    `--project NAME`."""
     url = url.strip()
-    found = SCHEME.match(url) or (None if url.startswith(("/", ".", "~")) else SCP.match(url))
-    if not found:
+    if url.startswith(("/", ".", "~")):
         return ""
-    if found.re is SCHEME:
-        scheme, host, port, path = found.groups()
-        host = host.lower()
-        if port and port.lstrip("0") != DEFAULT_PORTS.get(scheme.lower(), ""):
-            host = f"{host}:{port.lstrip('0') or '0'}"
-        path = path.strip("/")
+    found = SCHEME.match(url)
+    if found:
+        scheme, user, host, port, path = found.groups()
+        scheme = scheme.lower()
+        if user is not None and scheme in ("http", "https"):
+            return ""
+        authority = host.lower()
+        if port and port.lstrip("0") != DEFAULT_PORTS.get(scheme, ""):
+            authority += chr(58) + (port.lstrip("0") or "0")
+        prefix = f"{scheme}://" + (f"{user}@" if user else "")
     else:
-        host, path = found.group(1).lower(), found.group(2).strip("/")
+        found = SCP.match(url)
+        if not found:
+            return ""
+        user, host, path = found.groups()
+        authority = host.lower()
+        prefix = "scp://" + (f"{user}@" if user else "")
+    path = path.strip("/")
     while path.endswith(".git") or path.endswith("/"):
         path = path.removesuffix(".git").rstrip("/")
-    return f"{host}/{path}" if path else ""
+    return f"{prefix}{authority}/{path}" if path else ""
 
 
 def remote_of(root: str) -> str:

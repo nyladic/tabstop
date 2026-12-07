@@ -139,8 +139,13 @@ def export(db, options) -> None:
         fail("Tabstop could not encrypt the file", NOTHING, code=1)
     except bundle.TooBig:
         fail(bundle.TOO_BIG, "Nothing was written.", code=1)
-    except bundle.Invalid:
-        fail(bundle.UNREADABLE, "Nothing was written.", code=1)
+    except bundle.Invalid as refusal:
+        step = f"Run {refusal.remedy} to remove it, then export again. " if refusal.remedy else ""
+        fail(
+            f"{text.printable(refusal.label)} cannot go in the file because {refusal.why}",
+            step + "Nothing was written.",
+            code=1,
+        )
     write_file(path, data, options.overwrite)
     say(f"Exported {text.printable(where.name)} to {text.home_path(os.path.abspath(path))}.")
     say(

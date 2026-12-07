@@ -25,7 +25,7 @@ from tabstop.core.textclean import admit
 from tabstop.store import actions as store_actions
 from tabstop.store import peer
 from tabstop.store.states import action_states, erased_sources, message_erased
-from tabstop.sync.bundle import Refused
+from tabstop.sync.bundle import Invalid, Refused
 from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
 
 NOTE_FIELDS = {
@@ -95,9 +95,13 @@ EARLIEST = datetime(
 )  # a day past the epoch, so every zone can show it
 
 
+WHEN = "its time is missing, cannot be read or is out of range"
+SHAPE = "a part of it is not in the form this version reads"
+
+
 def _text(value, limit: int = 4000) -> str:
     if not isinstance(value, str) or len(value) > limit * 4:
-        raise Refused
+        raise Refused(SHAPE)
     return value
 
 
@@ -117,9 +121,9 @@ def _dated(moment: str) -> str:
         when = datetime.fromtimestamp(parsed.timestamp(), timezone.utc)
         when.astimezone()  # a time this machine cannot show as its own would break every later read
     except (ValueError, OverflowError, OSError):
-        raise Refused from None
+        raise Refused(WHEN) from None
     if when > datetime.now(timezone.utc) + MAX_AHEAD or when < EARLIEST:
-        raise Refused
+        raise Refused(WHEN)
     return moment
 
 
@@ -160,8 +164,27 @@ def check_item(item) -> dict:
 
 
 def check_items(items) -> list:
-    """Every item of a body checked, or Refused. Import and export both pass through here."""
-    return [check_item(item) for item in items]
+    """Every item of a body checked, or Invalid (a Refused) naming the first bad item and why.
+    Import and export both pass through here."""
+    found = []
+    for item in items:
+        try:
+            found.append(check_item(item))
+        except Refused as refusal:
+            raise Invalid(*describe(item), why=refusal.args[0] if refusal.args else SHAPE) from None
+    return found
+
+
+def describe(item) -> tuple[str, str]:
+    """(what the item is called, the command that removes it) for a message about an item."""
+    kind = item.get("kind") if isinstance(item, dict) else None
+    if kind == "todo":
+        return f"To-do item {item.get('id')}", "tabstop todo"
+    ref = item.get("ref") if isinstance(item, dict) else None
+    name = {"note": "Note", "tombstone": "Erase of note", "action": "Change to note"}.get(kind)
+    if name is None or not isinstance(ref, str):
+        return "One item", ""
+    return f"{name} {ref}", f"tabstop erase {ref}"
 
 
 def _check_place(found: dict) -> None:

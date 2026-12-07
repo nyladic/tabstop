@@ -217,7 +217,7 @@ class SyncCase(unittest.TestCase):
         self.a = Machine(self, "a")
         self.b = Machine(self, "b")
         self.shop_a = self.a.repo("shop", "https://github.com/o/shop")
-        self.shop_b = self.b.repo("elsewhere-shop", "git@github.com:o/shop.git")
+        self.shop_b = self.b.repo("elsewhere-shop", "https://GitHub.com/o/shop.git")
 
     def assertRan(self, done, code=0):
         if done.returncode != code:
@@ -252,7 +252,9 @@ class SyncCase(unittest.TestCase):
         return refs
 
 
-def forge(items, *, device_seed=b"\x05" * 32, remote="github.com/o/shop", name="shop") -> bytes:
+def forge(
+    items, *, device_seed=b"\x05" * 32, remote="https://github.com/o/shop", name="shop"
+) -> bytes:
     """A bundle body made and signed by a device that is not a real one, for tests that need an
     item shape a real store would not export. Returns the plaintext body."""
     import base64
