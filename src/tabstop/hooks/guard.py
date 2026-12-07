@@ -55,13 +55,11 @@ class Watchdog:
             if entry.claim():
                 emit.line(line, flush=True)
         finally:
-            self.disarm()
+            self.timer.cancel()
 
     def disarm(self) -> None:
-        """Cancel the watchdog and wait until its thread has ended."""
-        from tabstop.hooks import entry
-
-        entry.disarm(self.timer)
+        """Cancel the watchdog. It never waits for the thread: the process ends by os._exit."""
+        self.timer.cancel()
 
 
 def limit_queries(db, hard: float) -> None:

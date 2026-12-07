@@ -10,7 +10,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -28,8 +27,6 @@ sys.argv = ["tabstop.py", %(command)r]
 sys.stdin = io.StringIO(%(stdin)r)
 timers = []
 orig_stdout = sys.stdout  # the marker is flushed through this one, whatever the test puts in place
-interrupts = []  # a KeyboardInterrupt seen inside a watchdog join
-caught = []  # a signal that reached a handler after the hook began to end
 real_start = threading.Timer.start
 def start(self):
     timers.append(any(m in sys.modules for m in %(hook_modules)r))  # recorded when the watchdog STARTS, not when it is built
@@ -38,7 +35,7 @@ threading.Timer.start = start
 real_exit = os._exit
 def report(exited, code):
     alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
-    print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited, "interrupts": len(interrupts), "caught": len(caught)}), file=sys.stderr, flush=True)
+    print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited}), file=sys.__stderr__, flush=True)
 def exiting(code=0):  # the hook's one exit: the marker shows it was taken, then the real exit
     orig_stdout.flush()
     report(True, code)
@@ -50,7 +47,7 @@ try:
     runpy.run_path(%(script)r, run_name="__main__")
 except SystemExit as stop:
     code = stop.code or 0
-sys.stderr.flush()
+sys.__stderr__.flush()
 report(False, code)  # reached only when the hook returned instead of exiting
 """  # noqa: E501
 
@@ -208,63 +205,10 @@ class Imports(Child):
             _, _, info = self.run_hook("prompt", script=script)
             self.assertIn(f"{self.E.package}.hooks.entry", info["modules"], str(script))
 
-    SLOW = (
-        "import time\n"
-        "real_timer = threading.Timer\n"
-        "class SlowWake(real_timer):\n"
-        "    def run(self):\n"
-        "        super().run()\n"
-        "        time.sleep(%s)  # the thread ends only this long after cancel\n"
-        "threading.Timer = SlowWake\n"
-    )
     FAILING = (
         "import tabstop.core.jsontext as jsontext\n"
         "def bad(*a, **k):\n    raise ValueError('no input')\n"
         "jsontext.loads = bad  # the hook fails, so it writes its failure line and a sentence\n"
-    )
-    # A real SIGINT, sent by the second watchdog's own thread to the main thread while the main
-    # thread waits in that thread's join (the thread winds down 0.6 s after it is cancelled).
-    # The default handler is restored first, so a runner that ignores SIGINT cannot hide it, and
-    # the join records the KeyboardInterrupt it received.
-    SIGNAL = (
-        "import signal, time\n"
-        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
-        "real_timer = threading.Timer\n"
-        "made = [0]\n"
-        "class Signalling(real_timer):\n"
-        "    def __init__(self, *a, **k):\n"
-        "        super().__init__(*a, **k)\n"
-        "        made[0] += 1\n"
-        "        self.number = made[0]\n"
-        "    def run(self):\n"
-        "        super().run()\n"
-        "        if self.number == 2:\n"
-        "            time.sleep(0.2)\n"
-        "            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)\n"
-        "            time.sleep(0.4)\n"
-        "    def join(self, timeout=None):\n"
-        "        try:\n"
-        "            super().join(timeout)\n"
-        "        except KeyboardInterrupt:\n"
-        "            interrupts.append(1)\n"
-        "            raise\n"
-        "threading.Timer = Signalling\n"
-    )
-    # Signals sent while the hook ends, with handlers that would count them if they ran.
-    ENDING = (
-        "import signal, time\n"
-        "def count(*a):\n    caught.append(1)\n"
-        "signal.signal(signal.SIGINT, count)\n"
-        "signal.signal(signal.SIGTERM, count)\n"
-        "class Err:\n"
-        "    def __init__(self, real):\n        self.real = real\n"
-        "    def flush(self):\n"
-        "        os.kill(os.getpid(), signal.SIGINT)\n"
-        "        os.kill(os.getpid(), signal.SIGTERM)\n"
-        "        time.sleep(0.1)  # a handler, if one ran, runs in this time\n"
-        "        self.real.flush()\n"
-        "    def __getattr__(self, name):\n        return getattr(self.real, name)\n"
-        "sys.stderr = Err(sys.stderr)\n"
     )
 
     def assert_hook_ended_by_exit(self, command, setup, data=None):
@@ -273,121 +217,160 @@ class Imports(Child):
         self.assertTrue(info.get("exited"), f"{command} returned instead of ending by os._exit")
         return out, info
 
-    @new
-    def test_every_hook_ends_by_exit_not_shutdown(self):
-        """A hook process never shuts the interpreter down, so no watchdog thread can be alive
-        then. The marker is printed only by the patched os._exit, never by a normal return."""
-        for command in ("prompt", "hook", "stop"):
-            with self.subTest(command=command):
-                self.assert_hook_ended_by_exit(command, self.SLOW % "0.5")
-                self.assert_hook_ended_by_exit(command, self.FAILING)
+    def log(self):
+        return (self.dir / "hook-errors.log").read_text()
+
+    # The case table of the hook's end. Each row is one test below.
+    # | case                        | expected                                                   |
+    # | normal exit                 | status 0 by os._exit, nothing alive, no log line           |
+    # | exception in the work       | one fixed sentence, a log line, status 0                   |
+    # | SIGTERM before the record   | killed by SIGTERM, nothing printed, no record              |
+    # | SIGTERM after the record    | killed by SIGTERM, nothing printed, the record exists      |
+    # | the record vs the print     | the delivery row exists when the answer is printed         |
+    # | stdout a closed pipe        | status 0, the BrokenPipeError is in the log                |
+    # | stdout a full pipe          | no exit of its own; SIGTERM ends it with the default action|
+    # | flush error                 | status 0, each failing stream has its own log line         |
 
     @new
-    def test_a_real_signal_during_the_join_still_ends_by_exit_with_the_answer_and_the_log(self):
+    def test_normal_exit_is_by_exit_with_no_log(self):
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
-                out, info = self.assert_hook_ended_by_exit(command, self.SIGNAL + self.FAILING)
-                self.assertEqual(info["interrupts"], 1, "the signal landed in a watchdog join")
-                log = (self.dir / "hook-errors.log").read_text()
-                self.assertRegex(log, rf" {command} ValueError at ")  # the write landed
+                self.assert_hook_ended_by_exit(command, "")
+                self.assertFalse((self.dir / "hook-errors.log").exists())
+
+    @new
+    def test_an_exception_in_the_work_prints_one_sentence_and_logs(self):
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                out, _ = self.assert_hook_ended_by_exit(command, self.FAILING)
+                self.assertRegex(self.log(), rf" {command} ValueError at ")
                 if command == "stop":
                     self.assertEqual(out, "")
                 else:
-                    event = {"prompt": "UserPromptSubmit", "hook": "SessionStart"}[command]
-                    said = json.loads(out)["hookSpecificOutput"]  # complete, one line
-                    self.assertEqual(said["hookEventName"], event)
-                    self.assertTrue(said["additionalContext"])
+                    said = json.loads(out)["hookSpecificOutput"]
+                    self.assertTrue(said["additionalContext"].startswith("Tabstop "))
                 (self.dir / "hook-errors.log").unlink()
 
-    @new
-    def test_a_real_signal_during_the_join_cannot_lose_the_delivery_record(self):
-        """The session hook says its card, and the interrupt lands in the join after that. The
-        record that the card was delivered is still written."""
-        data = {"cwd": str(self.dir), "session_id": "sess", "transcript_path": ""}
-        out, info = self.assert_hook_ended_by_exit("hook", self.SIGNAL, data=data)
-        self.assertEqual(info["interrupts"], 1, "the signal landed in a watchdog join")
-        self.assertTrue(out, "the card was printed")
-        rows = self.E.store_connection.connect(self.dir / "hook.db").execute(
-            "SELECT session FROM delivered"
-        )
-        self.assertEqual([r[0] for r in rows], ["sess"])
+    def delivered(self):
+        db = self.E.store_connection.connect(self.dir / "hook.db")
+        try:
+            return [r[0] for r in db.execute("SELECT session FROM delivered")]
+        finally:
+            db.close()
+
+    def session_data(self):
+        return {"cwd": str(self.dir), "session_id": "sess", "transcript_path": ""}
 
     @new
-    def test_signals_while_the_hook_ends_never_reach_a_handler(self):
-        for command in ("prompt", "hook", "stop"):
-            with self.subTest(command=command):
-                _, info = self.assert_hook_ended_by_exit(command, self.ENDING)
-                self.assertEqual(info["caught"], 0)
-
-    @new
-    def test_an_error_outside_the_handler_is_noted_and_the_hook_still_exits(self):
+    def test_the_record_exists_when_the_answer_is_printed(self):
+        """Order, not waiting: the delivery row is read at the instant the answer is printed."""
+        seen = self.dir / "seen"
         setup = (
-            "import tabstop.cli.emit as emit\n"
-            "def flush():\n    raise RuntimeError('flush failed')\n"
-            "emit.flush = flush\n"
-        )
-        for command in ("prompt", "hook", "stop"):
-            with self.subTest(command=command):
-                self.assert_hook_ended_by_exit(command, setup)
-                log = (self.dir / "hook-errors.log").read_text()
-                self.assertRegex(log, rf" {command} RuntimeError at ")
-                (self.dir / "hook-errors.log").unlink()
-
-    @new
-    def test_a_log_that_blocks_cannot_hold_the_exit(self):
-        """An error outside the handler is logged after the watchdogs are cancelled, and the log's
-        lock blocks. The exit protection is already armed, so the hook still leaves."""
-        setup = (
-            "import time\n"
-            "import tabstop.cli.emit as emit\n"
-            "def flush():\n    raise RuntimeError('flush failed')\n"
-            "emit.flush = flush\n"
             "import tabstop.hooks.guard as guard\n"
-            "guard._lock = lambda handle: time.sleep(15)  # the lock never comes\n"
+            "real_say = guard.Watchdog.say\n"
+            "def say(dog, line):\n"
+            "    import sqlite3\n"
+            "    db = sqlite3.connect(os.environ['TABSTOP_DB'])\n"
+            "    rows = db.execute('SELECT count(*) FROM delivered').fetchone()\n"
+            f"    open({str(seen)!r}, 'w').write(str(rows[0]))\n"
+            "    real_say(dog, line)\n"
+            "guard.Watchdog.say = say\n"
         )
-        for command in ("prompt", "hook", "stop"):
-            with self.subTest(command=command):
-                began = time.monotonic()
-                self.assert_hook_ended_by_exit(command, setup)
-                self.assertLess(time.monotonic() - began, 8)
+        out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
+        self.assertTrue(out, "the card was printed")
+        self.assertEqual(seen.read_text(), "1", "the record was written before the print")
 
     @new
-    def test_the_hard_exit_timer_ends_a_hook_whose_flush_blocks(self):
-        """Stdout flushes fine while the hook runs, and blocks only inside `end`, as a full pipe
-        would after the watchdogs were cancelled. Only the 1 second timer can end the hook."""
+    def test_sigterm_before_the_record_prints_nothing_and_records_nothing(self):
         setup = (
-            "import time\n"
-            "class Out:\n"
-            "    def write(self, text):\n        return len(text)\n"
-            "    def flush(self):\n"
-            "        if sys._getframe(1).f_code.co_name == 'end':\n"
-            "            time.sleep(15)\n"
-            "    def __getattr__(self, name):\n        return getattr(orig_stdout, name)\n"
-            "sys.stdout = Out()\n"
+            "import signal, tabstop.store.meta as meta\n"
+            "def deliver(*a, **k):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    import time; time.sleep(10)\n"
+            "meta.deliver = deliver\n"
+        )
+        out, _, info = self.run_hook("hook", setup, data=self.session_data())
+        self.assertEqual((out, info["returncode"]), ("", -15))
+        self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_sigterm_after_the_record_before_the_print_loses_only_the_print(self):
+        """Accepted and documented: the record exists and the answer was never printed."""
+        setup = (
+            "import signal, tabstop.hooks.guard as guard\n"
+            "def say(dog, line):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    import time; time.sleep(10)\n"
+            "guard.Watchdog.say = say\n"
+        )
+        out, _, info = self.run_hook("hook", setup, data=self.session_data())
+        self.assertEqual((out, info["returncode"]), ("", -15))
+        self.assertEqual(self.delivered(), ["sess"])
+
+    @new
+    def test_stdout_a_closed_pipe_exits_zero_and_logs_the_error(self):
+        setup = (
+            "class Closed:\n"
+            "    def write(self, text):\n        raise BrokenPipeError('closed')\n"
+            "    def flush(self):\n        raise BrokenPipeError('closed')\n"
+            "sys.stdout = Closed()\n"
         )
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
-                began = time.monotonic()
-                self.assert_hook_ended_by_exit(command, setup)
-                self.assertLess(time.monotonic() - began, 6)
+                self.assert_hook_ended_by_exit(command, setup, data=self.session_data())
+                self.assertRegex(self.log(), r"BrokenPipeError at ")
+                (self.dir / "hook-errors.log").unlink()
 
     @new
-    def test_a_flush_that_cannot_finish_still_ends_the_hook(self):
-        """The dispatcher's flush raises or blocks: the hook still leaves with status 0, within
-        a few seconds, because the exit never waits on it."""
-        for name, flush in (
-            ("raises", "raise RuntimeError('flush failed')"),
-            ("blocks", "time.sleep(40)"),
-        ):
-            setup = self.SLOW % "1.5" + (
-                f"import tabstop.cli.emit as emit\ndef flush():\n    {flush}\nemit.flush = flush\n"
-            )
-            for command in ("prompt", "hook", "stop"):
-                with self.subTest(command=command, flush=name):
-                    began = time.monotonic()
-                    self.assert_hook_ended_by_exit(command, setup)
-                    # The hook watchdog alone takes about 11 s; a blocked flush would take 40 s.
-                    self.assertLess(time.monotonic() - began, 20)
+    def test_a_flush_error_is_logged_per_stream_and_the_hook_still_exits(self):
+        setup = (
+            "class Bad:\n"
+            "    def __init__(self, name):\n        self.name = name\n"
+            "    def write(self, text):\n        return len(text)\n"
+            "    def flush(self):\n        raise RuntimeError(self.name)\n"
+            "sys.stdout = Bad('out')\n"
+            "sys.stderr = Bad('err')\n"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                self.assert_hook_ended_by_exit(command, setup)
+                lines = [x for x in self.log().splitlines() if f" {command} RuntimeError at " in x]
+                # the session hook prints a card, so its own flush fails once before the finish does
+                expected = 3 if command == "hook" else 2
+                self.assertEqual(len(lines), expected, "one line per failing stream")
+                (self.dir / "hook-errors.log").unlink()
+
+    @new
+    def test_stdout_a_full_pipe_has_no_exit_of_its_own_and_sigterm_ends_it(self):
+        """The platform's hook timeout owns a hang. Here the test plays that timeout."""
+        code = (
+            "import os, sys, types\n"
+            "r, w = os.pipe()\n"
+            "os.set_blocking(w, False)\n"
+            "try:\n    while True: os.write(w, b'x' * 65536)\n"
+            "except BlockingIOError: pass\n"
+            "os.set_blocking(w, True)\n"
+            "os.dup2(w, 1)\n"
+            f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
+            "stub = types.ModuleType('tabstop.hooks.prompt')\n"
+            "stub.prompt = lambda s: sys.stdout.write('answer\\n')\n"
+            "sys.modules['tabstop.hooks.prompt'] = stub\n"
+            "sys.argv = ['tabstop.py', 'prompt']\n"
+            "sys.stdin = open(os.devnull)\n"
+            "from tabstop.hooks import entry\n"
+            "entry.main()\n"
+        )
+        env = {**self.pinned(), "TABSTOP_READER": "off"}
+        child = subprocess.Popen([sys.executable, "-c", code], env=env, cwd=str(self.dir))
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                child.wait(timeout=1.5)  # still blocked in the flush: no timer ended it
+            child.terminate()
+            self.assertEqual(child.wait(timeout=10), -15)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
     @new
     @unittest.skipUnless(

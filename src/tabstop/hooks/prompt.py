@@ -201,10 +201,11 @@ def prompt_context(
 ) -> str:
     """Catch up and say what is new since this session's previous turn.
 
-    Emit order: the text is written (`write`, when given), `on_emit` runs, the delivery is
-    acknowledged under the rebuild generation, and `commit` runs only if it was. If `write` raises,
-    nothing after it runs, so text that was not emitted is never acknowledged. Without a `write`
-    the returned string is the emission, which is how the tests drive this function.
+    Emit order: `on_emit` runs, the delivery is acknowledged under the rebuild generation, `commit`
+    runs only if it was, and only then the text is written (`write`, when given). The record comes
+    before the print, so killing the process at any point never prints text that has no record; a
+    kill between the two loses text that was recorded as delivered. Without a `write` the returned
+    string is the emission, which is how the tests drive this function.
     """
     from tabstop.core import readctx
     from tabstop.render import text as render_text
@@ -239,10 +240,10 @@ def prompt_context(
     text = render_text.printable_lines(
         "\n".join(part for part in (context, notice, background) if part)
     )
-    if write is not None and text:
-        write(text)
     if delivery is not None:
-        acknowledge(db, session, delivery)
+        acknowledge(db, session, delivery)  # the record first: a kill before the print loses text
+    if write is not None and text:  # that was recorded, never prints text that has no record
+        write(text)
     return text
 
 
