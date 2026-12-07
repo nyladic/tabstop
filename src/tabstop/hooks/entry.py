@@ -13,7 +13,6 @@ import json
 import os
 import sys
 import threading
-import time
 
 from tabstop.cli import emit
 
@@ -35,7 +34,7 @@ HOOKS = {
 }
 HANDLER_MODULES = {"hook": "session", "prompt": "prompt", "stop": "catchup"}
 leave = os._exit
-JOIN_SECONDS = 1.0  # the most disarm waits for a cancelled watchdog thread to end
+JOIN_SECONDS = 1.0  # the most one disarm waits to see a cancelled watchdog thread end
 MARGIN = 0.3  # a backstop behind the hook's own watchdog, so the hook's answer wins
 
 
@@ -64,43 +63,28 @@ def reopen() -> None:
         _claim.release()
 
 
-def running(timer: threading.Timer) -> bool:
-    """Whether the watchdog thread still exists. It asks the interpreter's thread list, never
-    `is_alive`, because a join that a signal interrupted can leave `is_alive` false for a thread
-    that is still running."""
-    return timer in threading.enumerate()
-
-
-def wait_ended(timer: threading.Timer, seconds: float) -> None:
-    """Wait up to `seconds` for the thread to leave the interpreter's list. An interrupt during
-    the wait does not end it, and the thread is polled when a join can no longer be trusted."""
-    end = time.monotonic() + seconds
-    while running(timer) and time.monotonic() < end:
-        try:
-            timer.join(max(0.0, end - time.monotonic()))
-            if running(timer):
-                time.sleep(0.005)  # a join that returned early must not spin
-        except KeyboardInterrupt:
-            continue
-
-
 def disarm(timer: threading.Timer) -> None:
-    """Stop a watchdog and wait for its thread to end, so no thread is alive when the interpreter
-    shuts down. A cancelled Timer thread still wakes a moment later, and one that wakes during
-    finalization is killed from inside with pthread_exit, which crashes CPython 3.11 and 3.12 on
-    macOS (exit -11, nothing on stderr). The wait is short, as a cancelled timer returns at once,
-    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit. The
-    wait and the check after it ask the thread list, not `is_alive`, which an interrupted join can
-    get wrong. When the thread is still there after the wait, the hook leaves through the same
-    exit the watchdog uses, without a flush that could block with no watchdog left, so normal
-    shutdown never runs with a live watchdog."""
-    try:
-        timer.cancel()
-        if timer is not threading.current_thread():
-            wait_ended(timer, JOIN_SECONDS)
-    finally:  # also when the wait fails: never go on with a live watchdog
-        if running(timer) and timer is not threading.current_thread():
-            leave(0)  # no flush: every answer was flushed or written without blocking already
+    """Stop a watchdog early and give its thread a moment to end, up to JOIN_SECONDS per call. The
+    wait never decides whether the hook may leave: a hook process ends by `end`, not by normal
+    interpreter shutdown, so a watchdog thread that is still running cannot be alive at shutdown.
+    A signal that interrupts the wait is ignored for the same reason."""
+    timer.cancel()
+    if timer is not threading.current_thread():
+        with contextlib.suppress(KeyboardInterrupt):  # the wait was only a courtesy
+            timer.join(JOIN_SECONDS)
+
+
+def end(code: int = 0) -> None:
+    """End the hook process without interpreter shutdown. Hooks always end with os._exit after
+    flushing, so no thread can be alive at interpreter shutdown, because the interpreter does not
+    shut down normally (a Timer thread waking during finalization crashes CPython 3.11 and 3.12
+    on macOS, exit -11). Each flush is guarded, so a failing flush cannot skip the exit. The
+    answer was already flushed under the watchdog, so these flushes find nothing left to block on.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(BaseException):  # a closed reader or an interrupt: still exit
+            stream.flush()
+    leave(code)
 
 
 def write_now(text: str) -> None:
@@ -163,7 +147,11 @@ def main() -> None:
     if len(arguments) == 1 and arguments[0] in HOOKS:
         if os.environ.get("TABSTOP_OFF") == "1":
             return
-        run_hook(arguments[0])
+        try:
+            with contextlib.suppress(BaseException):  # an interrupt too: the hook ends the same
+                run_hook(arguments[0])
+        finally:
+            end(0)  # the one exit of a hook process; tests call run_hook in-process, not main
         return
     from tabstop.cli.main import main as command_line  # argparse loads only here
 

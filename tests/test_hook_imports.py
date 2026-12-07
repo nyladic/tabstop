@@ -32,6 +32,15 @@ def start(self):
     timers.append(any(m in sys.modules for m in %(hook_modules)r))  # recorded when the watchdog STARTS, not when it is built
     real_start(self)
 threading.Timer.start = start
+real_exit = os._exit
+def report(exited, code):
+    alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
+    print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited}), file=sys.stderr, flush=True)
+def exiting(code=0):  # the hook's one exit: the marker shows it was taken, then the real exit
+    sys.stdout.flush()
+    report(True, code)
+    real_exit(code)
+os._exit = exiting
 %(setup)s
 code = 0
 try:
@@ -39,8 +48,7 @@ try:
 except SystemExit as stop:
     code = stop.code or 0
 sys.stderr.flush()
-alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
-print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive}), file=sys.stderr)
+report(False, code)  # reached only when the hook returned instead of exiting
 """  # noqa: E501
 
 
@@ -206,52 +214,67 @@ class Imports(Child):
         "        time.sleep(%s)  # the thread ends only this long after cancel\n"
         "threading.Timer = SlowWake\n"
     )
+    FAILING = (
+        "import tabstop.core.jsontext as jsontext\n"
+        "def bad(*a, **k):\n    raise ValueError('no input')\n"
+        "jsontext.loads = bad  # the hook fails, so it writes its failure line and a sentence\n"
+    )
+    # A real SIGINT, sent by the second watchdog's own thread to the main thread while the main
+    # thread waits in that thread's join (the thread winds down 0.6 s after it is cancelled).
+    SIGNAL = (
+        "import signal, time\n"
+        "real_timer = threading.Timer\n"
+        "made = [0]\n"
+        "class Signalling(real_timer):\n"
+        "    def __init__(self, *a, **k):\n"
+        "        super().__init__(*a, **k)\n"
+        "        made[0] += 1\n"
+        "        self.number = made[0]\n"
+        "    def run(self):\n"
+        "        super().run()\n"
+        "        if self.number == 2:\n"
+        "            time.sleep(0.2)\n"
+        "            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)\n"
+        "            time.sleep(0.4)\n"
+        "threading.Timer = Signalling\n"
+    )
 
-    def hook_leaves_no_thread(self, command, setup):
-        _, _, info = self.run_hook(command, setup)
+    def assert_hook_ended_by_exit(self, command, setup):
+        out, _, info = self.run_hook(command, setup)
         self.assertEqual(info["returncode"], 0, command)  # the status of the process itself
-        self.assertEqual(info["code"], 0, command)
-        self.assertTrue(info["timers"], "the hook started a watchdog")
-        self.assertEqual(info["alive"], [], "a watchdog thread was alive at exit")
+        self.assertTrue(info.get("exited"), f"{command} returned instead of ending by os._exit")
+        return out, info
 
     @new
-    def test_no_watchdog_thread_outlives_a_hook(self):
-        """A cancelled watchdog still wakes a moment later. The interpreter must not shut down
-        with that thread alive, because on macOS 3.11 and 3.12 it crashes (exit -11). The slow
-        wake stands for the unlucky timing, so the order is forced, not left to a sleep."""
+    def test_every_hook_ends_by_exit_not_shutdown(self):
+        """A hook process never shuts the interpreter down, so no watchdog thread can be alive
+        then. The marker is printed only by the patched os._exit, never by a normal return."""
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
-                self.hook_leaves_no_thread(command, self.SLOW % "0.5")
+                self.assert_hook_ended_by_exit(command, self.SLOW % "0.5")
+                self.assert_hook_ended_by_exit(command, self.FAILING)
 
     @new
-    def test_a_failing_write_still_leaves_no_watchdog_thread(self):
-        for error in ("OSError", "BrokenPipeError"):
-            setup = self.SLOW % "0.5" + (
-                "import tabstop.cli.emit as emit\n"
-                f"def broken(*a, **k):\n    raise {error}('write failed')\n"
-                "emit.line = broken\n"
-                "import tabstop.core.jsontext as jsontext\n"
-                "def bad(*a, **k):\n    raise ValueError('no input')\n"
-                "jsontext.loads = bad  # the hook fails, so it has a sentence to print\n"
-            )
-            for command in ("prompt", "hook"):
-                with self.subTest(command=command, error=error):
-                    self.hook_leaves_no_thread(command, setup)
-
-    @new
-    def test_a_watchdog_that_will_not_end_makes_the_hook_leave_without_shutdown(self):
-        """A wind-down longer than the wait: the hook leaves by os._exit(0) and the interpreter
-        never finalizes, which the missing end marker shows."""
+    def test_a_real_signal_during_the_join_still_ends_by_exit_with_the_answer_and_the_log(self):
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
-                _, _, info = self.run_hook(command, self.SLOW % "1.5")
-                self.assertEqual(info["returncode"], 0)
-                self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
+                out, info = self.assert_hook_ended_by_exit(command, self.SIGNAL + self.FAILING)
+                self.assertTrue(info["timers"], "the hook started a watchdog")
+                log = (self.dir / "hook-errors.log").read_text()
+                self.assertRegex(log, rf" {command} ValueError at ")  # the write landed
+                if command == "stop":
+                    self.assertEqual(out, "")
+                else:
+                    event = {"prompt": "UserPromptSubmit", "hook": "SessionStart"}[command]
+                    said = json.loads(out)["hookSpecificOutput"]  # complete, one line
+                    self.assertEqual(said["hookEventName"], event)
+                    self.assertTrue(said["additionalContext"])
+                (self.dir / "hook-errors.log").unlink()
 
     @new
-    def test_a_fallback_that_cannot_flush_still_leaves_at_once(self):
-        """The wait ended with the watchdog alive and the flush raises or blocks: the hook still
-        leaves by os._exit(0), within a few seconds, with no flush in the way."""
+    def test_a_flush_that_cannot_finish_still_ends_the_hook(self):
+        """The dispatcher's flush raises or blocks: the hook still leaves with status 0, within
+        a few seconds, because the exit never waits on it."""
         for name, flush in (
             ("raises", "raise RuntimeError('flush failed')"),
             ("blocks", "time.sleep(40)"),
@@ -262,71 +285,8 @@ class Imports(Child):
             for command in ("prompt", "hook", "stop"):
                 with self.subTest(command=command, flush=name):
                     began = time.monotonic()
-                    _, _, info = self.run_hook(command, setup)
+                    self.assert_hook_ended_by_exit(command, setup)
                     self.assertLess(time.monotonic() - began, 12)
-                    self.assertEqual(info["returncode"], 0)
-                    self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
-
-    @new
-    def test_an_interrupt_right_after_a_watchdog_starts_leaves_no_thread(self):
-        """The second timer is the handler's own: its start raises after the thread is running."""
-        setup = (
-            "first_start = threading.Timer.start\n"
-            "starts = [0]\n"
-            "def start(self):\n"
-            "    first_start(self)\n"
-            "    starts[0] += 1\n"
-            "    if starts[0] == 2:\n"
-            "        raise KeyboardInterrupt\n"
-            "threading.Timer.start = start\n"
-        )
-        for command in ("prompt", "hook", "stop"):
-            with self.subTest(command=command):
-                self.hook_leaves_no_thread(command, setup)
-
-    LYING = (
-        "import time\n"
-        "real_timer = threading.Timer\n"
-        "made = [0]\n"
-        "class Lying(real_timer):\n"
-        "    def __init__(self, *a, **k):\n"
-        "        super().__init__(*a, **k)\n"
-        "        made[0] += 1\n"
-        "        self.number = made[0]\n"
-        "        self.lied = False\n"
-        "    def run(self):\n"
-        "        super().run()\n"
-        "        time.sleep(%s)  # the thread ends only this long after cancel\n"
-        "    def join(self, timeout=None):\n"
-        "        if self.number == %d and not self.lied:\n"
-        "            self.lied = True  # a signal during the join: it leaves is_alive false\n"
-        "            raise KeyboardInterrupt\n"
-        "        super().join(timeout)\n"
-        "    def is_alive(self):\n"
-        "        return False if self.lied else super().is_alive()\n"
-        "threading.Timer = Lying\n"
-    )
-
-    @new
-    def test_an_interrupted_join_still_waits_for_the_thread(self):
-        """Both watchdogs: the join is interrupted and is_alive then lies. The thread ends 0.5 s
-        after cancel, inside the wait, so the process must end normally with no thread alive."""
-        for command in ("prompt", "hook", "stop"):
-            for number in (1, 2):
-                with self.subTest(command=command, timer=number):
-                    self.hook_leaves_no_thread(command, self.LYING % ("0.5", number))
-
-    @new
-    def test_an_interrupted_join_with_a_stuck_thread_leaves_without_shutdown(self):
-        """Both watchdogs: the thread outlasts the wait and is_alive lies, so only the thread
-        list shows it. The hook must leave by os._exit(0), and the missing end marker shows
-        that normal shutdown never ran with the timer still running."""
-        for command in ("prompt", "hook", "stop"):
-            for number in (1, 2):
-                with self.subTest(command=command, timer=number):
-                    _, _, info = self.run_hook(command, self.LYING % ("3", number))
-                    self.assertEqual(info["returncode"], 0)
-                    self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
 
     @new
     @unittest.skipUnless(
