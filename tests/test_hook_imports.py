@@ -242,7 +242,7 @@ class Imports(Child):
     # | the print vs the record     | no row at the print; the row follows it                    |
     # | stdout a closed pipe        | status 0, the BrokenPipeError is in the log                |
     # | stdout a full pipe          | no exit of its own; SIGTERM ends it with the default action|
-    # | watchdog holds the claim   | nothing printed, nothing recorded (M1)                     |
+    # | watchdog holds the claim   | nothing printed, nothing recorded                          |
     # | flush error                 | status 0, each failing stream has its own log line         |
 
     @new
@@ -486,7 +486,8 @@ class Imports(Child):
             "from tabstop.hooks import entry\n"
             "entry.main()\n"
         )
-        env = {**self.pinned(), "TABSTOP_READER": "off"}
+        env = self.pinned()
+        env["TABSTOP_READER"] = "off"
         child = subprocess.Popen([sys.executable, "-c", code], env=env, cwd=str(self.dir))
         try:
             with self.assertRaises(subprocess.TimeoutExpired):

@@ -72,11 +72,7 @@ def finish(command: str, code: int = 0) -> None:
     even a signal already pending ends the process at once, with no interpreter shutdown.
     Claude Code's own hook timeout owns a hook that hangs, for example on a full pipe. A hook run
     with TABSTOP_OFF=1 returns without this."""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.flush()
-        except BaseException:  # a closed reader or a failing flush: log it, still exit
-            note_failure(command)
+    emit.flush_each(lambda: note_failure(command))  # a failing flush is logged, we still exit
     os._exit(code)
 
 
