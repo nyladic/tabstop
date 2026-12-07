@@ -81,6 +81,8 @@ tabstop install ~/path/to/project                        # in your own terminal
 
 Then restart Claude Code.
 
+Instead of hooks in a settings file, you can add the Claude Code plugin with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, as [install.md](install.md#as-a-claude-code-plugin) says. While the plugin is on, `tabstop install <folder>` records the folder and adds no hooks to settings, and says so. Hooks that settings already hold stay silent, so no hook runs twice. `tabstop folders` says the plugin is on. Without the `tabstop` command a session start prints one line saying how to install it.
+
 Turn it on for one project folder with `tabstop install --here` or `tabstop install <folder>`. It takes one folder at a time, and it refuses your home folder, system folders and temporary folders (a temporary folder is allowed only when `TABSTOP_DB` names another store, for tests and development).
 
 ```console
@@ -201,6 +203,7 @@ Every command uses one table, as `grep` and `ripgrep` do. A [JSON contract 2](#j
 - `CLAUDE_CONFIG_DIR`: Claude Code's folder, by default `~/.claude`
 - `CODEX_HOME`: Codex CLI's folder, by default `~/.codex`
 - `TABSTOP_OFF`: set to `1`, the hooks do nothing
+- `TABSTOP_VIA`: the plugin's hook commands set this to `plugin`, which tells a hook it is the plugin's copy. Do not set it yourself.
 - `TABSTOP_DEBUG`: set to `1`, a hook that fails prints one line to stderr. Every failed hook is also noted, without its message, in `hook-errors.log` beside the store. The log is appended to under a lock and starts over after 100,000 bytes.
 - `TABSTOP_SNAPSHOT_TRACE`: the agent-snapshot trace file `tabstop resume` reads, by default `~/.local/share/agent-snapshots/trace.jsonl`
 
@@ -710,6 +713,7 @@ After you turn a project off, nothing new from it is stored. A read already in p
 Uninstall keeps each project's `.claude/settings.local.json`, as `{}` when it held only Tabstop's hooks, and its `.claude` folder. Delete them if nothing else uses them. To remove everything, follow these steps.
 
 ```sh
+claude plugin uninstall tabstop@tabstop   # if you added the Claude Code plugin
 tabstop uninstall <folder>   # once per project you installed
 tabstop uninstall --codex    # if you ran tabstop install --codex, once for each Codex home you registered
 tabstop uninstall --global   # if you had the older every-project install

@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v tabstop >/dev/null 2>&1; then TABSTOP_VIA=plugin exec tabstop hook; else printf '%s\\n' 'The Tabstop plugin needs the tabstop command. To install it, run uv tool install git+https://github.com/nyladic/tabstop'; fi",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v tabstop >/dev/null 2>&1; then TABSTOP_VIA=plugin exec tabstop prompt; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v tabstop >/dev/null 2>&1; then TABSTOP_VIA=plugin exec tabstop stop; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

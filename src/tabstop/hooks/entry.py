@@ -113,11 +113,26 @@ def run_hook(command: str) -> None:
     ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
 
 
+def stands_down() -> bool:
+    """A hook that settings started stays silent while the plugin is on, since the plugin's own
+    copy runs the same hook. Any trouble finding out means it runs."""
+    if os.environ.get("TABSTOP_VIA") == "plugin":
+        return False
+    try:
+        from tabstop.core import plugin
+
+        return plugin.settings_copy_stands_down()
+    except Exception:
+        return False
+
+
 def main() -> None:
     """Route hooks to the hook code and every other command to the command line."""
     arguments = sys.argv[1:]
     if len(arguments) == 1 and arguments[0] in HOOKS:
         if os.environ.get("TABSTOP_OFF") == "1":
+            return
+        if stands_down():
             return
         run_hook(arguments[0])
         return

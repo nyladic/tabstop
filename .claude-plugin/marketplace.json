@@ -1,0 +1,14 @@
+{
+  "name": "tabstop",
+  "owner": {
+    "name": "Nyladic Labs",
+    "url": "https://nyladic.com"
+  },
+  "plugins": [
+    {
+      "name": "tabstop",
+      "source": "./",
+      "description": "Press Tab, see where you stopped. Hooks for the tabstop command."
+    }
+  ]
+}

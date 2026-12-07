@@ -17,14 +17,18 @@ uv tool install git+https://github.com/nyladic/tabstop
 
 ![The tabstop command listing three demo projects, what stopped in each, and what needs you](docs/demo.gif)
 
-The demo uses made-up projects.
-
 ## Install
 
 Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer. Other ways to install are in [docs/install.md](docs/install.md). After installing, run `tabstop --version` to see the version.
 
 ```sh
 uv tool install git+https://github.com/nyladic/tabstop
+```
+
+To add the Claude Code plugin, which Claude Code can remove again, run this next.
+
+```sh
+claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop
 ```
 
 ## First run
@@ -35,7 +39,7 @@ uv tool install git+https://github.com/nyladic/tabstop
    tabstop install PROJECT-FOLDER
    ```
 
-2. Restart Claude Code. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
+2. Restart Claude Code. With the plugin on, `tabstop install` adds no hooks to your settings. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
 3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project.
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
@@ -84,10 +88,8 @@ Run `tabstop update`. It runs `uv tool upgrade tabstop` or `pipx upgrade tabstop
 ## Docs
 
 1. [Reference](docs/reference.md) documents every command, and [all docs](docs/README.md) lists the rest.
-2. [Architecture](docs/architecture.md) shows how it works and how it is built.
-3. [Design](docs/design.md) says why it is built this way.
-4. [Privacy](docs/privacy.md) covers what is read, stored and run, including git.
-5. [Security](SECURITY.md) says how to report a problem.
+2. [Architecture](docs/architecture.md) shows how it works, and [Design](docs/design.md) says why.
+3. [Privacy](docs/privacy.md) covers what is read, stored and run, including git.
 
 ## Help and license
 
