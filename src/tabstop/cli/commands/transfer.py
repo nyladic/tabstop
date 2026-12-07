@@ -19,7 +19,7 @@ from tabstop.render import text
 from tabstop.store import addnote, peer
 from tabstop.store.importfiles import scrub_imports
 from tabstop.store.transactions import writing
-from tabstop.sync import bundle, cipher, device, identity, importing, items, signing
+from tabstop.sync import bundle, cipher, device, importing, items, signing
 
 NOTHING = "Nothing was changed."
 KEEP = "Keep it somewhere safe. Without the passphrase the file cannot be opened."
@@ -133,11 +133,7 @@ def export(db, options) -> None:
     except device.Damaged:
         fail("This device's key folder is not one Tabstop made", "Nothing was written.", code=1)
     collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
-    project = {
-        "id": project_id(where.root),
-        "name": where.name,
-        "remote": identity.remote_hint(where.root),
-    }
+    project = {"id": project_id(where.root), "name": where.name}
     try:
         data = bundle.encode(collected.items, project, found, secret)
     except (age.MissingDependency, signing.Missing):
@@ -223,27 +219,21 @@ def source_of(body: dict) -> tuple[str, str]:
     return device, source
 
 
-def target_project(db, body: dict, named: str) -> tuple[str, str, str, tuple[str, str]]:
-    """The project here that the bundle's project is, as (id, folder, shown name, link). Only a link
-    made once with `--project` chooses it, never a git remote, a name or a folder."""
-    link = source_of(body)
-    held = peer.linked_project(db, *link)
-    project = body["project"]
-    came = text.printable(str(project.get("name") or "a project"))[:80]
+def target_project(db, body: dict, named: str) -> tuple[str, str, str, tuple[str, str, str]]:
+    """The project here that the bundle's project is, as (id, folder, shown name, link), where the
+    link is (device, source project, the project it pointed to when this looked, or empty). Only
+    `--project` or a link made by it chooses, never a git remote, a name or a folder, and
+    `--project` always wins: the person is shown the target and types yes before the link moves."""
+    device, source = source_of(body)
+    held = peer.linked_project(db, device, source)
+    link = (device, source, held)
+    came = text.printable(str(body["project"].get("name") or "a project"))[:80]
     if named:
         where = find_target(db, named, "import")
-        if held and held != where.project:
-            fail(
-                f"This file's project {came} is already linked to another project here",
-                "Import it there, or the link stays as it is. " + NOTHING,
-                code=1,
-            )
         return where.project, where.root, where.name, link
     if not held:
-        hint = text.printable(str(project.get("remote") or ""))
-        said = f", whose git remote was {hint}" * bool(hint)
         fail(
-            f"This file came from the project {came}{said}, and it is not linked to a project here",
+            f"This file came from the project {came}, and it is not linked to a project here",
             "Say which with tabstop import FILE --project NAME. " + NOTHING,
             code=1,
         )
@@ -260,7 +250,7 @@ def target_project(db, body: dict, named: str) -> tuple[str, str, str, tuple[str
 
 def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
     project = body["project"] if isinstance(body["project"], dict) else {}
-    held = text.printable(str(project.get("remote") or project.get("name") or "a project"))
+    held = text.printable(str(project.get("name") or "a project"))
     say(f"This file holds {held}.")
     say(f"It maps to {text.printable(name)} at {text.home_path(root)}.")
     parts = [
@@ -285,6 +275,19 @@ def preview(plan: importing.Plan, body: dict, name: str, root: str) -> None:
         say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
 
 
+ALREADY = "This file was already imported. Nothing was changed."
+
+
+def nothing_new_here(db, plan, project: str, link) -> bool:
+    """Whether the file is already all here and its link already names this project."""
+    device, source, _held = link
+    return (
+        peer.linked_project(db, device, source) == project
+        and not plan.skipped_erased  # an erased note the file brings is worth saying
+        and importing.nothing_new(db, plan)
+    )
+
+
 def import_(db, options) -> None:
     """`tabstop import FILE`."""
     body = decode_file(options)
@@ -293,6 +296,9 @@ def import_(db, options) -> None:
         plan = importing.plan_import(db, body, project)
     except bundle.Refused:
         refused()
+    if nothing_new_here(db, plan, project, link):
+        say(ALREADY)
+        return
     preview(plan, body, name, root)
     try:
         answer = emit.ask("Type yes to import it? ")
@@ -307,10 +313,16 @@ def import_(db, options) -> None:
         importing.apply_import(
             db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports, link
         )
+    except importing.LinkChanged:
+        fail(
+            "Another import changed where this file's project goes while you were deciding",
+            "Run the import again. " + NOTHING,
+            code=1,
+        )
     except sqlite3.IntegrityError:
         # another import of this file wrote first, after both were planned
         if importing.nothing_new(db, importing.plan_import(db, body, project)):
-            say("This file was already imported. Nothing was changed.")
+            say(ALREADY)
             return
         raise
     say(

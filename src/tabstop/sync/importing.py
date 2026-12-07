@@ -416,6 +416,10 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
             states = action_states(db)
 
 
+class LinkChanged(Refused):
+    """The link of the file's project changed since the person was shown where it goes."""
+
+
 def nothing_new(db, plan: Plan) -> bool:
     """Whether importing this plan would add nothing: the file, erases included, is already here."""
     held = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
@@ -440,8 +444,11 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> 
 
     project = project_id(root)
     with writing(db):
-        if link:
-            peer.link_project(db, *link, project)
+        if link:  # read and written inside this write, so two imports of one project cannot differ
+            device, source, seen = link
+            if peer.linked_project(db, device, source) != seen:
+                raise LinkChanged
+            peer.link_project(db, device, source, project)
         elsewhere = _elsewhere(db, project)
         erased_any = _erase_all(db, plan, elsewhere, project, files is not None)
         held = [  # peer.* still drops whatever an erase reached, whatever order this came in

@@ -608,7 +608,7 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
             mock.patch.object(
                 transfer,
                 "target_project",
-                lambda *_a: (project, HERE_ROOT, "n", ("d", "p1a2b3c4d")),
+                lambda *_a: (project, HERE_ROOT, "n", ("d", "p1a2b3c4d", "")),
             ),
             mock.patch.object(transfer.emit, "ask", lambda _q: "yes"),
             mock.patch.object(transfer, "preview", lambda *_a: None),
@@ -631,6 +631,66 @@ class ASecondYesOnTheSameFile(unittest.TestCase):
         items = [todo_item("t0000000a"), tombstone_item(ghost())]
         db = self.second_yes(items)
         self.assertEqual(column(db, "SELECT COUNT(*) FROM erased_notes"), [1])
+
+
+class TwoFirstImportsOfOneProject(unittest.TestCase):
+    """Both read an empty link, then one finishes first. The second must end with nothing written,
+    so the link and every note of the file name one project."""
+
+    OTHER = "/scratch/project-b"
+
+    def test_the_second_is_refused_and_writes_nothing(self):
+        from test_sync_import_scope import HERE_ROOT, RECEIVED, snapshot, todo_item
+
+        items = [todo_item("t0000000a")]
+        db = memory_db()
+        first, second = HERE_ROOT, self.OTHER
+        plan_one = importing.plan_import(db, {"items": items}, project_id(first))
+        plan_two = importing.plan_import(db, {"items": items}, project_id(second))
+        link = ("dev", "p1a2b3c4d", "")  # what both saw: no link yet
+        importing.apply_import(db, plan_one, first, RECEIVED, None, link)
+        before = snapshot(db)
+        with self.assertRaises(importing.LinkChanged):
+            importing.apply_import(db, plan_two, second, RECEIVED, None, link)
+        self.assertEqual(snapshot(db), before)
+        self.assertEqual(column(db, "SELECT project FROM project_links"), [project_id(first)])
+        self.assertEqual(column(db, "SELECT DISTINCT project FROM todos"), [project_id(first)])
+
+    def test_the_command_says_so_in_one_line(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tabstop.cli.commands import transfer
+        from test_sync_import_scope import HERE_ROOT, RECEIVED, todo_item
+
+        items = [todo_item("t0000000a")]
+        body = {"items": items, "project": {"id": "p1a2b3c4d", "name": "n"}}
+        db = memory_db()
+        link = ("dev", "p1a2b3c4d", "")
+
+        def other_run_finishes_first(_question):
+            plan = importing.plan_import(db, {"items": items}, project_id(self.OTHER))
+            importing.apply_import(db, plan, self.OTHER, RECEIVED, None, link)
+            return "yes"
+
+        failures = []
+        with (
+            mock.patch.object(transfer, "decode_file", lambda _o: body),
+            mock.patch.object(
+                transfer,
+                "target_project",
+                lambda *_a: (project_id(HERE_ROOT), HERE_ROOT, "n", link),
+            ),
+            mock.patch.object(transfer.emit, "ask", other_run_finishes_first),
+            mock.patch.object(transfer, "preview", lambda *_a: None),
+            mock.patch.object(transfer, "fail", lambda *a, **_k: failures.append(a[0]) or 0),
+        ):
+            transfer.import_(db, SimpleNamespace(project="", file="f"))
+        self.assertEqual(
+            failures,
+            ["Another import changed where this file's project goes while you were deciding"],
+        )
+        self.assertEqual(column(db, "SELECT DISTINCT project FROM todos"), [project_id(self.OTHER)])
 
 
 class ADevelopmentStoreIsRefused(unittest.TestCase):

@@ -194,10 +194,12 @@ def linked_project(db: sqlite3.Connection, device: str, source: str) -> str:
 
 
 def link_project(db: sqlite3.Connection, device: str, source: str, project: str) -> None:
-    """Keep that the source project is this one. Inside the import's write transaction. The first
-    link stands: a different one is refused before any write, so this never changes a link."""
+    """Keep that the source project is this one, replacing a link that pointed elsewhere. Inside the
+    import's write transaction, after `importing.apply_import` has checked the link is still the
+    one the person was shown."""
     db.execute(
-        "INSERT OR IGNORE INTO project_links (link, project) VALUES (?,?)",
+        "INSERT INTO project_links (link, project) VALUES (?,?) "
+        "ON CONFLICT(link) DO UPDATE SET project = excluded.project",
         (f"{device}/{source}", project),
     )
 

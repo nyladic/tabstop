@@ -1,6 +1,6 @@
 """The bundle: a JSON body of items, signed by the exporting device, inside an age file.
 
-The body holds the project's name and remote, so the file reveals neither outside the encryption.
+The body holds the project's name and its ID on the sending device, and never a remote or a path.
 Anyone who knows the passphrase can make a bundle, so what a bundle says about where it came from is
 a claim (specs/sync.md 8, Phase 1 item 5)."""
 

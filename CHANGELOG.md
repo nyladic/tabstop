@@ -6,7 +6,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. A file goes to the project you link it to once with `--project NAME`, and never by guessing from a git remote or a name, an erase stays final for Codex text too, export refuses with the note and the reason when import would refuse it, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds four tables for what came from a file (`peer_notes`, `peer_todos`, `erased_messages` and `erased_notes`).
+- `tabstop export` and `tabstop import` move one project's notes, rules, erases and to-do items to another machine in a passphrase-encrypted file, with `tabstop rules` and `tabstop accept` for the rules that arrive as suggestions. A file goes to the project you link it to once with `--project NAME`, and never by guessing from a git remote or a name, an erase stays final for Codex text too, export refuses with the note and the reason when import would refuse it, and the file holds no messages, paths or test commands. Why: new sessions on a second machine started empty. It needs the optional `tabstop[sync]` extra, and the core still has no dependency. The store moves to schema 17 and adds five tables for what came from a file (`peer_notes`, `peer_todos`, `erased_messages`, `erased_notes` and `project_links`).
 
 ### Changed
 

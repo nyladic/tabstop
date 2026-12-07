@@ -252,9 +252,7 @@ class SyncCase(unittest.TestCase):
         return refs
 
 
-def forge(
-    items, *, device_seed=b"\x05" * 32, remote="https://github.com/o/shop", name="shop"
-) -> bytes:
+def forge(items, *, device_seed=b"\x05" * 32, name="shop") -> bytes:
     """A bundle body made and signed by a device that is not a real one, for tests that need an
     item shape a real store would not export. Returns the plaintext body."""
     import base64
@@ -291,7 +289,7 @@ def forge(
             "signing_public": base64.b64encode(public).decode(),
             "agreement_public": base64.b64encode(b"\x09" * 32).decode(),
         },
-        "project": {"id": "p1a2b3c4d", "name": name, "remote": remote},
+        "project": {"id": "p1a2b3c4d", "name": name},
         "items": [item(device) if callable(item) else item for item in items],
     }
     canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)

@@ -8,7 +8,7 @@ except ModuleNotFoundError:
 
 import unittest
 
-from synckit import PASSPHRASE, SyncCase
+from synckit import PASSPHRASE, REAL, SyncCase
 
 
 class Links(SyncCase):
@@ -40,7 +40,7 @@ class Links(SyncCase):
         self.assertEqual(done.returncode, 1)
         said = " ".join(done.stderr.split())
         self.assertIn("project shop", said)
-        self.assertIn("whose git remote was https://github.com/o/shop", said)
+        self.assertNotIn("github.com", said)  # the remote is never in the file or the message
         self.assertIn("tabstop import FILE --project NAME", said)
         self.assertEqual(self.b.digest(), before)
 
@@ -60,17 +60,20 @@ class Links(SyncCase):
         self.assertIn("elsewhere-shop", done.stdout)
         self.assertEqual(self.decided(), 3)
 
-    def test_a_different_project_after_the_link_is_refused(self):
+    def test_project_always_wins_and_moves_the_link(self):
         out = self.bundle()
         self.bring_up(self.shop_b)
         self.assertRan(self.bring(out, "--project", "elsewhere-shop"))
         other = self.b.repo("other-b", "https://github.com/o/shop")
         self.bring_up(other)
-        before = self.b.digest()
-        done = self.bring(out, "--project", "other-b")
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("already linked", " ".join(done.stderr.split()))
-        self.assertEqual(self.b.digest(), before)
+        first = self.b.sql("SELECT project FROM project_links")
+        done = self.assertRan(self.bring(out, "--project", "other-b"))
+        self.assertIn("other-b", done.stdout)
+        moved = self.b.sql("SELECT project FROM project_links")
+        self.assertEqual(len(moved), 1)
+        self.assertNotEqual(moved, first)
+        again = self.assertRan(self.bring(out))  # the link now names other-b
+        self.assertIn("already imported", again.stdout)
 
     def test_two_projects_with_one_remote_are_told_apart_by_the_link_alone(self):
         out = self.bundle()
@@ -143,21 +146,50 @@ class Links(SyncCase):
         self.assertNotIn("Erased", said)
 
 
-class Hint(SyncCase):
-    def test_the_remote_hint_never_carries_a_secret(self):
-        from tabstop.sync.identity import remote_hint
+class NoRemote(SyncCase):
+    def test_a_bundle_holds_no_remote_and_no_path(self):
+        import json
 
-        for url, hint in (
-            ("https://github.com/o/r", "https://github.com/o/r"),
-            ("https://tok:pw@github.com/o/r", "https://github.com/o/r"),
-            ("https://tok@github.com/o/r", "https://github.com/o/r"),
-            ("git@github.com:o/r.git", "git@github.com:o/r.git"),
-            ("https://github.com/o/r?token=abc", ""),
-            ("https://github.com/o/r#x", ""),
-            ("/srv/git/r.git", ""),
-        ):
-            folder = self.a.repo("hint-" + str(abs(hash(url)))[:6], url)
-            self.assertEqual(remote_hint(str(folder)), hint, url)
+        from tabstop.sync import cipher
+
+        out = self.a.dir / "o.tsb"
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+        remotes = (
+            "file:///srv/git/app.git",
+            "C:\\repos\\app",
+            "./relative/app.git",
+            "https://tok:pw@h.com/o/r",
+            "git@h.com:o/r.git",
+        )
+        for number, remote in enumerate(remotes):
+            folder = self.a.repo(f"proj{number}", remote)
+            self.a.say(folder, "Ok.\ntabstop decided: A decision " + str(number))
+            self.a.read()
+            self.assertRan(
+                self.a.run(
+                    "export",
+                    f"proj{number}",
+                    "-o",
+                    str(out),
+                    "--overwrite",
+                    "--passphrase-file",
+                    str(pass_file),
+                )
+            )
+            plain = _plain(cipher, out.read_bytes()).decode()
+            body = json.loads(plain)
+            self.assertEqual(set(body["project"]), {"id", "name"})
+            for secret in (remote, "tok", str(folder), "/srv/git", "relative"):
+                self.assertNotIn(secret, plain, (remote, secret))
+
+
+def _plain(cipher, data):
+    if REAL:
+        return cipher.get().decrypt(data, PASSPHRASE)
+    from fakesync import Age
+
+    return Age().decrypt(data, PASSPHRASE)
 
 
 if __name__ == "__main__":
