@@ -174,8 +174,8 @@ def hook(stdin: str) -> None:
         "SessionStart",
         "Tabstop ran out of time loading this project's notes. To see them, run tabstop status.",
     )
-    dog.timer.start()
     try:
+        dog.timer.start()
         try:
             data = jsontext.loads(stdin)
             db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)

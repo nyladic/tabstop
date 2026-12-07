@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -246,6 +247,42 @@ class Imports(Child):
                 _, _, info = self.run_hook(command, self.SLOW % "1.5")
                 self.assertEqual(info["returncode"], 0)
                 self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
+
+    @new
+    def test_a_fallback_that_cannot_flush_still_leaves_at_once(self):
+        """The wait ended with the watchdog alive and the flush raises or blocks: the hook still
+        leaves by os._exit(0), within a few seconds, with no flush in the way."""
+        for name, flush in (
+            ("raises", "raise RuntimeError('flush failed')"),
+            ("blocks", "time.sleep(40)"),
+        ):
+            setup = self.SLOW % "1.5" + (
+                f"import tabstop.cli.emit as emit\ndef flush():\n    {flush}\nemit.flush = flush\n"
+            )
+            for command in ("prompt", "hook", "stop"):
+                with self.subTest(command=command, flush=name):
+                    began = time.monotonic()
+                    _, _, info = self.run_hook(command, setup)
+                    self.assertLess(time.monotonic() - began, 12)
+                    self.assertEqual(info["returncode"], 0)
+                    self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
+
+    @new
+    def test_an_interrupt_right_after_a_watchdog_starts_leaves_no_thread(self):
+        """The second timer is the handler's own: its start raises after the thread is running."""
+        setup = (
+            "first_start = threading.Timer.start\n"
+            "starts = [0]\n"
+            "def start(self):\n"
+            "    first_start(self)\n"
+            "    starts[0] += 1\n"
+            "    if starts[0] == 2:\n"
+            "        raise KeyboardInterrupt\n"
+            "threading.Timer.start = start\n"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                self.hook_leaves_no_thread(command, setup)
 
     @new
     @unittest.skipUnless(

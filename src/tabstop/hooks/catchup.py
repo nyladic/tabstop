@@ -276,8 +276,8 @@ def stop(stdin: str) -> None:
     hard = began + STOP_HARD_SECONDS
     dog = threading.Timer(STOP_HARD_SECONDS, lambda: guard.leave(0))
     dog.daemon = True
-    dog.start()
     try:
+        dog.start()
         try:
             deadline = began + PROMPT_SECONDS
             data = jsontext.loads(stdin)

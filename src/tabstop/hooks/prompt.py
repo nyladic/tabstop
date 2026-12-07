@@ -253,8 +253,8 @@ def prompt(stdin: str) -> None:
     dog = Watchdog(
         PROMPT_HARD_SECONDS, "UserPromptSubmit", "Tabstop could not check for changes in time."
     )
-    dog.timer.start()
     try:
+        dog.timer.start()
         said = []
 
         def write(text: str) -> None:

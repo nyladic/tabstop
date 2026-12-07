@@ -70,15 +70,15 @@ def disarm(timer: threading.Timer) -> None:
     macOS (exit -11, nothing on stderr). The wait is short, as a cancelled timer returns at once,
     and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit. When the
     thread is still alive after the wait, the hook leaves through the same exit the watchdog uses,
-    after flushing what was written, so normal shutdown never runs with a live watchdog."""
-    timer.cancel()
-    if timer is threading.current_thread() or not timer.is_alive():
-        return
-    timer.join(JOIN_SECONDS)
-    if timer.is_alive():
-        with contextlib.suppress(OSError, ValueError):  # a closed reader: nothing more to say
-            emit.flush()
-        leave(0)
+    without a flush that could block with no watchdog left, so normal shutdown never runs with a
+    live watchdog."""
+    try:
+        timer.cancel()
+        if timer.is_alive() and timer is not threading.current_thread():
+            timer.join(JOIN_SECONDS)
+    finally:  # also when the wait is interrupted: never go on with a live watchdog
+        if timer.is_alive() and timer is not threading.current_thread():
+            leave(0)  # no flush: every answer was flushed or written without blocking already
 
 
 def write_now(text: str) -> None:
@@ -114,8 +114,8 @@ def run_hook(command: str) -> None:
 
     dog = threading.Timer(seconds + MARGIN, fire)
     dog.daemon = True
-    dog.start()
     try:
+        dog.start()  # inside the try, so an interrupt right after the thread starts is cleaned up
         try:
             stdin = sys.stdin.read()
             module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
