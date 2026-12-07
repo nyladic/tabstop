@@ -656,7 +656,7 @@ Updating Tabstop with uv, because this copy runs from the folder uv keeps its ta
 
 Tabstop was updated from 0.3.1 to 0.4.0.
 
-0.4.0 (2026-12-09)
+0.4.0 (2026-12-06)
 Added
 
 - ...

@@ -7,12 +7,14 @@ serial read makes. SQLite takes the workers' short batch transactions one at a t
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 from .paths import is_rollout, is_subagent_file
 
 PARALLEL_FROM = 64 * 1024 * 1024  # below this a read is over before workers would start
 MOST_WORKERS = 8
+END_WAIT_SECONDS = 5.0  # the longest the last progress of a finished job is waited for
 
 _worker: dict = {}  # in a worker process: the queue its progress goes back on
 
@@ -37,7 +39,7 @@ def phases(todo: list[Path], left: dict) -> list[list[tuple]]:
             if runs is not None and not is_rollout(path):
                 mains.append((runs, "runs", path))
     jobs = [sorted(found, key=lambda job: -job[0]) for found in (mains, subagents)]
-    return [[(kind, path) for _, kind, path in found] for found in jobs if found]
+    return [[(kind, path, share) for share, kind, path in found] for found in jobs if found]
 
 
 def read(
@@ -58,14 +60,25 @@ def read(
         )
     except (OSError, ImportError, ValueError):
         return False
+    shown = tally
+    tally = _Capped(shown)  # every progress report goes through here, so none passes the total
     try:
+        ended = finished = owed = 0
+        first = tally.done
         for jobs in phases(todo, left):  # a phase ends before the next one starts
             running = {pool.submit(_read_one, (*job, now)) for job in jobs}
             while running:
                 done, running = wait(running, timeout=0.1, return_when=FIRST_COMPLETED)
-                _drain(sent, tally)
+                ended += _drain(sent, tally)
                 for job in done:
-                    job.result()  # a worker's error is raised here, as the serial loop raises it
+                    # a worker's error is raised here, as the serial loop raises it
+                    owed += job.result()
+                finished += len(done)
+        _drain(sent, tally, finished - ended)  # each job's last message, still on its way
+        owed = min(owed, shown.total - first)  # a file that grew since the total was set adds none
+        if shown.done < first + owed:  # the wait ran out: the jobs' own counts say what is missing
+            tally.moved_by(first + owed - shown.done)
+        tally.close()  # whatever still arrives is already counted
     except BrokenProcessPool:
         return False
     finally:
@@ -74,14 +87,45 @@ def read(
     return True
 
 
-def _drain(sent, tally) -> None:
+class _Capped:
+    """Passes progress on to the read's tally, never past its total, and drops what arrives after
+    close: the read is then settled and any late message is already counted."""
+
+    def __init__(self, tally):
+        self.tally, self.open = tally, True
+
+    @property
+    def done(self) -> int:
+        return self.tally.done
+
+    def close(self) -> None:
+        self.open = False
+
+    def moved_by(self, count: int) -> None:
+        count = min(count, self.tally.total - self.tally.done)
+        if self.open and count > 0:
+            self.tally.moved_by(count)
+
+
+def _drain(sent, tally, owed: int = 0) -> int:
+    """Count what the workers have told so far, and the jobs that said they ended. A worker's queue
+    is flushed by a thread of its own, after the job's result is back, so `owed` is how many more
+    ends to wait for (a few seconds at most): a job's end comes after all its progress."""
     import queue
 
-    try:
-        while True:
-            tally.moved_by(sent.get_nowait())
-    except queue.Empty:
-        return
+    ends, give_up = 0, time.monotonic() + END_WAIT_SECONDS  # one deadline, whatever arrives
+    while time.monotonic() < give_up:
+        try:
+            told = sent.get(timeout=0.05) if ends < owed else sent.get_nowait()
+        except queue.Empty:
+            if ends < owed:
+                continue
+            return ends
+        if told is None:
+            ends += 1
+        else:
+            tally.moved_by(told)
+    return ends
 
 
 def _start(sent, store: str, gentle: bool) -> None:
@@ -92,28 +136,40 @@ def _start(sent, store: str, gentle: bool) -> None:
 
     if gentle and hasattr(os, "nice"):
         os.nice(10)  # a background read gives way to whatever the person is doing
-    _worker["sent"] = sent
+    _use_queue(sent)
     _worker["db"] = connection.connect(Path(store))
     _worker["read"] = one_read()
     _worker["read"].__enter__()  # left open: the worker process ends with the read
 
 
-def _read_one(job: tuple) -> None:
-    """One pass over one file, as the serial loop makes it."""
+def _use_queue(sent) -> None:
+    """Send a worker's progress on `sent`. The worker never waits at exit for what it put to be
+    taken: once the read has stopped listening, a full pipe would hold the worker, and the whole
+    process with it, at exit. A message lost that way is one nobody wants any more."""
+    sent.cancel_join_thread()
+    _worker["sent"] = sent
+
+
+def _read_one(job: tuple) -> int:
+    """One pass over one file, as the serial loop makes it. How many bytes it moved, never more
+    than `share`, the bytes the total counted for this job: a file that grew since adds none, so no
+    job can report another job's bytes."""
     from tabstop.store import runpass
     from tabstop.store.reader import agent_start, read_file, unread_bytes
 
-    kind, path, now = job
+    kind, path, share, now = job
     db = _worker["db"]
     start, notes, runs = unread_bytes(db, path)
     if kind == "notes":
-        report = Moved(start, notes)
+        report = Moved(start, min(notes, share))
         read_file(db, path, now, on_batch=report)
     else:
         assert runs is not None  # `unread_bytes` leaves it out only when asked not to count it
-        report = Moved(agent_start(db, path), runs)
+        report = Moved(agent_start(db, path), min(runs, share))
         runpass.read_runs(db, path, report)
     report.finish()
+    _worker["sent"].put(None)  # after every message of this job, as one worker's queue keeps order
+    return report.limit
 
 
 class Moved:
