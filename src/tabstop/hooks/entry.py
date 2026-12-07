@@ -75,24 +75,32 @@ def disarm(timer: threading.Timer) -> None:
             timer.join(JOIN_SECONDS)
 
 
-def end(code: int = 0) -> None:
-    """End the hook process without interpreter shutdown, so no watchdog thread is waking while the
-    interpreter finalizes (that crashes CPython 3.11 and 3.12 on macOS, exit -11). The steps:
-    ignore SIGINT and SIGTERM and block them in this thread, start a daemon timer that exits
-    after JOIN_SECONDS if a flush blocks, flush stdout and stderr with each flush guarded, then
-    exit with os._exit. The caller also calls `leave` in its own `finally`, so an exception here
-    still exits. What it does not cover is a hook that returns before `main` (TABSTOP_OFF=1 and
-    the commands that are not hooks) and a kill that cannot be caught (SIGKILL)."""
-    with contextlib.suppress(BaseException):  # off the main thread these raise: nothing to do
+def protect(code: int = 0) -> None:
+    """The first step of ending a hook: nothing after it can be stopped by a signal or held up
+    for longer than JOIN_SECONDS. It ignores SIGINT and SIGTERM, blocks them in this thread and
+    starts a daemon timer that exits with `code` if the steps after it block (a flush, a log
+    lock). Calling it twice is harmless. Each step is guarded, and off the main thread or on
+    Windows (no pthread_sigmask) the steps that cannot run are skipped."""
+    with contextlib.suppress(BaseException):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    if hasattr(signal, "pthread_sigmask"):  # not on Windows
+    if hasattr(signal, "pthread_sigmask"):
         with contextlib.suppress(BaseException):
             signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
     with contextlib.suppress(BaseException):
         hard = threading.Timer(JOIN_SECONDS, leave, (code,))
         hard.daemon = True
         hard.start()
+
+
+def end(code: int = 0) -> None:
+    """End the hook process without interpreter shutdown, so no watchdog thread is waking while the
+    interpreter finalizes (that crashes CPython 3.11 and 3.12 on macOS, exit -11). It calls
+    `protect`, flushes stdout and stderr with each flush guarded, then exits with os._exit. The
+    caller also calls `leave` in its own `finally`, so an exception here still exits. A hook that
+    returns before `main` (TABSTOP_OFF=1, other commands) does not come here, and SIGKILL cannot
+    be caught."""
+    protect(code)
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(BaseException):  # a closed reader or a failing flush: still exit
             stream.flush()
@@ -162,6 +170,7 @@ def main() -> None:
         try:
             run_hook(arguments[0])
         except BaseException:  # an interrupt too: logged, and the hook ends the same way
+            protect(0)  # first, so a log that blocks cannot hold the exit
             note_failure(arguments[0])
         finally:
             try:

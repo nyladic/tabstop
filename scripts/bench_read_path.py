@@ -62,12 +62,18 @@ wrap(projects.Facts, "git_root", "git_root")
 wrap(projects, "real_owners", "real_owners")
 wrap(projects, "listing", "listing")
 stdout, sys.stdout = sys.stdout, io.StringIO()
+real_exit = os._exit
+def exiting(code=0):  # a hook ends by os._exit, so the result is printed there
+    sys.stdout = stdout
+    print(json.dumps({"counts": counts, "heavy": [m for m in %(heavy)r if m in sys.modules]}))
+    stdout.flush()
+    real_exit(code)
+os._exit = exiting
 try:
     runpy.run_path(%(script)r, run_name="__main__")
 except SystemExit:
     pass
-sys.stdout = stdout
-print(json.dumps({"counts": counts, "heavy": [m for m in %(heavy)r if m in sys.modules]}))
+exiting(0)  # a command that returned instead of exiting
 """
 
 

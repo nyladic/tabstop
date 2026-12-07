@@ -27,6 +27,7 @@ import io, json, os, runpy, sys, threading
 sys.argv = ["tabstop.py", %(command)r]
 sys.stdin = io.StringIO(%(stdin)r)
 timers = []
+orig_stdout = sys.stdout  # the marker is flushed through this one, whatever the test puts in place
 interrupts = []  # a KeyboardInterrupt seen inside a watchdog join
 caught = []  # a signal that reached a handler after the hook began to end
 real_start = threading.Timer.start
@@ -39,7 +40,7 @@ def report(exited, code):
     alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
     print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited, "interrupts": len(interrupts), "caught": len(caught)}), file=sys.stderr, flush=True)
 def exiting(code=0):  # the hook's one exit: the marker shows it was taken, then the real exit
-    sys.stdout.flush()
+    orig_stdout.flush()
     report(True, code)
     real_exit(code)
 os._exit = exiting
@@ -286,7 +287,6 @@ class Imports(Child):
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
                 out, info = self.assert_hook_ended_by_exit(command, self.SIGNAL + self.FAILING)
-                self.assertTrue(info["timers"], "the hook started a watchdog")
                 self.assertEqual(info["interrupts"], 1, "the signal landed in a watchdog join")
                 log = (self.dir / "hook-errors.log").read_text()
                 self.assertRegex(log, rf" {command} ValueError at ")  # the write landed
@@ -332,6 +332,44 @@ class Imports(Child):
                 log = (self.dir / "hook-errors.log").read_text()
                 self.assertRegex(log, rf" {command} RuntimeError at ")
                 (self.dir / "hook-errors.log").unlink()
+
+    @new
+    def test_a_log_that_blocks_cannot_hold_the_exit(self):
+        """An error outside the handler is logged after the watchdogs are cancelled, and the log's
+        lock blocks. The exit protection is already armed, so the hook still leaves."""
+        setup = (
+            "import time\n"
+            "import tabstop.cli.emit as emit\n"
+            "def flush():\n    raise RuntimeError('flush failed')\n"
+            "emit.flush = flush\n"
+            "import tabstop.hooks.guard as guard\n"
+            "guard._lock = lambda handle: time.sleep(15)  # the lock never comes\n"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                began = time.monotonic()
+                self.assert_hook_ended_by_exit(command, setup)
+                self.assertLess(time.monotonic() - began, 8)
+
+    @new
+    def test_the_hard_exit_timer_ends_a_hook_whose_flush_blocks(self):
+        """Stdout flushes fine while the hook runs, and blocks only inside `end`, as a full pipe
+        would after the watchdogs were cancelled. Only the 1 second timer can end the hook."""
+        setup = (
+            "import time\n"
+            "class Out:\n"
+            "    def write(self, text):\n        return len(text)\n"
+            "    def flush(self):\n"
+            "        if sys._getframe(1).f_code.co_name == 'end':\n"
+            "            time.sleep(15)\n"
+            "    def __getattr__(self, name):\n        return getattr(orig_stdout, name)\n"
+            "sys.stdout = Out()\n"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                began = time.monotonic()
+                self.assert_hook_ended_by_exit(command, setup)
+                self.assertLess(time.monotonic() - began, 6)
 
     @new
     def test_a_flush_that_cannot_finish_still_ends_the_hook(self):
