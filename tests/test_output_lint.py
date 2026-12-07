@@ -15,6 +15,7 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
+import itertools
 import json
 import os
 import re
@@ -395,6 +396,8 @@ SEEDED = tuple(
 
 
 class OutputLint(textcanary.TextCase):
+    hook_runs = itertools.count(1)
+
     def fill(self, part: str, info: dict) -> str:
         for key, value in info.items():
             part = part.replace("{" + key + "}", value)
@@ -423,6 +426,8 @@ class OutputLint(textcanary.TextCase):
     def run_any(self, route: lint_routes.Route, info: dict, lint: bool = False) -> str:
         argv = [self.fill(part, info) for part in route.argv]
         stdin = self.fill(route.stdin, info)
+        # each run is a new Claude Code session, so no run is another copy of the last one's hook
+        stdin = stdin.replace("cnry-hook", f"cnry-hook-{next(self.hook_runs)}")
         process = subprocess.Popen(
             [sys.executable, str(textcanary.ROOT / "tabstop.py"), *argv],
             stdin=subprocess.PIPE,

@@ -3,9 +3,9 @@
 Claude Code runs the hooks of a plugin and the hooks in settings side by side, and gives a hook no
 way to tell where it came from, so the same hook can start twice for one event (its hooks
 reference, "Hook handler fields"). Each copy is told the same session_id, and a prompt's events
-the same prompt_id. A copy takes a claim named by those fields and the event, as a file made with
-O_EXCL, which only one process can make. The copy that makes it runs, and the rest stay silent. No
-settings file is read, so it holds for the plugin, settings hooks, and a plugin loaded by
+the same prompt_id. A copy takes a claim named by those fields, the event and the store, as a file
+made with O_EXCL, which only one process can make. The copy that makes it runs, and the rest stay
+silent. No settings file is read, so it holds for the plugin, settings hooks, and a plugin loaded by
 --plugin-dir.
 
 A claim is forgotten after WINDOW seconds, because a session starts again with the same session_id
@@ -22,11 +22,15 @@ WINDOW = 60  # seconds a claim holds; copies of one call start within a few seco
 NEEDS_PROMPT = ("prompt", "stop")  # without a prompt_id two prompts could look alike, so no claim
 
 
-def folder() -> Path:
-    """Beside the store, so a scratch store gets scratch claims."""
+def store() -> Path:
     from tabstop.store.paths import default_db_path
 
-    return default_db_path().parent / "claims"
+    return default_db_path()
+
+
+def folder() -> Path:
+    """Beside the store, so a scratch store gets scratch claims."""
+    return store().parent / "claims"
 
 
 def name(command: str, stdin: str) -> str | None:
@@ -38,7 +42,7 @@ def name(command: str, stdin: str) -> str | None:
     session, prompt, source, agent = (v if isinstance(v, str) else "" for v in fields)
     if not session or (command in NEEDS_PROMPT and not prompt):
         return None
-    joined = "\0".join((command, session, prompt, source, agent))
+    joined = "\0".join((command, session, prompt, source, agent, os.fspath(store())))
     return hashlib.sha256(joined.encode()).hexdigest()[:32]
 
 

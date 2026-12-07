@@ -96,6 +96,7 @@ class Surfaces(Canary):
         target.close()
         shutil.rmtree(self.root)
         shutil.copytree(seed_root, self.root)
+        shutil.rmtree(Path(self.db_path).parent / "claims", ignore_errors=True)  # a store's state
         self.db = self.E.store_connection.connect(self.db_path)
         self.addCleanup(self.db.close)
         for (path,) in self.db.execute(

@@ -1840,7 +1840,8 @@ class Reading(Agents):
         raw.commit()
         raw.close()
         main.typed("typed after the table was lost")
-        self.context(stdin)
+        # a later start of the same session, not another copy of the first one
+        self.context(json.dumps({**json.loads(stdin), "source": "resume"}))
         texts = [r[0] for r in self.db().execute("SELECT text FROM events")]
         self.assertIn("typed after the table was lost", texts)
 

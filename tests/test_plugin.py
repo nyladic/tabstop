@@ -6,6 +6,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import json
+import os
 import re
 import subprocess
 import sys
@@ -225,6 +226,24 @@ class Plugin(CliTest):
                 self.assertFalse(once.duplicate(command, bare, folder))
                 self.assertFalse(once.duplicate(command, bare, folder))
         self.assertFalse(once.duplicate("hook", same, folder))  # another event, own claim
+
+    def test_two_stores_in_one_folder_do_not_share_claims(self):
+        from tabstop.hooks import once
+
+        where = self.dir / "claims"
+        stdin = json.dumps({"session_id": "s"})
+        before = os.environ.get("TABSTOP_DB")
+        try:
+            os.environ["TABSTOP_DB"] = str(self.dir / "one.db")
+            self.assertFalse(once.duplicate("hook", stdin, where))
+            os.environ["TABSTOP_DB"] = str(self.dir / "two.db")
+            self.assertFalse(once.duplicate("hook", stdin, where))
+            self.assertTrue(once.duplicate("hook", stdin, where))
+        finally:
+            if before is None:
+                os.environ.pop("TABSTOP_DB", None)
+            else:
+                os.environ["TABSTOP_DB"] = before
 
     def test_a_claim_is_forgotten_after_the_window(self):
         from tabstop.hooks import once
