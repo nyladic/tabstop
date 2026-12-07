@@ -52,11 +52,14 @@ report(False, code)  # reached only when the hook returned instead of exiting
 """  # noqa: E501
 
 
-def block_signals():
-    """Runs in the forked child before exec: a mask is inherited across exec."""
+def block_signals(pending=0):
+    """Runs in the forked child before exec: a mask and the pending set are inherited across exec.
+    With `pending`, that signal is sent while blocked, so it is already pending at start."""
     import signal
 
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    if pending:
+        os.kill(os.getpid(), pending)
 
 
 class Child(Case):
@@ -121,7 +124,9 @@ class Child(Case):
             env=env,
             timeout=60,
             cwd=str(self.dir),
-            preexec_fn=block_signals if blocked else None,
+            preexec_fn=(lambda: block_signals(None if blocked is True else blocked))
+            if blocked
+            else None,
         )  # cwd off the repo so tabstop.py cannot shadow the package
         stderr, _, tail = done.stderr.rpartition("\n@@")
         info = json.loads(tail) if tail else {"code": done.returncode, "modules": [], "timers": []}
@@ -366,6 +371,24 @@ class Imports(Child):
                 )
                 out, _, info = self.run_hook("hook", setup, data=self.session_data(), blocked=True)
                 self.assertEqual((out, info["returncode"]), ("", -int(number)))
+
+    @new
+    def test_a_signal_already_pending_under_an_inherited_mask_ends_the_hook(self):
+        """The parent blocks the signal and sends it before the hook starts, so it is pending.
+        With Python's own handler still installed at the unblock it would become a
+        KeyboardInterrupt and a normal shutdown; the hook ends by the signal, silently."""
+        import signal as sig
+
+        for number in (sig.SIGINT, sig.SIGTERM):
+            for command in ("prompt", "hook", "stop"):
+                with self.subTest(signal=number.name, command=command):
+                    out, err, info = self.run_hook(
+                        command, "", data=self.session_data(), blocked=int(number)
+                    )
+                    self.assertEqual((out, info["returncode"]), ("", -int(number)))
+                    self.assertNotIn("Traceback", err)
+                    self.assertFalse((self.dir / "hook-errors.log").exists())
+                    self.assertEqual(self.delivered(), [])
 
     @new
     def test_a_signal_right_after_each_watchdog_starts_ends_the_hook_by_signal(self):
