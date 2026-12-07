@@ -27,6 +27,8 @@ import io, json, os, runpy, sys, threading
 sys.argv = ["tabstop.py", %(command)r]
 sys.stdin = io.StringIO(%(stdin)r)
 timers = []
+interrupts = []  # a KeyboardInterrupt seen inside a watchdog join
+caught = []  # a signal that reached a handler after the hook began to end
 real_start = threading.Timer.start
 def start(self):
     timers.append(any(m in sys.modules for m in %(hook_modules)r))  # recorded when the watchdog STARTS, not when it is built
@@ -35,7 +37,7 @@ threading.Timer.start = start
 real_exit = os._exit
 def report(exited, code):
     alive = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
-    print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited}), file=sys.stderr, flush=True)
+    print("\n@@" + json.dumps({"code": code, "modules": sorted(sys.modules), "timers": timers, "alive": alive, "exited": exited, "interrupts": len(interrupts), "caught": len(caught)}), file=sys.stderr, flush=True)
 def exiting(code=0):  # the hook's one exit: the marker shows it was taken, then the real exit
     sys.stdout.flush()
     report(True, code)
@@ -221,8 +223,11 @@ class Imports(Child):
     )
     # A real SIGINT, sent by the second watchdog's own thread to the main thread while the main
     # thread waits in that thread's join (the thread winds down 0.6 s after it is cancelled).
+    # The default handler is restored first, so a runner that ignores SIGINT cannot hide it, and
+    # the join records the KeyboardInterrupt it received.
     SIGNAL = (
         "import signal, time\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
         "real_timer = threading.Timer\n"
         "made = [0]\n"
         "class Signalling(real_timer):\n"
@@ -236,11 +241,33 @@ class Imports(Child):
         "            time.sleep(0.2)\n"
         "            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)\n"
         "            time.sleep(0.4)\n"
+        "    def join(self, timeout=None):\n"
+        "        try:\n"
+        "            super().join(timeout)\n"
+        "        except KeyboardInterrupt:\n"
+        "            interrupts.append(1)\n"
+        "            raise\n"
         "threading.Timer = Signalling\n"
     )
+    # Signals sent while the hook ends, with handlers that would count them if they ran.
+    ENDING = (
+        "import signal, time\n"
+        "def count(*a):\n    caught.append(1)\n"
+        "signal.signal(signal.SIGINT, count)\n"
+        "signal.signal(signal.SIGTERM, count)\n"
+        "class Err:\n"
+        "    def __init__(self, real):\n        self.real = real\n"
+        "    def flush(self):\n"
+        "        os.kill(os.getpid(), signal.SIGINT)\n"
+        "        os.kill(os.getpid(), signal.SIGTERM)\n"
+        "        time.sleep(0.1)  # a handler, if one ran, runs in this time\n"
+        "        self.real.flush()\n"
+        "    def __getattr__(self, name):\n        return getattr(self.real, name)\n"
+        "sys.stderr = Err(sys.stderr)\n"
+    )
 
-    def assert_hook_ended_by_exit(self, command, setup):
-        out, _, info = self.run_hook(command, setup)
+    def assert_hook_ended_by_exit(self, command, setup, data=None):
+        out, _, info = self.run_hook(command, setup, data=data)
         self.assertEqual(info["returncode"], 0, command)  # the status of the process itself
         self.assertTrue(info.get("exited"), f"{command} returned instead of ending by os._exit")
         return out, info
@@ -260,6 +287,7 @@ class Imports(Child):
             with self.subTest(command=command):
                 out, info = self.assert_hook_ended_by_exit(command, self.SIGNAL + self.FAILING)
                 self.assertTrue(info["timers"], "the hook started a watchdog")
+                self.assertEqual(info["interrupts"], 1, "the signal landed in a watchdog join")
                 log = (self.dir / "hook-errors.log").read_text()
                 self.assertRegex(log, rf" {command} ValueError at ")  # the write landed
                 if command == "stop":
@@ -269,6 +297,40 @@ class Imports(Child):
                     said = json.loads(out)["hookSpecificOutput"]  # complete, one line
                     self.assertEqual(said["hookEventName"], event)
                     self.assertTrue(said["additionalContext"])
+                (self.dir / "hook-errors.log").unlink()
+
+    @new
+    def test_a_real_signal_during_the_join_cannot_lose_the_delivery_record(self):
+        """The session hook says its card, and the interrupt lands in the join after that. The
+        record that the card was delivered is still written."""
+        data = {"cwd": str(self.dir), "session_id": "sess", "transcript_path": ""}
+        out, info = self.assert_hook_ended_by_exit("hook", self.SIGNAL, data=data)
+        self.assertEqual(info["interrupts"], 1, "the signal landed in a watchdog join")
+        self.assertTrue(out, "the card was printed")
+        rows = self.E.store_connection.connect(self.dir / "hook.db").execute(
+            "SELECT session FROM delivered"
+        )
+        self.assertEqual([r[0] for r in rows], ["sess"])
+
+    @new
+    def test_signals_while_the_hook_ends_never_reach_a_handler(self):
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                _, info = self.assert_hook_ended_by_exit(command, self.ENDING)
+                self.assertEqual(info["caught"], 0)
+
+    @new
+    def test_an_error_outside_the_handler_is_noted_and_the_hook_still_exits(self):
+        setup = (
+            "import tabstop.cli.emit as emit\n"
+            "def flush():\n    raise RuntimeError('flush failed')\n"
+            "emit.flush = flush\n"
+        )
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                self.assert_hook_ended_by_exit(command, setup)
+                log = (self.dir / "hook-errors.log").read_text()
+                self.assertRegex(log, rf" {command} RuntimeError at ")
                 (self.dir / "hook-errors.log").unlink()
 
     @new

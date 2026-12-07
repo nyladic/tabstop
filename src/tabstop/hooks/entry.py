@@ -11,6 +11,7 @@ import contextlib
 import importlib
 import json
 import os
+import signal
 import sys
 import threading
 
@@ -75,14 +76,25 @@ def disarm(timer: threading.Timer) -> None:
 
 
 def end(code: int = 0) -> None:
-    """End the hook process without interpreter shutdown. Hooks always end with os._exit after
-    flushing, so no thread can be alive at interpreter shutdown, because the interpreter does not
-    shut down normally (a Timer thread waking during finalization crashes CPython 3.11 and 3.12
-    on macOS, exit -11). Each flush is guarded, so a failing flush cannot skip the exit. The
-    answer was already flushed under the watchdog, so these flushes find nothing left to block on.
-    """
+    """End the hook process without interpreter shutdown, so no watchdog thread is waking while the
+    interpreter finalizes (that crashes CPython 3.11 and 3.12 on macOS, exit -11). The steps:
+    ignore SIGINT and SIGTERM and block them in this thread, start a daemon timer that exits
+    after JOIN_SECONDS if a flush blocks, flush stdout and stderr with each flush guarded, then
+    exit with os._exit. The caller also calls `leave` in its own `finally`, so an exception here
+    still exits. What it does not cover is a hook that returns before `main` (TABSTOP_OFF=1 and
+    the commands that are not hooks) and a kill that cannot be caught (SIGKILL)."""
+    with contextlib.suppress(BaseException):  # off the main thread these raise: nothing to do
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if hasattr(signal, "pthread_sigmask"):  # not on Windows
+        with contextlib.suppress(BaseException):
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    with contextlib.suppress(BaseException):
+        hard = threading.Timer(JOIN_SECONDS, leave, (code,))
+        hard.daemon = True
+        hard.start()
     for stream in (sys.stdout, sys.stderr):
-        with contextlib.suppress(BaseException):  # a closed reader or an interrupt: still exit
+        with contextlib.suppress(BaseException):  # a closed reader or a failing flush: still exit
             stream.flush()
     leave(code)
 
@@ -148,10 +160,14 @@ def main() -> None:
         if os.environ.get("TABSTOP_OFF") == "1":
             return
         try:
-            with contextlib.suppress(BaseException):  # an interrupt too: the hook ends the same
-                run_hook(arguments[0])
+            run_hook(arguments[0])
+        except BaseException:  # an interrupt too: logged, and the hook ends the same way
+            note_failure(arguments[0])
         finally:
-            end(0)  # the one exit of a hook process; tests call run_hook in-process, not main
+            try:
+                end(0)  # the one exit of a hook process; tests call run_hook in-process
+            finally:
+                leave(0)  # when end itself failed
         return
     from tabstop.cli.main import main as command_line  # argparse loads only here
 

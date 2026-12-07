@@ -57,14 +57,21 @@ KEYS = {
     "unnamed_edits",
 }
 CHILD = """
-import io, json, runpy, sys
+import io, json, os, runpy, sys
 sys.argv = ['tabstop.py', 'hook']
 sys.stdin = io.StringIO(json.dumps({'cwd': '/work/alpha', 'session_id': 'q'}))
+real_exit = os._exit
+def exiting(code=0):  # a hook ends by os._exit, so the marker is written there
+    sys.stdout.flush()
+    sys.stderr.write('@@' + json.dumps(sorted(m for m in sys.modules if m in HEAVY)))
+    sys.stderr.flush()
+    real_exit(code)
+os._exit = exiting
 try:
     runpy.run_path(SCRIPT, run_name='__main__')
 except SystemExit:
     pass
-sys.stderr.write('@@' + json.dumps(sorted(m for m in sys.modules if m in HEAVY)))
+exiting(0)  # a command that returned instead of exiting
 """
 NO_EDITS = (
     "No edits are recorded for {0}, so no test run is needed.\n\nTo see it, run tabstop status {0}."
