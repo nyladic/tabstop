@@ -40,9 +40,17 @@ uv tool install git+https://github.com/nyladic/tabstop
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
 
-A new Claude Code session starts with the project's notes. This is the top of the card, from the hook's output.
+A new Claude Code session starts with lines like these.
 
-![The start card a new Claude Code session gets for the shop project](docs/demo-card.gif)
+```text
+rule re02a7344 2026-12-07 use the standard library unless told otherwise
+now s494fc3c4 2026-12-07 delivery fee is in cart.py
+1 message from you since this note, 1 uncommitted file (no commits yet)
+decided d66059f0b 2026-12-07 the delivery fee is 40, because the owner asked
+Your last messages, oldest first, as you wrote them, not decisions.
+- make the delivery fee 40 and no GST (shop1-1)
+- use unittest only, no new packages (shop1-5)
+```
 
 Keep a note by hand with `tabstop add`, and small tasks with `tabstop todo`. `tabstop check` says if tests ran after the last edit. None of these call a model.
 

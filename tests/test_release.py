@@ -100,7 +100,7 @@ class Readme(unittest.TestCase):
 
     def test_every_demo_gif_has_alt_text_and_its_recording(self):
         gifs = re.findall(r"(?m)^!\[([^\]]+)\]\((docs/[^)]+\.gif)\)", self.readme())
-        self.assertEqual(len(gifs), 3)
+        self.assertEqual(len(gifs), 2)
         for alt, path in gifs:
             with self.subTest(gif=path):
                 self.assertTrue((ROOT / path).is_file())
