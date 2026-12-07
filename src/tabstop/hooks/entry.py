@@ -67,10 +67,11 @@ def finish(command: str, code: int = 0) -> None:
     """The one ordered end of a hook process: flush stdout, then stderr, each in its own try that
     logs the error to the hook error log, then `os._exit(code)`. `os._exit` skips interpreter
     shutdown, which is how Python documents leaving without teardown (os._exit, after flushing
-    what must be written). It has no signal masking, no timer and no wait. `main` set SIGINT and
-    SIGTERM to their default action first, so a signal anywhere in a hook, here too, ends the
-    process at once with no interpreter shutdown. Claude Code's own hook timeout owns a hook that
-    hangs, for example on a full pipe. A hook run with TABSTOP_OFF=1 returns without this."""
+    what must be written). It has no signal masking, no timer and no wait. `main` unblocked
+    SIGINT and SIGTERM (a mask is inherited across exec) and set them to their default action
+    first, so a signal anywhere in a hook, here too, ends the process at once with no interpreter
+    shutdown. Claude Code's own hook timeout owns a hook that hangs, for example on a full pipe.
+    A hook run with TABSTOP_OFF=1 returns without this."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
@@ -135,6 +136,9 @@ def main() -> None:
     if len(arguments) == 1 and arguments[0] in HOOKS:
         if os.environ.get("TABSTOP_OFF") == "1":
             return
+        if hasattr(signal, "pthread_sigmask"):  # a mask is inherited across exec: unblock first
+            with contextlib.suppress(ValueError, OSError):
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
         for number in (signal.SIGINT, signal.SIGTERM):
             with contextlib.suppress(ValueError, OSError):  # not the main thread: no change
                 signal.signal(number, signal.SIG_DFL)  # the kernel ends it, no interpreter shutdown

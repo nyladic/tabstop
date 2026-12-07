@@ -205,9 +205,11 @@ def prompt_context(
     acknowledged under the rebuild generation, and `commit` runs only if it was. The record comes
     straight after the print with nothing waited on between, and a kill in that window repeats the
     answer on the next turn, never marks as delivered what the model did not see. The record is
-    written when this call printed the text, or when the delivery had nothing to show. It is not
-    written for content that was not printed: a `write` that returns False (the watchdog already
-    gave its own sentence), or content that rendered to empty text. If `write` raises, nothing
+    written when the delivery's own part printed, or when the delivery had nothing to show and this
+    call holds the claim (`write` is then called with empty text and takes the claim without
+    printing). It is not written for delivery content that was not printed: a `write` that returns
+    False (the watchdog already gave its own sentence), or content that rendered to empty text,
+    even when a notice printed in its place. If `write` raises, nothing
     after it runs. Without a `write` the returned string is the emission, which is
     how the tests drive this function.
     """
@@ -241,18 +243,23 @@ def prompt_context(
     background = backlog_line(
         db, started or reader.running(), min(deadline, time.monotonic() + 0.5)
     )
+    shown = render_text.printable_lines(context) if context else ""  # the delivery's own part
     text = render_text.printable_lines(
         "\n".join(part for part in (context, notice, background) if part)
     )
-    # The record says what the model saw. Record when this call printed the text (without a
-    # `write` the caller prints the returned text, which is how the tests drive this function),
-    # or when the delivery itself had nothing to show, so an empty answer is the whole answer and
-    # the cursor moves. Never record content that was not printed: the watchdog held the claim,
-    # `write` failed, or rendering dropped it.
+    # The record says what the model saw. Record when the delivery's own part rendered non-empty
+    # and the text printed, or when the delivery had nothing to show and this call holds the claim
+    # (an empty answer is then the whole answer and the cursor moves; `write("")` takes the claim
+    # without printing). A notice or background line that printed never stands in for delivery
+    # content that was dropped. Without a `write` the caller prints the returned text, which is
+    # how the tests drive this function.
     if text:
-        printed = write is None or write(text) is not False
+        wrote = write is None or write(text) is not False
+    elif context:
+        wrote = False  # the delivery's content was dropped and nothing else printed
     else:
-        printed = not (delivery is not None and delivery.text)
+        wrote = write is None or write("") is not False
+    printed = wrote and (bool(shown) if context else True)
     if delivery is not None and printed:  # the record straight after the print, no wait between
         acknowledge(db, session, delivery)
     return text
@@ -270,6 +277,8 @@ def prompt(stdin: str) -> None:
         said = []
 
         def write(text: str) -> bool:
+            if not text:  # nothing to print: only hold the claim against the watchdog
+                return dog.hold()
             said.append(1)
             return dog.say(hook_json("UserPromptSubmit", text))
 

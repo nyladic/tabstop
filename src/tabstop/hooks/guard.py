@@ -61,6 +61,14 @@ class Watchdog:
         finally:
             self.timer.cancel()
 
+    def hold(self) -> bool:
+        """Take the claim without printing, for an answer that is empty on purpose. True means the
+        watchdog can no longer print its own sentence for this answer, so the caller may record the
+        empty answer as delivered; False means the watchdog already spoke."""
+        from tabstop.hooks import entry
+
+        return entry.claim()
+
     def disarm(self) -> None:
         """Cancel the watchdog. It never waits for the thread: the process ends by os._exit."""
         self.timer.cancel()

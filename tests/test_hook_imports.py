@@ -52,6 +52,13 @@ report(False, code)  # reached only when the hook returned instead of exiting
 """  # noqa: E501
 
 
+def block_signals():
+    """Runs in the forked child before exec: a mask is inherited across exec."""
+    import signal
+
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+
+
 class Child(Case):
     def pinned(self):
         """The environment of a child process, with every place it reads Claude's files in the
@@ -80,7 +87,7 @@ class Child(Case):
     def heavy(self, extra=()):
         return tuple(m.replace("tabstop.", self.E.package + ".", 1) for m in HEAVY + tuple(extra))
 
-    def run_hook(self, command, setup="", script=None, data=None):
+    def run_hook(self, command, setup="", script=None, data=None, blocked=False):
         db = self.dir / "hook.db"
         self.E.store_connection.connect(db).close()
         stdin = json.dumps(
@@ -114,6 +121,7 @@ class Child(Case):
             env=env,
             timeout=60,
             cwd=str(self.dir),
+            preexec_fn=block_signals if blocked else None,
         )  # cwd off the repo so tabstop.py cannot shadow the package
         stderr, _, tail = done.stderr.rpartition("\n@@")
         info = json.loads(tail) if tail else {"code": done.returncode, "modules": [], "timers": []}
@@ -343,6 +351,55 @@ class Imports(Child):
                     out, _, info = self.run_hook("hook", setup, data=self.session_data())
                     self.assertEqual((out, info["returncode"]), ("", -int(number)))
                     self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_signals_blocked_by_the_launcher_still_end_the_hook(self):
+        """A mask is inherited across exec; the hook unblocks SIGINT and SIGTERM first."""
+        import signal as sig
+
+        for number in (sig.SIGINT, sig.SIGTERM):
+            with self.subTest(signal=number.name):
+                setup = (
+                    "import time, tabstop.hooks.guard as g\n"
+                    f"g.Watchdog.say = lambda d, l: (os.kill(os.getpid(), {int(number)}), "
+                    "time.sleep(10))\n"
+                )
+                out, _, info = self.run_hook("hook", setup, data=self.session_data(), blocked=True)
+                self.assertEqual((out, info["returncode"]), ("", -int(number)))
+
+    @new
+    def test_a_signal_right_after_each_watchdog_starts_ends_the_hook_by_signal(self):
+        """The dispatcher's timer is the first to start and the hook's own is the second."""
+        import signal as sig
+
+        for command in ("prompt", "hook", "stop"):
+            for nth in (1, 2):
+                with self.subTest(command=command, timer=nth):
+                    setup = (
+                        "import time\n"
+                        "prior_start = threading.Timer.start\n"
+                        "count = [0]\n"
+                        "def start_then_kill(self):\n"
+                        "    prior_start(self)\n"
+                        "    count[0] += 1\n"
+                        f"    if count[0] == {nth}:\n"
+                        f"        os.kill(os.getpid(), {int(sig.SIGINT)})\n"
+                        "        time.sleep(10)\n"
+                        "threading.Timer.start = start_then_kill\n"
+                    )
+                    out, _, info = self.run_hook(command, setup, data=self.session_data())
+                    self.assertEqual((out, info["returncode"]), ("", -int(sig.SIGINT)))
+                    self.assertEqual(self.delivered(), [])
+
+    @new
+    def test_a_card_with_nothing_to_show_after_the_watchdog_claimed_is_not_recorded(self):
+        setup = (
+            "import tabstop.hooks.session as session, tabstop.hooks.guard as guard\n"
+            "session.session_context = lambda *a, **k: ''\n"
+            "guard.Watchdog.hold = lambda dog: False\n"
+        )
+        out, _ = self.assert_hook_ended_by_exit("hook", setup, data=self.session_data())
+        self.assertEqual((out, self.delivered()), ("", []))
 
     @new
     def test_a_card_with_nothing_to_show_prints_nothing_and_is_recorded(self):

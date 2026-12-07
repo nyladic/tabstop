@@ -239,10 +239,13 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
             )
         return ""
     context = delivery.text
-    printed = True  # a card with nothing to show is the whole answer, so it is recorded
+    # A card with nothing to show is the whole answer: it is recorded while this call holds the
+    # claim (`hold` takes it without printing), so a watchdog sentence is never followed by it.
     if context:
         printed = dog.say(hook_json("SessionStart", context))
         said.append(1)
+    else:
+        printed = dog.hold()
     # A closed folder acknowledges nothing, as on the prompt path. The record follows the print at
     # once, and only if this call printed a card that had content (the watchdog may hold the claim)
     # or the card had nothing to show; a kill between them repeats the answer on the next turn.

@@ -161,7 +161,14 @@ class Snap(Case):
         return next(f for f in self.sessions if f.session == session).path
 
     def hook_events(
-        self, between=None, when="emit", session="sb", claimed=False, empty=False, blank=False
+        self,
+        between=None,
+        when="emit",
+        session="sb",
+        claimed=False,
+        empty=False,
+        blank=False,
+        renders=None,
     ):
         """Run the real `prompt` hook and record the order of: the text write, on_emit, the
         acknowledgement and commit. Returns (events, deliver results)."""
@@ -185,6 +192,11 @@ class Snap(Case):
                 lambda dog, _line: (events.append("write"), dog.timer.cancel(), not claimed)[2],
             ),
             mock.patch.object(
+                self.E.hooks_guard.Watchdog,
+                "hold",
+                lambda _dog: (events.append("hold"), not claimed)[1],
+            ),
+            mock.patch.object(
                 self.E.render_delta,
                 "_changes_fast",
                 lambda *a, **k: (once() if when == "snapshot" else None, real_changes(*a, **k))[1],
@@ -194,7 +206,7 @@ class Snap(Case):
                 "printable_lines",
                 lambda text: (
                     once() if when == "emit" else None,
-                    "" if empty else real_lines(text),
+                    renders.pop(0) if renders else ("" if empty else real_lines(text)),
                 )[1],
             ),
         ]
@@ -841,7 +853,27 @@ class Protocol(Snap):
     def test_a_turn_with_nothing_new_is_recorded_and_prints_nothing(self):
         """Nothing to show: the empty answer is complete, and the cursor moves."""
         events, results = self.hook_events(None, blank=True)
-        self.assertEqual((events, results), (["emit", "deliver", "commit"], [True]))
+        self.assertEqual((events, results), (["hold", "emit", "deliver", "commit"], [True]))
+
+    @new
+    def test_a_turn_with_nothing_new_after_the_watchdog_claimed_is_not_recorded(self):
+        events, results = self.hook_events(None, blank=True, claimed=True)
+        self.assertEqual((events, results), (["hold"], []))
+
+    @new
+    def test_a_notice_cannot_stand_in_for_dropped_delivery_content(self):
+        events, results = self.hook_events(None, renders=["", "notice"])
+        self.assertEqual((events, results), (["write"], []))
+
+    @new
+    def test_delivery_content_printed_with_a_notice_is_recorded(self):
+        events, results = self.hook_events(None, renders=["shown", "shown\nnotice"])
+        self.assertEqual((events, results), (["write", "emit", "deliver", "commit"], [True]))
+
+    @new
+    def test_a_notice_with_nothing_to_deliver_is_recorded_while_the_claim_is_held(self):
+        events, results = self.hook_events(None, blank=True, renders=["notice"])
+        self.assertEqual((events, results), (["write", "emit", "deliver", "commit"], [True]))
 
     @new
     def test_a_lost_claim_records_nothing_on_the_prompt_path(self):

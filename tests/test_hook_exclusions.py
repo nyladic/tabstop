@@ -193,6 +193,20 @@ entry.run_hook("prompt")
         self.assertRegex((self.dir / "hook-errors.log").read_text(), r" prompt ValueError at ")
 
     @new
+    def test_hold_takes_the_claim_without_printing(self):
+        from tabstop.hooks import entry
+
+        entry.reopen()
+        out = io.StringIO()
+        dog = self.E.hooks_guard.Watchdog(5, "Stop", "late")
+        with redirect_stdout(out):
+            self.assertIs(dog.hold(), True)
+            self.assertIs(dog.say("x"), False, "the claim is held: the watchdog's say is silent")
+            self.assertIs(dog.hold(), False)
+        self.assertEqual(out.getvalue(), "")
+        entry.reopen()
+
+    @new
     def test_say_returns_whether_this_call_printed(self):
         from tabstop.hooks import entry
 
