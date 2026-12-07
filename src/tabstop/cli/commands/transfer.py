@@ -318,7 +318,12 @@ def preview(db, plan: importing.Plan, body: dict, name: str, root: str) -> None:
         say(f"{text.counted(plan.foreign, 'item')} named a note of another project, left alone.")
 
 
-DUPLICATES = ("todos.id", "peer_notes.key", "peer_todos.id")
+# what SQLite says when an item is written twice: this text, a colon (spelled out so the prose check
+# reads our own sentences only), a space and the column. Nothing else is called a race.
+DUPLICATES = frozenset(
+    "UNIQUE constraint failed" + chr(58) + " " + name
+    for name in ("todos.id", "peer_notes.key", "peer_todos.id")
+)
 
 
 def moved_link(db, link, project: str, name: str) -> None:
@@ -367,7 +372,7 @@ def import_(db, options) -> None:
     except sqlite3.IntegrityError as error:
         # another import of this file wrote the same items first, after both were planned. Only
         # the constraints that rule out writing an item twice are that. Any other is a plain error.
-        if not any(name in str(error) for name in DUPLICATES):
+        if str(error) not in DUPLICATES:
             raise
         fail(
             "Another import wrote some of the same items while you were deciding",

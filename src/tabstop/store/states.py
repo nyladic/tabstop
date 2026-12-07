@@ -2,6 +2,7 @@
 
 import hashlib
 import sqlite3
+from datetime import datetime, timezone
 
 from tabstop.core.notes import LEGACY_LENGTH, NOTE_ID
 from tabstop.core.slim import dataclass, field
@@ -94,23 +95,69 @@ class ActionState:
     events: list = field(default_factory=list)
 
 
-def action_states(db: sqlite3.Connection) -> dict[str, ActionState]:
-    """Reduce the actions to each ID's state. This is the one place that reads them; every reader
-    asks it.
-    """
+# The one order of the actions on a register (visibility: forget and unforget, completion: done and
+# reopen). The later moment wins, and at the same moment the higher rank, then the higher ID. The
+# state a machine shows, the action it sends in an export and the test that decides whether a
+# received action changes anything all use `order_key`, so two machines that exchange their actions
+# end in one state, and a clock that steps back cannot split them.
+RANK = {"done": 2, "reopen": 1, "forget": 2, "unforget": 1}
+REGISTERS = {"done": "done", "reopen": "done", "forget": "visible", "unforget": "visible"}
+
+
+def moment(at: str) -> int:
+    """A time as whole microseconds since 1970, or 0 when it cannot be read."""
+    try:
+        parsed = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp() * 1_000_000)
+
+
+def order_key(at: str, action: str, ident: int = 0) -> tuple[int, int, int]:
+    return (moment(at), RANK[action], ident)
+
+
+def winners(events) -> dict:
+    """The action that wins each register among (id, at, action) events: register -> event."""
+    best: dict = {}
+    for event in events:
+        register = REGISTERS.get(event[2])
+        if register and (
+            register not in best
+            or order_key(event[1], event[2], event[0])
+            > order_key(best[register][1], best[register][2], best[register][0])
+        ):
+            best[register] = event
+    return best
+
+
+def reduce_rows(rows) -> dict[str, ActionState]:
+    """Reduce action rows (id, ref, at, action) in ID order to each ID's state. The one reducer: an
+    erase is final, and each register shows its winner by `order_key`."""
     states: dict[str, ActionState] = {}
-    for row in db.execute("SELECT id, ref, at, action FROM actions ORDER BY id"):
+    for row in rows:
         state = states.setdefault(row["ref"], ActionState())
         if state.erased:
             continue
         state.events.append((row["id"], row["at"], row["action"]))
         if row["action"] == "erase":
             state.erased = True
-        elif row["action"] in ("forget", "unforget"):
-            state.visible = row["action"] == "unforget"
-        else:
-            state.person_done = row["action"] == "done"
+    for state in states.values():
+        for register, event in winners(state.events).items():
+            if register == "visible":
+                state.visible = event[2] == "unforget"
+            else:
+                state.person_done = event[2] == "done"
     return states
+
+
+def action_states(db: sqlite3.Connection) -> dict[str, ActionState]:
+    """Reduce the actions to each ID's state. This is the one place that reads them; every reader
+    asks it.
+    """
+    return reduce_rows(db.execute("SELECT id, ref, at, action FROM actions ORDER BY id"))
 
 
 def note_identity(row: sqlite3.Row | dict) -> tuple:

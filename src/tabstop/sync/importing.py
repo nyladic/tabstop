@@ -24,7 +24,15 @@ from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
 from tabstop.store import actions as store_actions
 from tabstop.store import peer
-from tabstop.store.states import action_states, erased_sources, message_erased
+from tabstop.store.states import (
+    REGISTERS,
+    action_states,
+    erased_refs,
+    erased_sources,
+    message_erased,
+    order_key,
+    winners,
+)
 from tabstop.sync.bundle import Invalid, Refused
 from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
 
@@ -293,7 +301,13 @@ def plan_import(db, body: dict, project: str) -> Plan:
         if one["ref"] in known and one["ref"] not in elsewhere and _later(one, states)
     ]
     plan.tombstones = [one for one in plan.tombstones if one["ref"] in plan.reach]
-    plan.held_erases = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
+    stored = {row["key"] for row in db.execute("SELECT key FROM erased_notes")}
+    gone = erased_refs(db)  # an erase made here counts too, not only one a file brought
+    plan.held_erases = {
+        one["key"]
+        for one in plan.tombstones
+        if one["key"] in stored or one["ref"] in gone or one["event_ref"] in gone
+    }
     return plan
 
 
@@ -407,24 +421,14 @@ def _plan_todo(
         plan.todos_skipped += 1  # an ID this machine already uses for something else
 
 
-# The order of two actions on one register at the same millisecond. Every machine has the action
-# word of both, so every machine picks the same one. (A device ID and an action ID are not kept for
-# an action recorded here, so they cannot be part of a rule every machine can apply.)
-RANK = {"done": 2, "reopen": 1, "forget": 2, "unforget": 1}
-
-
 def _later(item: dict, states: dict) -> bool:
-    """Whether the bundle's action beats the best this machine holds for the same register of the
-    same note: the later time, and at the same millisecond the higher RANK. The same on every
-    machine, so two machines that exchange their actions end in one state."""
+    """Whether the bundle's action beats the winner this machine holds for the same register of the
+    same note, by the one order `states.order_key` that the shown state and the export use too."""
     state = states.get(item["ref"])
-    if state is None:
+    held = (winners(state.events) if state else {}).get(REGISTERS[item["action"]])
+    if held is None:
         return True
-    register = (
-        ("done", "reopen") if item["action"] in ("done", "reopen") else ("forget", "unforget")
-    )
-    held = [(millis(at), RANK[action]) for _, at, action in state.events if action in register]
-    return not held or (millis(item["at"]), RANK[item["action"]]) > max(held)
+    return order_key(item["at"], item["action"])[:2] > order_key(held[1], held[2])[:2]
 
 
 def _erase_all(db, plan: Plan, elsewhere: set, project: str, owes_files: bool) -> bool:
@@ -463,7 +467,9 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
     states = action_states(db)
     for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
         if action["ref"] not in elsewhere and _later(action, states):
-            moment = datetime.fromtimestamp(millis(action["at"]) / 1000, timezone.utc)
+            moment = datetime.fromisoformat(action["at"].replace("Z", "+00:00"))
+            if moment.tzinfo is None:  # kept to the microsecond, so a repeat compares equal
+                moment = moment.replace(tzinfo=timezone.utc)
             store_actions.record_action(db, action["ref"], action["action"], moment, admitted=True)
             states = action_states(db)
 
@@ -473,7 +479,7 @@ class LinkChanged(Refused):
     nor the one this import goes to: another import moved it while the person was deciding."""
 
 
-def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> None:
+def apply_import(db, plan: Plan, root: str, received: str, files, link=None, via="") -> None:
     """Write the plan as one write transaction: all of it or none. Erases come first, so a note of
     this bundle that the same bundle erases is already skipped. Anything a failure leaves is rolled
     back, erases included. The files and the journal are cleaned after the commit, as for any erase.
@@ -485,7 +491,7 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None) -> 
 
     project = project_id(root)
     with writing(db):
-        device = link[0] if link else ""
+        device = link[0] if link else via  # who brought the notes: a link, or the caller says
         if link:  # read and written inside this write, so two imports of one project cannot differ
             _device, source, seen = link
             if peer.linked_project(db, device, source) not in (seen, project):

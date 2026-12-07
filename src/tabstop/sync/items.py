@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from tabstop.core import secrets, textclean
 from tabstop.store import refs, todos
-from tabstop.store.states import action_states, erased_refs
+from tabstop.store.states import action_states, erased_refs, winners
 from tabstop.sync.device import Device
 
 KEY_PREFIX = b"tabstop-sync/v1/note"
@@ -168,13 +168,11 @@ def _forwarded_erases(db, project: str, device: Device, held: set, out: Collecte
 
 
 def _actions(state, key: str, row, device: Device, origin: dict, out: Collected) -> list:
-    """The last action of each register, visibility (forget, unforget) and completion (done,
-    reopen), so the receiver can order them against its own by time."""
+    """The winning action of each register, visibility (forget, unforget) and completion (done,
+    reopen), by the one order `states.order_key`, so the receiver ranks it against its own."""
     if state is None:
         return []
-    last: dict = {}
-    for _, at, action in state.events:
-        last["done" if action in ("done", "reopen") else "visible"] = (at, action)
+    last = {name: (event[1], event[2]) for name, event in winners(state.events).items()}
     found = []
     for at, action in last.values():
         found.append(

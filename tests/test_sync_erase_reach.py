@@ -44,9 +44,9 @@ class OtherProjectHoldsTheMessage(unittest.TestCase):
         other_note = note_item("elsewhere", EVENT, "decided", "Their note zebra", position=3)
         return {
             "suggestion": lambda db: peer.suggest_rule(
-                db, project_id(OTHER_ROOT), theirs, RECEIVED
+                db, project_id(OTHER_ROOT), theirs, RECEIVED, "sender"
             ),
-            "note": lambda db: peer.store_notes(db, OTHER_ROOT, [other_note], RECEIVED),
+            "note": lambda db: peer.store_notes(db, OTHER_ROOT, [other_note], RECEIVED, "sender"),
         }
 
     def test_an_erase_of_a_note_of_a_shared_message_changes_nothing_in_any_order(self):
@@ -56,7 +56,9 @@ class OtherProjectHoldsTheMessage(unittest.TestCase):
                 hold(db)
                 mine = note_item("sender", EVENT, "decided", "Ours zebra", position=1)
                 sibling = note_item("sender", EVENT, "state", "Ours too zebra", position=4)
-                peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)  # held before the other arrived
+                peer.store_notes(
+                    db, HERE_ROOT, [mine], RECEIVED, "sender"
+                )  # held before the other arrived
                 before = texts(db)
                 items = [tombstone_item(mine), mine, sibling]
                 plan = bring(db, [items[i] for i in order])
@@ -71,9 +73,9 @@ class OtherProjectHoldsTheMessage(unittest.TestCase):
     def test_a_suggestion_of_another_project_is_not_blanked_by_an_erase_here(self):
         db = memory_db()
         theirs = note_item("elsewhere", EVENT, "rule", "Always run the linter", position=2)
-        peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED)
+        peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED, "sender")
         mine = note_item("sender", EVENT, "decided", "Ours", position=1)
-        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
+        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED, "sender")
         bring(db, [tombstone_item(mine)])
         self.assertEqual(
             column(db, "SELECT text FROM peer_notes WHERE project = ?", project_id(OTHER_ROOT)),
@@ -209,8 +211,10 @@ class EveryMessageTextTableIsGated(unittest.TestCase):
         bring(db, [tombstone_item(erased)])
         sibling = note_item("sender", EVENT, "state", "Sibling secret", position=1)
         rule = note_item("sender", EVENT, "rule", "Rule secret", position=2)
-        peer.store_notes(db, HERE_ROOT, [sibling], RECEIVED)  # called past the plan, on purpose
-        peer.suggest_rule(db, project_id(HERE_ROOT), rule, RECEIVED)
+        peer.store_notes(
+            db, HERE_ROOT, [sibling], RECEIVED, "sender"
+        )  # called past the plan, on purpose
+        peer.suggest_rule(db, project_id(HERE_ROOT), rule, RECEIVED, "sender")
         for table in self.TABLES:
             self.assertEqual(
                 column(db, f"SELECT COUNT(*) FROM {table} WHERE text LIKE '%secret%'"), [0], table

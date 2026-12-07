@@ -20,6 +20,7 @@ from tabstop.core.notes import note_ref
 from tabstop.core.projects import project_id
 from tabstop.store import actions, batch, checkpoint, connection, migrations, peer, states
 from tabstop.store.errors import SchemaMismatch
+from tabstop.store.states import action_states as actions_state
 from tabstop.sync import importing, items
 from tabstop.sync.bundle import Refused
 from tabstop.sync.device import Device
@@ -84,7 +85,7 @@ class AnImportedEraseOwesItsCleanup(unittest.TestCase):
         erased = note_item("sender", EVENT, "decided", "Erased secret", position=0)
         called = []
         plan = importing.plan_import(db, {"items": [tombstone_item(erased)]}, project_id(HERE_ROOT))
-        importing.apply_import(db, plan, HERE_ROOT, RECEIVED, called.append)
+        importing.apply_import(db, plan, HERE_ROOT, RECEIVED, called.append, via="sender")
         self.assertEqual(len(called), 1)
         self.assertIn(EVENT, called[0])
 
@@ -95,7 +96,7 @@ class AnImportedEraseOwesItsCleanup(unittest.TestCase):
         db.execute("DELETE FROM meta WHERE key IN ('files_owed', ?)", (checkpoint.OWED,))
         called = []
         plan = importing.plan_import(db, {"items": [tombstone_item(erased)]}, project_id(HERE_ROOT))
-        importing.apply_import(db, plan, HERE_ROOT, RECEIVED, called.append)
+        importing.apply_import(db, plan, HERE_ROOT, RECEIVED, called.append, via="sender")
         self.assertEqual(len(called), 1)
 
     def test_the_journal_is_owed_before_the_checkpoint_settles(self):
@@ -495,7 +496,7 @@ class AcceptingChecksTheSuggestionAgainInTheWriteTransaction(unittest.TestCase):
         db = memory_db()
         here = project_id(HERE_ROOT)
         rule = note_item("sender", "pending-message", "rule", "Always run the linter", position=0)
-        peer.suggest_rule(db, here, rule, RECEIVED)
+        peer.suggest_rule(db, here, rule, RECEIVED, "sender")
 
         def agreed(*_args, **_kwargs):
             between(db, rule)
@@ -696,6 +697,79 @@ class TiesBreakTheSameOnEveryMachine(unittest.TestCase):
         later = {**self.item("reopen"), "at": "2026-12-06T00:00:02+00:00"}
         self.assertTrue(importing._later(later, self.state("done")))
         self.assertFalse(importing._later(self.item("done"), self.state("done")))
+
+
+class OneOrderEverywhere(unittest.TestCase):
+    """The shown state, the exported action and the merge test all use states.order_key."""
+
+    T = "2026-12-06T10:00:00.000500+00:00"
+    EARLIER = "2026-12-06T09:00:00.000000+00:00"
+
+    def machine(self, *events):
+        db = memory_db()
+        for at, action in events:
+            db.execute(
+                "INSERT INTO actions (ref, action, at, seq) VALUES ('r', ?, ?, 1)", (action, at)
+            )
+        return db
+
+    def shows(self, db):
+        return actions_state(db)["r"].person_done
+
+    def sent(self, db):
+        from tabstop.sync import items as sync_items
+
+        state = actions_state(db)["r"]
+        out = sync_items.Collected()
+        device = DEVICE
+        found = sync_items._actions(state, "k", {"ref": "r"}, device, {}, out)
+        return {one["action"] for one in found if one["action"] in ("done", "reopen")}
+
+    def converge(self, a_events, b_events):
+        a, b = self.machine(*a_events), self.machine(*b_events)
+        for source, target in ((a, b), (b, a)):
+            for action in self.sent(source):
+                at = next(e[1] for e in actions_state(source)["r"].events if e[2] == action)
+                item = {"ref": "r", "action": action, "at": at}
+                if importing._later(item, actions_state(target)):
+                    target.execute(
+                        "INSERT INTO actions (ref, action, at, seq) VALUES ('r', ?, ?, 1)",
+                        (action, at),
+                    )
+        return self.shows(a), self.shows(b)
+
+    def test_two_actions_in_one_moment_on_one_machine_agree_with_the_other(self):
+        # A records done then reopen at the same moment, B holds done
+        shown = self.converge([(self.T, "done"), (self.T, "reopen")], [(self.T, "done")])
+        self.assertEqual(shown, (True, True))
+        self.assertEqual(self.sent(self.machine((self.T, "done"), (self.T, "reopen"))), {"done"})
+
+    def test_a_clock_that_steps_back_cannot_split_two_machines(self):
+        shown = self.converge(
+            [(self.T, "done"), (self.EARLIER, "reopen")], [(self.EARLIER, "reopen")]
+        )
+        self.assertEqual(shown, (True, True))
+
+
+class NothingIsGuessed(unittest.TestCase):
+    def test_a_peer_note_with_no_bringing_device_is_refused(self):
+        from tabstop.store import peer
+        from test_sync_import_scope import HERE_ROOT, RECEIVED
+
+        note = note_item("sender", EVENT, "decided", "Words", position=0)
+        with self.assertRaises(ValueError):
+            peer.store_notes(memory_db(), HERE_ROOT, [note], RECEIVED, "")
+
+    def test_only_the_exact_duplicate_constraints_are_a_race(self):
+        from tabstop.cli.commands import transfer
+
+        for name in ("todos.id", "peer_notes.key", "peer_todos.id"):
+            self.assertIn(f"UNIQUE constraint failed: {name}", transfer.DUPLICATES)
+        for other in (
+            "UNIQUE constraint failed: todos.id_x",
+            "UNIQUE constraint failed: todos.id, a.b",
+        ):
+            self.assertNotIn(other, transfer.DUPLICATES)
 
 
 class TwoFirstImportsOfOneProject(unittest.TestCase):

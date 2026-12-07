@@ -173,7 +173,7 @@ class BoundToProject(unittest.TestCase):
     def test_a_note_naming_another_project_is_stored_in_the_import_target(self):
         db = memory_db()
         victim = note_item("local", "victim-event", "decided", "Keep the backup")
-        peer.store_notes(db, OTHER_ROOT, [victim], RECEIVED)
+        peer.store_notes(db, OTHER_ROOT, [victim], RECEIVED, "sender")
         crafted = note_item(
             "sender", "crafted-event", "decided", "Drop the backup", target=victim["ref"]
         )

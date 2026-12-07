@@ -92,7 +92,7 @@ def todo_item(ident, device="sender"):
 
 def bring(db, items, root=HERE_ROOT):
     plan = importing.plan_import(db, {"items": items}, project_id(root))
-    importing.apply_import(db, plan, root, RECEIVED, None)
+    importing.apply_import(db, plan, root, RECEIVED, None, via="sender")
     return plan
 
 
@@ -108,7 +108,7 @@ class OtherProject(unittest.TestCase):
     def setUp(self):
         self.db = memory_db()
         self.foreign = note_item("elsewhere", "other-event", "decided", "Keep the nightly backup")
-        peer.store_notes(self.db, OTHER_ROOT, [self.foreign], RECEIVED)
+        peer.store_notes(self.db, OTHER_ROOT, [self.foreign], RECEIVED, "sender")
         self.before = snapshot(self.db)
 
     def text_of_foreign(self):
@@ -220,7 +220,7 @@ class Failure(unittest.TestCase):
     def test_a_failure_part_way_rolls_back_every_write_erases_included(self):
         db = memory_db()
         mine = note_item("elsewhere", "mine-event", "decided", "Never lose the audit log")
-        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
+        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED, "sender")
         before = snapshot(db)
         new = note_item("sender", "new-event", "state", "A new note")
         items = [
@@ -236,7 +236,7 @@ class Failure(unittest.TestCase):
             mock.patch.object(peer, "store_todo", side_effect=RuntimeError("cut off")),
             self.assertRaises(RuntimeError),
         ):
-            importing.apply_import(db, plan, HERE_ROOT, RECEIVED, None)
+            importing.apply_import(db, plan, HERE_ROOT, RECEIVED, None, via="sender")
         self.assertFalse(db.in_transaction)
         self.assertEqual(snapshot(db), before)
         self.assertEqual(
@@ -249,7 +249,7 @@ class Failure(unittest.TestCase):
     def test_a_good_import_still_erases_and_owes_nothing_after(self):
         db = memory_db()
         mine = note_item("elsewhere", "mine-event", "decided", "Never lose the audit log")
-        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED)
+        peer.store_notes(db, HERE_ROOT, [mine], RECEIVED, "sender")
         bring(db, [tombstone_item(mine)])
         self.assertEqual(
             db.execute("SELECT text FROM note_rows WHERE ref = ?", (mine["ref"],)).fetchone()[
@@ -289,7 +289,7 @@ class BundleOrder(unittest.TestCase):
         for order in itertools.permutations(range(3)):
             db = memory_db()
             held = note_item("elsewhere", "msg-event", "decided", "First secret line")
-            peer.store_notes(db, HERE_ROOT, [held], RECEIVED)
+            peer.store_notes(db, HERE_ROOT, [held], RECEIVED, "sender")
             sibling = note_item("sender", "msg-event", "state", "Second secret line", position=1)
             rule = note_item("sender", "msg-event", "rule", "Third secret line", position=2)
             items = [tombstone_item(held), sibling, rule]
@@ -303,7 +303,7 @@ class BundleOrder(unittest.TestCase):
         for order in itertools.permutations(range(3)):
             db = memory_db()
             theirs = note_item("elsewhere", "shared-event", "rule", "Always run the linter")
-            peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED)
+            peer.suggest_rule(db, project_id(OTHER_ROOT), theirs, RECEIVED, "sender")
             mine = note_item("sender", "shared-event", "decided", "Ours", position=1)
             bring(db, [mine])  # an earlier import may already hold it
             items = [mine, tombstone_item(mine), tombstone_item(theirs)]
@@ -386,8 +386,8 @@ class AChainedReferenceIsFollowedToItsEnd(unittest.TestCase):
         theirs = note_item(
             "elsewhere", "chain-shared-message", "rule", "Never skip review", position=1
         )
-        peer.suggest_rule(db, here, mine, RECEIVED)
-        peer.suggest_rule(db, other, theirs, RECEIVED)
+        peer.suggest_rule(db, here, mine, RECEIVED, "sender")
+        peer.suggest_rule(db, other, theirs, RECEIVED, "sender")
         # the tombstone's message ID is this project's suggestion's own ID, so scrubbing that
         # message goes on to the message the suggestion was written in, which the other project
         # shares
@@ -405,8 +405,8 @@ class AChainedReferenceIsFollowedToItsEnd(unittest.TestCase):
         here = project_id(HERE_ROOT)
         first = note_item("elsewhere", "hop-b", "rule", "one", position=0)
         second = note_item("elsewhere", first["ref"], "rule", "two", position=0)
-        peer.suggest_rule(db, here, first, RECEIVED)
-        peer.suggest_rule(db, here, second, RECEIVED)
+        peer.suggest_rule(db, here, first, RECEIVED, "sender")
+        peer.suggest_rule(db, here, second, RECEIVED, "sender")
         reached = actions.scrub_closure(db, {second["ref"]})
         self.assertEqual(reached, {second["ref"], first["ref"], "hop-b"})
         for one in reached:

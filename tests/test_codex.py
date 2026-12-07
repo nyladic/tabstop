@@ -1634,7 +1634,7 @@ class ImportedEraseOfCodexText(CodexCase):
         plan = importing.plan_import(
             self.db, {"items": [tombstone_item(note)]}, project_id(self.cwd)
         )
-        importing.apply_import(self.db, plan, self.cwd, RECEIVED, None)
+        importing.apply_import(self.db, plan, self.cwd, RECEIVED, None, via="sender")
         self.assertNotIn(self.REPLY, self.words())
         # the same words arrive again under another ID, in the same session
         items.append(cf.agent_item(self.REPLY, "a2", "final_answer"))

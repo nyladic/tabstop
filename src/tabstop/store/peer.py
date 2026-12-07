@@ -33,7 +33,7 @@ def admitted(db: sqlite3.Connection, items: list[dict]) -> list[dict]:
 
 
 def store_notes(
-    db: sqlite3.Connection, root: str, notes: list[dict], received: str, via: str = ""
+    db: sqlite3.Connection, root: str, notes: list[dict], received: str, via: str
 ) -> None:
     """Store notes as replies of a session named for the device they came from, so every reader
     treats them like any note. A note keeps the ID it had, since that is made from where it was
@@ -107,11 +107,13 @@ def _append_lines(db: sqlite3.Connection, held, lines: list[str]) -> None:
 
 
 def _remember(
-    db, item: dict, project: str, state: str, received: str, text: str = "", via: str = ""
+    db, item: dict, project: str, state: str, received: str, text: str = "", *, via: str
 ) -> None:
     """One row of provenance. The text is kept only for a suggestion: a stored note's text is in
     note_rows, where an erase reaches it."""
     origin = item["origin"]
+    if not via:
+        raise ValueError("a peer note needs the device whose file brought it")
     db.execute(
         "INSERT OR IGNORE INTO peer_notes (key, ref, project, named, type, text, target, "
         "target_key, at, origin_device, origin_tool, origin_session, received_at, state, "
@@ -132,18 +134,16 @@ def _remember(
             received,
             state,
             item["event_ref"],
-            via or origin["device"],  # the device whose signed file brought it
+            via,  # the device whose signed file brought it, never guessed
         ),
     )
 
 
-def suggest_rule(
-    db: sqlite3.Connection, project: str, item: dict, received: str, via: str = ""
-) -> None:
+def suggest_rule(db: sqlite3.Connection, project: str, item: dict, received: str, via: str) -> None:
     """Keep a rule from a bundle as a suggestion. It is not a note, so no card and no status shows
     it as a rule until its owner accepts it here."""
     if admitted(db, [item]):
-        _remember(db, item, project, "suggested", received, item["text"], via)
+        _remember(db, item, project, "suggested", received, item["text"], via=via)
 
 
 def store_todo(db: sqlite3.Connection, project: str, item: dict, received: str) -> None:

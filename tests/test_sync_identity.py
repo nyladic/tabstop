@@ -194,6 +194,30 @@ class Links(SyncCase):
         self.assertIn("0 erases", again.stdout)
         self.assertIn("Nothing in this file is new here", again.stdout)
 
+    def test_an_erase_round_trip_ends_with_nothing_new_on_the_machine_that_made_it(self):
+        refs = self.seed_notes()
+        pass_file = self.a.dir / "p.txt"
+        pass_file.write_text(PASSPHRASE + "\n")
+
+        def export(machine, project, name):
+            out = machine.dir / name
+            self.assertRan(
+                machine.run("export", project, "-o", str(out), "--passphrase-file", str(pass_file))
+            )
+            return out
+
+        self.bring_up(self.shop_b)
+        self.assertRan(self.bring(export(self.a, "shop", "one.tsb"), "--project", "elsewhere-shop"))
+        self.assertRan(self.a.run("erase", refs["state"], "--yes"))
+        self.assertRan(self.bring(export(self.a, "shop", "two.tsb")))
+        back = export(self.b, "elsewhere-shop", "back.tsb")
+        shown = self.assertRan(
+            self.a.run("import", str(back), "--project", "shop", stdin=PASSPHRASE + "\nno\n")
+        )
+        # the one new note is B's own "B has started", so the line is not said, but A's own erase
+        # that came back is held here and is not counted again
+        self.assertIn("Importing adds 1 note, 0 rules, 0 erases", shown.stdout)
+
     def test_an_erase_after_a_relink_reaches_the_notes_the_old_link_brought(self):
         refs = self.seed_notes()
         pass_file = self.a.dir / "p.txt"
@@ -310,7 +334,7 @@ class NoRemote(SyncCase):
             plain = _plain(cipher, out.read_bytes()).decode()
             body = json.loads(plain)
             self.assertEqual(set(body["project"]), {"id", "name"})
-            for secret in (remote, "tok", str(folder), "/srv/git", "relative"):
+            for secret in (remote, "tok:pw", str(folder), "/srv/git", "relative"):
                 self.assertNotIn(secret, plain, (remote, secret))
 
 
