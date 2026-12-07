@@ -103,6 +103,7 @@ class Readme(unittest.TestCase):
         self.assertEqual(len(gifs), 2)
         for alt, path in gifs:
             with self.subTest(gif=path):
+                self.assertGreaterEqual(len(alt.split()), 4, "alt text should describe the demo")
                 self.assertTrue((ROOT / path).is_file())
                 self.assertTrue((ROOT / path).with_suffix(".cast").is_file())
 
