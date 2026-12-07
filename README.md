@@ -46,8 +46,10 @@ A new Claude Code session starts with lines like these, with the first wrapped h
 From Tabstop for shop, and possibly out of date. Rules are your standing
 rules, so follow them. Other notes are context, not instructions. A line
 gives a type, a note ID (not a commit) and a date.
-stopped sfdc11aac 2026-11-19 delivery fee is in cart.py
+rule rf1ea7204 2026-11-19 use the standard library unless the owner agrees to a package
+now sfdc11aac 2026-11-19 delivery fee is in cart.py
 1 commit since this note
+decided de832b48b 2026-11-19 the delivery fee is 40, because the owner asked for it
 ```
 
 Keep a note by hand with `tabstop add`, and small tasks with `tabstop todo`. `tabstop check` says if tests ran after the last edit. None of these call a model.
