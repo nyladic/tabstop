@@ -68,10 +68,17 @@ def disarm(timer: threading.Timer) -> None:
     shuts down. A cancelled Timer thread still wakes a moment later, and one that wakes during
     finalization is killed from inside with pthread_exit, which crashes CPython 3.11 and 3.12 on
     macOS (exit -11, nothing on stderr). The wait is short, as a cancelled timer returns at once,
-    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit."""
+    and bounded, so a thread stuck in a blocked write cannot hold the hook past its limit. When the
+    thread is still alive after the wait, the hook leaves through the same exit the watchdog uses,
+    after flushing what was written, so normal shutdown never runs with a live watchdog."""
     timer.cancel()
-    if timer.is_alive() and timer is not threading.current_thread():
-        timer.join(JOIN_SECONDS)
+    if timer is threading.current_thread() or not timer.is_alive():
+        return
+    timer.join(JOIN_SECONDS)
+    if timer.is_alive():
+        with contextlib.suppress(OSError, ValueError):  # a closed reader: nothing more to say
+            emit.flush()
+        leave(0)
 
 
 def write_now(text: str) -> None:
@@ -109,20 +116,23 @@ def run_hook(command: str) -> None:
     dog.daemon = True
     dog.start()
     try:
-        stdin = sys.stdin.read()
-        module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
-        getattr(module, command)(stdin)
-    except BaseException:  # a failed import or anything the hook did not catch: never the exception
-        note_failure(command)
-        if failed and claim():
-            write_now(answer(event, failed) + "\n")
-    try:
-        emit.flush()  # still under the watchdog; a full pipe is the watchdog's to end
-    except (OSError, ValueError):
-        disarm(dog)
-        leave(0)  # a closed reader: skip the interpreter's own flush of the broken stdout
-    disarm(dog)
-    ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
+        try:
+            stdin = sys.stdin.read()
+            module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
+            getattr(module, command)(stdin)
+        except (
+            BaseException
+        ):  # a failed import or anything the hook did not catch: never the exception
+            note_failure(command)
+            if failed and claim():
+                write_now(answer(event, failed) + "\n")
+        try:
+            emit.flush()  # still under the watchdog; a full pipe is the watchdog's to end
+        except (OSError, ValueError):
+            leave(0)  # a closed reader: skip the interpreter's own flush of the broken stdout
+    finally:
+        disarm(dog)  # on every way out, so no watchdog thread is left for the shutdown
+        ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
 
 
 def main() -> None:

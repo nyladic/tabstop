@@ -254,25 +254,28 @@ def prompt(stdin: str) -> None:
         PROMPT_HARD_SECONDS, "UserPromptSubmit", "Tabstop could not check for changes in time."
     )
     dog.timer.start()
-    said = []
-
-    def write(text: str) -> None:
-        said.append(1)
-        dog.say(hook_json("UserPromptSubmit", text))
-
     try:
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+        said = []
+
+        def write(text: str) -> None:
+            said.append(1)
+            dog.say(hook_json("UserPromptSubmit", text))
+
         try:
-            context = prompt_context(db, data, deadline, hard, write)
-        finally:
-            db.close()
-    except Exception:
-        record_hook_failure("prompt")
-        context = (
-            "" if said else FAILED_PROMPT
-        )  # after the text was written the failure adds nothing
-    if context and not said:
-        dog.say(hook_json("UserPromptSubmit", context))
-    elif not said:
-        dog.disarm()
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+            try:
+                context = prompt_context(db, data, deadline, hard, write)
+            finally:
+                db.close()
+        except Exception:
+            record_hook_failure("prompt")
+            context = (
+                "" if said else FAILED_PROMPT
+            )  # after the text was written the failure adds nothing
+        if context and not said:
+            dog.say(hook_json("UserPromptSubmit", context))
+        elif not said:
+            dog.disarm()
+    finally:
+        dog.disarm()  # on every way out, a raising write or a broken pipe too

@@ -278,14 +278,16 @@ def stop(stdin: str) -> None:
     dog.daemon = True
     dog.start()
     try:
-        deadline = began + PROMPT_SECONDS
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
         try:
-            guard.limit_queries(db, hard)
-            read_own(db, data, deadline)
-        finally:
-            db.close()
-    except Exception:
-        guard.record_hook_failure("stop")
-    disarm(dog)
+            deadline = began + PROMPT_SECONDS
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+            try:
+                guard.limit_queries(db, hard)
+                read_own(db, data, deadline)
+            finally:
+                db.close()
+        except Exception:
+            guard.record_hook_failure("stop")
+    finally:
+        disarm(dog)  # on every way out

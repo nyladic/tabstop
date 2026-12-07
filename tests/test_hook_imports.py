@@ -108,6 +108,7 @@ class Child(Case):
         )  # cwd off the repo so tabstop.py cannot shadow the package
         stderr, _, tail = done.stderr.rpartition("\n@@")
         info = json.loads(tail) if tail else {"code": done.returncode, "modules": [], "timers": []}
+        info["returncode"] = done.returncode  # the process's own status, not the child's marker
         return done.stdout, stderr, info
 
 
@@ -195,26 +196,56 @@ class Imports(Child):
             _, _, info = self.run_hook("prompt", script=script)
             self.assertIn(f"{self.E.package}.hooks.entry", info["modules"], str(script))
 
+    SLOW = (
+        "import time\n"
+        "real_timer = threading.Timer\n"
+        "class SlowWake(real_timer):\n"
+        "    def run(self):\n"
+        "        super().run()\n"
+        "        time.sleep(%s)  # the thread ends only this long after cancel\n"
+        "threading.Timer = SlowWake\n"
+    )
+
+    def hook_leaves_no_thread(self, command, setup):
+        _, _, info = self.run_hook(command, setup)
+        self.assertEqual(info["returncode"], 0, command)  # the status of the process itself
+        self.assertEqual(info["code"], 0, command)
+        self.assertTrue(info["timers"], "the hook started a watchdog")
+        self.assertEqual(info["alive"], [], "a watchdog thread was alive at exit")
+
     @new
     def test_no_watchdog_thread_outlives_a_hook(self):
         """A cancelled watchdog still wakes a moment later. The interpreter must not shut down
         with that thread alive, because on macOS 3.11 and 3.12 it crashes (exit -11). The slow
-        wake below stands for the unlucky timing, so the order is forced, not left to a sleep."""
-        slow = (
-            "real_timer = threading.Timer\n"
-            "class SlowWake(real_timer):\n"
-            "    def run(self):\n"
-            "        super().run()\n"
-            "        time.sleep(0.5)  # the thread ends only half a second after cancel\n"
-            "threading.Timer = SlowWake\n"
-            "import time"
-        )
+        wake stands for the unlucky timing, so the order is forced, not left to a sleep."""
         for command in ("prompt", "hook", "stop"):
             with self.subTest(command=command):
-                _, _, info = self.run_hook(command, slow)
-                self.assertEqual(info["code"], 0)
-                self.assertTrue(info["timers"], "the hook started a watchdog")
-                self.assertEqual(info["alive"], [], "a watchdog thread was alive at exit")
+                self.hook_leaves_no_thread(command, self.SLOW % "0.5")
+
+    @new
+    def test_a_failing_write_still_leaves_no_watchdog_thread(self):
+        for error in ("OSError", "BrokenPipeError"):
+            setup = self.SLOW % "0.5" + (
+                "import tabstop.cli.emit as emit\n"
+                f"def broken(*a, **k):\n    raise {error}('write failed')\n"
+                "emit.line = broken\n"
+                "import tabstop.core.jsontext as jsontext\n"
+                "def bad(*a, **k):\n    raise ValueError('no input')\n"
+                "jsontext.loads = bad  # the hook fails, so it has a sentence to print\n"
+            )
+            for command in ("prompt", "hook"):
+                with self.subTest(command=command, error=error):
+                    self.hook_leaves_no_thread(command, setup)
+
+    @new
+    def test_a_watchdog_that_will_not_end_makes_the_hook_leave_without_shutdown(self):
+        """A wind-down longer than the wait: the hook leaves by os._exit(0) and the interpreter
+        never finalizes, which the missing end marker shows."""
+        for command in ("prompt", "hook", "stop"):
+            with self.subTest(command=command):
+                _, _, info = self.run_hook(command, self.SLOW % "1.5")
+                self.assertEqual(info["returncode"], 0)
+                self.assertNotIn("alive", info, "normal shutdown ran with a live watchdog")
 
     @new
     @unittest.skipUnless(

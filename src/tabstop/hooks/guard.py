@@ -51,9 +51,11 @@ class Watchdog:
         """Print the answer unless the watchdog is already giving its own."""
         from tabstop.hooks import entry
 
-        if entry.claim():
-            emit.line(line, flush=True)
-        self.disarm()
+        try:
+            if entry.claim():
+                emit.line(line, flush=True)
+        finally:
+            self.disarm()
 
     def disarm(self) -> None:
         """Cancel the watchdog and wait until its thread has ended."""

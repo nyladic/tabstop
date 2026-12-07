@@ -25,7 +25,13 @@ jobs:
           bad=0
           for i in $(seq 1 200); do
             for hook in hook prompt stop; do
-              echo '{"cwd":"/tmp","session_id":"s1"}' | python tabstop.py "$hook" > /dev/null || { bad=$((bad+1)); echo "run $i $hook exit $?"; }
+              code=0
+              echo '{"cwd":"/tmp","session_id":"s1"}' | python tabstop.py "$hook" > /dev/null 2> "$RUNNER_TEMP/err.txt" || code=$?
+              if [ "$code" -ne 0 ]; then
+                bad=$((bad+1))
+                echo "run $i $hook exit $code"
+                cat "$RUNNER_TEMP/err.txt"
+              fi
             done
           done
           echo "failed runs: $bad"
@@ -36,6 +42,11 @@ jobs:
           set -u
           export TABSTOP_DB="$RUNNER_TEMP/loop-tests.db"
           for i in $(seq 1 200); do
-            python -m unittest test_proof.Hooks test_hook_imports test_hook_exclusions 2>&1 | tail -n 4
-            test "${PIPESTATUS[0]}" -eq 0 || { echo "round $i failed"; exit 1; }
+            code=0
+            python -m unittest test_proof.Hooks test_hook_imports test_hook_exclusions > "$RUNNER_TEMP/round.txt" 2>&1 || code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "round $i failed with exit $code"
+              cat "$RUNNER_TEMP/round.txt"
+              exit 1
+            fi
           done

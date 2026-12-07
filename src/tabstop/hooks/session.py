@@ -176,24 +176,27 @@ def hook(stdin: str) -> None:
     )
     dog.timer.start()
     try:
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)
         try:
-            context = start_session(db, data, dog, said, deadline, hard)
-        finally:
-            db.close()
-    except errors.SchemaMismatch:  # `tabstop status` opens the same store, so it fails too
-        context = "" if said else NEWER_STORE_SESSION
-    except Exception:
-        record_hook_failure("hook")
-        context = (
-            "" if said else FAILED_SESSION
-        )  # after the text was written a failure adds nothing
-    if not context or said:
-        if not said:
-            dog.disarm()
-        return
-    dog.say(hook_json("SessionStart", context))
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)
+            try:
+                context = start_session(db, data, dog, said, deadline, hard)
+            finally:
+                db.close()
+        except errors.SchemaMismatch:  # `tabstop status` opens the same store, so it fails too
+            context = "" if said else NEWER_STORE_SESSION
+        except Exception:
+            record_hook_failure("hook")
+            context = (
+                "" if said else FAILED_SESSION
+            )  # after the text was written a failure adds nothing
+        if not context or said:
+            if not said:
+                dog.disarm()
+            return
+        dog.say(hook_json("SessionStart", context))
+    finally:
+        dog.disarm()  # on every way out, a raising write or a broken pipe too
 
 
 def start_session(db, data: dict, dog, said: list, deadline: float, hard: float) -> str:
