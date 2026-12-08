@@ -52,6 +52,7 @@ class Calls(unittest.TestCase):
             "real_owners",
         }
         allowed = {
+            ("core/projects.py", "stray_git"),  # names a stray repository for install and status
             ("cli/commands/install.py", "uninstalled_text"),
             ("cli/commands/install.py", "legacy_hook_folders"),  # looks in the project's folders
             ("cli/commands/install.py", "uninstall_targets"),

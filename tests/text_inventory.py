@@ -250,8 +250,14 @@ SOURCES = {
         frozenset(
             {
                 "store/paths.py",
+                "core/gitrun.py",
             }
         ),
+    ),
+    ("config", "GIT_CEILING_DIRECTORIES"): Source(
+        "LABEL",
+        "a configuration value, never printed as prose",
+        frozenset({"core/gitrun.py"}),
     ),
     ("config", "TABSTOP_TEST_REAL_HOME"): Source(
         "LABEL",
@@ -565,13 +571,16 @@ SOURCES = {
         "git subjects, branches and authors, and clipboard tools. install.py only compares git's "
         "stderr and exit code to decide tracking and never prints them. update.py shows what the "
         "package manager said, through printable. codex_trust.py reads the JSON answers of `codex "
-        "app-server` and only compares hook keys, hashes and trust statuses, printing none of it",
+        "app-server` and only compares hook keys, hashes and trust statuses, printing none of it. "
+        "plugins.py reads the JSON of the two plugin list commands and compares only names and "
+        "enabled flags",
         frozenset(
             {
                 "ask/ask.py",
                 "cli/commands/init.py",
                 "cli/commands/install.py",
                 "cli/codex_trust.py",
+                "cli/plugins.py",
                 "cli/commands/update.py",
                 "core/agentgit.py",
                 "core/gitrun.py",

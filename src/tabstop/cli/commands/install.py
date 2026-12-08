@@ -145,11 +145,6 @@ def ignored_folder(folder: str) -> str:
     return ""
 
 
-CLAUDE_HOOKS = (
-    ("SessionStart", "hook", 15),
-    ("UserPromptSubmit", "prompt", 5),
-    ("Stop", "stop", 5),
-)
 PLUGIN_ROW = (
     "The Tabstop plugin is on in Claude Code, so it runs the hooks and none were written here. "
     "If you remove the plugin, run this install again."
@@ -171,7 +166,13 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     was = style_before(settings)
     hooks = without_ours(settings.get("hooks", {}))
     by_plugin = plugins.claude_plugin_on()  # the plugin is the one source of hooks when it is on
-    for event, command, seconds in () if by_plugin else CLAUDE_HOOKS:
+    for event, command, seconds in (
+        ("SessionStart", "hook", 15),
+        ("UserPromptSubmit", "prompt", 5),
+        ("Stop", "stop", 5),
+    ):
+        if by_plugin:
+            break  # the plugin runs the hooks, so none are written
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
