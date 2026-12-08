@@ -35,6 +35,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Export swaps only the project's own folder spellings (root and linked worktrees, as typed and as resolved) and no longer asks the disk whether other paths lead in. A path that reaches the project by a link of your own stays as written. The reason is that the disk walk had caps, so a deep link was missed, and the promise could not be kept.
+- Install, status and `tabstop folders` read the settings files a Claude Code session really loads (the start folder's two files and the main checkout's local file). Install from a worktree no longer touches the main repository's settings, and status from a subfolder sees that folder's own hooks. The reason is that the project root was used for all of them.
 - When the plugin is off, `tabstop install --codex` says that the hooks are written as soon as it runs, and that a no leaves them written but not trusted, with the one step to trust them later. The reason is that the text read as if nothing was written before the answer.
 - The export text in the README, the privacy page, the reference and this changelog says what export does. It masks key shapes it knows and home folder paths, replaces the project's own folders inside note text with `<tabstop:project-folder>` (put back by import), and carries any other path in note text as written, so keep secrets out of notes.
 - The release tooling now writes and commits `plugin/.claude-plugin/plugin.json` too, so a release no longer leaves the plugin on the old version. The reason is that only three files were listed.
