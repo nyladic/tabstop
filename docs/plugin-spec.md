@@ -52,7 +52,7 @@ Fail toward running. Anything that goes wrong in a claim means the hook runs. Th
 
 ### Older copies
 
-A Tabstop older than 0.5.0 takes no claim, so it can run beside a newer copy. The two cases are a settings hook that names an older copy by its full path, which `tabstop install` wrote, and an older `tabstop` found first on the PATH by the plugin. Neither can be made silent from the newer side. The decision is that the plugin says it needs 0.5.0 or newer, in the missing-command line and `docs/install.md`, and that after updating, `tabstop install FOLDER` is run again, which replaces the old path in the settings hooks with the new copy. If an older copy runs beside a newer one, the card can be shown twice. Nothing is lost or written twice, since the older copy only reads and prints.
+A Tabstop older than 0.5.0 takes no claim, so it can run beside a newer copy. The two cases are a settings hook that names an older copy by its full path, which `tabstop install` wrote, and an older `tabstop` found first on the PATH by the plugin. Neither can be made silent from the newer side. The guarantee is therefore narrow: this version's plugin and this version's manual install never print twice. An older Tabstop's hooks can, because an old executable cannot be stopped from printing. The remedy is `tabstop uninstall --hooks-only FOLDER`, which removes Tabstop's own hooks from both `.claude/settings.json` and `.claude/settings.local.json` in that folder, after showing each file and its hooks and taking a yes at a terminal, and changes nothing else in those files. `tabstop status` and `tabstop install` warn about such a file, name it, and name that command. The plugin says it needs 0.5.0 or newer, in the missing-command line and `docs/install.md`. Nothing is lost or written twice, since the older copy only reads and prints.
 
 ### Case table
 
@@ -125,7 +125,7 @@ The version places check, that `plugin.json` follows the package version, is hel
 
 ## Limits
 
-1. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy the card can show twice. See Older copies.
+1. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy the card can show twice. Status warns about it and names `tabstop uninstall --hooks-only FOLDER`. See Older copies.
 2. A Stop hook fired again for the same `prompt_id` within 60 seconds is skipped. It prints nothing, and the next event reads what it would have.
 3. The shell test needs `sh`, so the plugin is for Linux and macOS, which is where Tabstop is supported.
 4. The Claude Code side, that it runs the plugin's hooks and merges them as the docs say, is not run in tests, since tests never touch a real `~/.claude`.

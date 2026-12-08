@@ -353,7 +353,7 @@ class Install(CliTest):
         )
         self.run_tabstop("install", str(self.dir), tty=True)
         self.assertIn("tabstop", json.dumps(self.settings()["hooks"]["Stop"]))
-        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True)
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.settings()["hooks"], {"SessionStart": [other]})
         listed = self.run_tabstop("folders").stdout
@@ -365,6 +365,28 @@ class Install(CliTest):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn(self.dir.name, self.run_tabstop("folders").stdout)
 
+    def test_hooks_only_removes_an_older_tabstops_hook_from_the_shared_settings_too(self):
+        shared = self.dir / ".claude" / "settings.json"
+        shared.parent.mkdir()
+        mine = {"type": "command", "command": "mine hook"}
+        old = {"type": "command", "command": "python3 /old/place/tabstop.py hook # tabstop-hook"}
+        shared.write_text(
+            json.dumps({"model": "x", "hooks": {"SessionStart": [{"hooks": [old, mine]}]}})
+        )
+        self.run_tabstop("install", str(self.dir), tty=True)
+        asked = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="n\n")
+        self.assertIn("/old/place/tabstop.py", asked.stdout)  # shown before anything changes
+        self.assertIn("settings.json", asked.stdout)
+        self.assertIn("/old/place/tabstop.py", shared.read_text())  # no yes, no change
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        kept = json.loads(shared.read_text())
+        self.assertEqual(kept["model"], "x")
+        self.assertEqual(kept["hooks"], {"SessionStart": [{"hooks": [mine]}]})
+        self.assertNotIn("tabstop-hook", json.dumps(self.settings().get("hooks", {})))
+        again = self.run_tabstop("status")
+        self.assertNotIn("another Tabstop", again.stdout + again.stderr)
+
     def test_an_older_tabstops_settings_hooks_are_named_by_install_and_status(self):
         shared = self.dir / ".claude" / "settings.json"
         shared.parent.mkdir()
@@ -373,7 +395,8 @@ class Install(CliTest):
         installed = self.run_tabstop("install", str(self.dir), tty=True)
         flat = " ".join(installed.stdout.split())
         self.assertIn("settings.json runs hooks of another Tabstop", flat)
-        self.assertIn(f"run tabstop install {self.dir}", flat)
+        self.assertIn(f"run tabstop uninstall --hooks-only {self.dir}", flat)
+        self.assertIn(str(shared), flat)  # the exact file
         first = self.run_tabstop("status")
         shown = " ".join((first.stdout + first.stderr).split())
         self.assertIn("settings.json runs hooks of another Tabstop", shown)

@@ -187,9 +187,9 @@ def stale_hook_warning(folder: str | None) -> str:
         if path == settings_path(None):
             fix = "tabstop uninstall --global"
         else:
-            fix = f"tabstop install {command_path(os.path.realpath(folder or ''))}"
+            fix = f"tabstop uninstall --hooks-only {command_path(os.path.realpath(folder or ''))}"
         lines.append(
-            f"{shown} runs hooks of another Tabstop, so a call can answer twice. To replace them, "
+            f"{shown} runs hooks of another Tabstop, so a call can answer twice. To remove them, "
             f"run {fix}."
         )
     return "\n".join(lines)

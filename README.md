@@ -25,7 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above.
+To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. This version's plugin and manual install never print twice. An older Tabstop's hooks can, and `tabstop status` warns about them and names `tabstop uninstall --hooks-only FOLDER`.
 
 ## First run
 

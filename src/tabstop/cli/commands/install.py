@@ -28,7 +28,7 @@ from tabstop.cli.settings import (
 )
 from tabstop.cli.target import refuse_target
 from tabstop.core import gitrun, projects, textclean
-from tabstop.core.projects import HOOK_MARK, hooks_have_ours, is_inside
+from tabstop.core.projects import HOOK_MARK, HOOK_MARKS, hooks_have_ours, is_inside
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
 from tabstop.store import connection, paths
@@ -471,6 +471,37 @@ def keep_scope_screen(folder: str, hooks_removed: bool) -> None:
     )
 
 
+def confirmed_removal(loaded: list) -> bool:
+    """Show each settings file that holds Tabstop's hooks, with the hooks, and take a yes before
+    `uninstall --hooks-only` changes any of them. Only a y or yes answers it, and no answer is a
+    no. With no hook of Tabstop's anywhere there is nothing to ask."""
+    shown = []
+    for _, target, settings in loaded:
+        found = [
+            (event, str(one.get("command", "")))
+            for event, groups in settings.get("hooks", {}).items()
+            for group in (groups if isinstance(groups, list) else [])
+            if isinstance(group, dict)
+            for one in (group.get("hooks") if isinstance(group.get("hooks"), list) else [])
+            if isinstance(one, dict) and str(one.get("command", "")).endswith(HOOK_MARKS)
+        ]
+        if found:
+            shown.append(f"{text.printable(text.home_path(str(target)))} holds")
+            shown += [f"  {event}  {text.printable(command)}" for event, command in found]
+    if not shown:
+        return True
+    emit.line("\n".join(shown))
+    try:
+        answer = emit.ask("Remove only these Tabstop hooks? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    emit.line()
+    emit.line("Nothing was changed.")
+    return False
+
+
 def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C901,PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
     """Remove only Tabstop's hooks, from every settings file install changed for the project.
     Notes stay until the user deletes them."""
@@ -485,17 +516,23 @@ def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C9
         connection.connect().close()  # a store that cannot be opened is found before any change
     loaded = []
     for place in places:
-        path = settings_path(place)
-        target = refuse_outside_link(path, place, retry) if place else path
-        if place and place != os.path.realpath(folder or "") and not target.exists():
-            continue  # a file install changed that is gone has nothing to take out
-        loaded.append((place, target, read_settings(target, retry, strict=False)))
+        # --hooks-only also takes out the hooks an older install or a person put in the folder's
+        # shared settings, which the plugin's hooks would otherwise answer beside
+        shared = [Path(place) / ".claude" / "settings.json"] if place and hooks_only else []
+        for path in [settings_path(place), *shared]:
+            target = refuse_outside_link(path, place, retry) if place else path
+            named = place == os.path.realpath(folder or "")
+            if place and (path in shared or not named) and not target.exists():
+                continue  # a file install changed that is gone has nothing to take out
+            loaded.append((place, target, read_settings(target, retry, strict=False)))
     if folder and not was_on(folder, [settings for _, _, settings in loaded]):
         shown = text.printable(text.tilde(projects.project_root(folder)))
         fail(
             f"Tabstop was not on for {shown}, so nothing changed",
             "To see the folders that are on, run tabstop folders.",
         )
+    if hooks_only and not confirmed_removal(loaded):
+        return
     hooks_removed, said = False, []
     for place, target, settings in loaded:
         hooks_removed |= without_ours(settings.get("hooks", {})) != settings.get("hooks", {})
