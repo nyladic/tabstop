@@ -273,8 +273,29 @@ class AskingAgainNeedsANewSession(unittest.TestCase):
             where = Path(folder)
             first, other = self.call("s1"), self.call("s2")
             self.assertFalse(once.duplicate("hook", first, where, now=1000.0))
-            self.assertTrue(once.duplicate("hook", first, where, now=1000.0 + once.WINDOW - 1))
-            self.assertFalse(once.duplicate("hook", other, where, now=1000.0 + once.WINDOW - 1))
+            self.assertTrue(once.duplicate("hook", first, where, now=1002.0))
+            self.assertFalse(once.duplicate("hook", other, where, now=1002.0))
+
+    def test_two_resumes_of_one_session_ten_seconds_apart_both_print(self):
+        from tabstop.hooks import once
+
+        resume = json.dumps({"session_id": "s1", "source": "resume", "hook_event_name": "x"})
+        with tempfile.TemporaryDirectory() as folder:
+            where = Path(folder)
+            self.assertFalse(once.duplicate("hook", resume, where, now=1000.0))
+            self.assertFalse(once.duplicate("hook", resume, where, now=1010.0))
+            self.assertTrue(once.duplicate("hook", resume, where, now=1010.2))  # its second copy
+
+    def test_two_copies_of_one_event_print_once_even_across_a_window_boundary(self):
+        from tabstop.hooks import once
+
+        resume = json.dumps({"session_id": "s1", "source": "resume", "hook_event_name": "x"})
+        for first in (1000.0, 1004.9, 1009.99):  # the 5 second buckets end at 1005 and 1010
+            with tempfile.TemporaryDirectory() as folder:
+                where = Path(folder)
+                self.assertFalse(once.duplicate("hook", resume, where, now=first))
+                self.assertTrue(once.duplicate("hook", resume, where, now=first + 0.2))
+                self.assertTrue(once.duplicate("hook", resume, where, now=first + 0.4))
 
     def test_two_stops_of_one_prompt_are_both_taken_and_a_copy_of_one_is_not(self):
         from tabstop.hooks import once

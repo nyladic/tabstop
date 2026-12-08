@@ -44,7 +44,7 @@ When `tabstop` is not on the path of the shell Claude Code uses, the test fails.
 
 ## Decision 2, never twice
 
-A hook takes a claim before it runs, in `src/tabstop/hooks/once.py`. The claim is a file in a `claims` folder beside the store, named by a hash of the event, `session_id`, `prompt_id`, `source` and `agent_id`, made with O_EXCL so only one process can make it. The process that makes it runs the hook. A process that finds it already there prints nothing and exits 0. Claims older than 60 seconds are removed before each claim, because resume and compact start a session again with the same `session_id`. Copies of one call start within seconds of each other.
+A hook takes a claim before it runs, in `src/tabstop/hooks/once.py`. The claim is a file in a `claims` folder beside the store, named by a hash of the event, `session_id`, `prompt_id`, `source`, `agent_id`, the store and the number of the claim's time window, made with O_EXCL so only one process can make it. The process that makes it runs the hook. A process that finds it, or the claim of the window before it that is still fresh, prints nothing and exits 0. A start claim holds 5 seconds, because resume and compact start a session again with the same `session_id` and a person can resume it again a few seconds later, while the copies of one call start within a second or two of each other. A prompt or stop claim holds 60 seconds, since its `prompt_id` never comes twice. The parent process is not part of the key, because Claude Code starts each hook command through a shell of its own, so the plugin's copy and the settings copy need not share a parent. Claims older than 60 seconds are removed before each claim.
 
 Why this one. It reads no settings file, so it is the same for the plugin, for hooks in settings, for `--plugin-dir`, for a project that disables the plugin, and for managed settings. It needs no state beyond a few small files, and it undoes itself when the plugin is removed, since the settings hooks then run alone and are the only copy to claim. `tabstop install` no longer depends on whether the plugin is on, so removing the plugin never leaves a project without hooks.
 
@@ -56,7 +56,7 @@ A Tabstop older than 0.5.0 takes no claim, so it can run beside a newer copy. Th
 
 ### Case table
 
-Each row is a test in `tests/test_plugin.py`. A claim is named by event, `session_id`, `prompt_id`, `source` and `agent_id`.
+Each row is a test in `tests/test_plugin.py`. A claim is named by event, `session_id`, `prompt_id`, `source`, `agent_id` and its time window.
 
 | Case | Result |
 | --- | --- |
@@ -66,7 +66,9 @@ Each row is a test in `tests/test_plugin.py`. A claim is named by event, `sessio
 | 16 copies at once | Exactly one prints |
 | Another `session_id` | Prints |
 | Same `session_id`, `source` startup, compact or resume | Each source prints once |
-| Same call after 60 seconds | Prints, the old claim is removed |
+| Two copies of one start, even either side of a window boundary | Exactly one prints |
+| The same session started again (resume) 10 seconds later | Prints |
+| A prompt or stop call again after 60 seconds | Prints, the old claim is removed |
 | UserPromptSubmit or Stop with another `prompt_id` | Prints |
 | UserPromptSubmit or Stop with no `prompt_id` | Always prints, no claim |
 | No `session_id`, an empty or non-string one, or input that is not an object | Always prints |

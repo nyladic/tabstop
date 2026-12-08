@@ -33,6 +33,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A second resume of one session is no longer dropped as a copy of the first. A start claim now holds 5 seconds, and its name carries the time window, so copies of one event still answer once while two resumes seconds apart both show the start card. The reason is that the claim held 60 seconds and the second resume lost its card.
 - A second Stop in one Codex turn is no longer dropped as a copy of the first. The claim now also names the reply that ended the turn and the continuation flag. The reason is that a continued reply lost its notes.
 - `tabstop install --codex` says that the hooks are written as soon as it runs, and that a no leaves them written but not trusted, with the one step to trust them later. The reason is that the text read as if nothing was written before the answer.
 - The export text in the README, the privacy page, the reference and this changelog says what export does. It masks key shapes it knows and home folder paths, replaces the project's own folders inside note text with `<tabstop:project-folder>` (put back by import), and carries any other path in note text as written, so keep secrets out of notes.

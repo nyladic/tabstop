@@ -259,10 +259,11 @@ class Plugin(CliTest):
         folder = self.dir / "claims"
         stdin = json.dumps({"session_id": "s"})
         self.assertFalse(once.duplicate("hook", stdin, folder, now=1000.0))
-        self.assertTrue(once.duplicate("hook", stdin, folder, now=1000.0 + once.WINDOW - 1))
-        later = 1000.0 + once.WINDOW + 5
+        self.assertTrue(once.duplicate("hook", stdin, folder, now=1000.0 + once.START_WINDOW - 1))
+        later = 1000.0 + once.START_WINDOW + 5
         self.assertFalse(once.duplicate("hook", stdin, folder, now=later))
-        self.assertEqual(len(list(folder.iterdir())), 1)  # the old one was pruned, not piled up
+        self.assertFalse(once.duplicate("hook", stdin, folder, now=1000.0 + once.WINDOW + 10))
+        self.assertEqual(len(list(folder.iterdir())), 1)  # the old ones were pruned, not piled up
 
     def test_many_copies_at_once_give_exactly_one_answer(self):
         import threading
