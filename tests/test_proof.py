@@ -1031,7 +1031,7 @@ class CheckCommand(Proof):
     def test_check_errors_exit_two(self):
         out = self.run_tabstop("check", cwd=self.dir)
         self.assertEqual((out.returncode, out.stdout), (2, ""))
-        self.assertIn("has no notes or messages for this folder", out.stderr)
+        self.assertIn("not a Tabstop project", out.stderr)
         self.assertEqual(self.check("--bogus").returncode, 2)
         for cwd in ("/one/api", "/two/api"):
             self.make(cwd.strip("/").replace("/", "-"), cwd=cwd).typed("go")

@@ -196,9 +196,11 @@ print("".join(out).rstrip("\n"))
 '
 }
 card() { # a hook that ran out of time on a busy machine says so in one fixed sentence: ask again
+  # Each ask is a new session, as a real start is: a hook answers one call once, so a repeated
+  # session id would be a copy of the same call and stay silent.
   local try out
   for try in 1 2 3; do
-    out=$(hook "$1" "$2" hook sess-fresh | python3 -I -c '
+    out=$(hook "$1" "$2" hook "sess-fresh-$BASHPID-$try-$RANDOM" | python3 -I -c '
 import json, sys
 print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])') || out=""
     case $out in "From Tabstop for"*) printf '%s\n' "$out"; return 0 ;; esac
