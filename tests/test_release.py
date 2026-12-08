@@ -25,6 +25,15 @@ class Codex(unittest.TestCase):
             with self.subTest(doc=name):
                 self.assertNotRegex(text, NO_HOOKS)
 
+    def test_the_changelog_does_not_promise_more_than_the_terminal_check(self):
+        """Install asks at a terminal, and a program that opens its own terminal can answer. The
+        notes say what holds, not that an agent can never trust the hooks."""
+        for name in ("CHANGELOG.md", "src/tabstop/CHANGELOG.md"):
+            text = " ".join((ROOT / name).read_text().split())
+            self.assertNotIn("must never be able", text)
+            self.assertIn("only when its input is a terminal and the answer is yes", text)
+            self.assertIn("a program with no terminal cannot record it", text)
+
     def test_the_readme_says_codex_hooks_need_a_trust_review(self):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("also trusts Tabstop's three hooks in Codex", readme)
