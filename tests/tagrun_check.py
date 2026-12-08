@@ -81,6 +81,15 @@ class Nest(unittest.TestCase):
         (HERE / "holder.pid").write_text(str(holder.pid))
 """
 
+HANGING = """
+import time, unittest
+
+
+class Stuck(unittest.TestCase):
+    def test_never_ends(self):
+        time.sleep(600)
+"""
+
 REMARK = """
 import os, unittest
 from pathlib import Path
@@ -112,6 +121,7 @@ class TagrunIsolation(unittest.TestCase):
             ("remarkmod", REMARK),
             ("nestmod", NEST),
             ("failmod", FAILING),
+            ("hangmod", HANGING),
         ):
             (self.mods / f"tagrun_{name}.py").write_text(source)
         self.pids = []
@@ -304,6 +314,24 @@ class TagrunIsolation(unittest.TestCase):
         self.assertIn("AssertionError: 2 != 0", out)
         self.assertIn("RuntimeError: boom from the worker", out)
         self.assertIn("tagrun_failmod.py", out)
+
+    def test_a_hung_test_dumps_its_stack_and_fails_the_run_fast(self):
+        began = time.monotonic()
+        done = subprocess.run(
+            self.command("hangmod"),
+            env={**self.env(self.root / "s" / "tabstop.db"), "TAGRUN_TIMEOUT": "2"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        out = done.stdout + done.stderr
+        self.assertLess(time.monotonic() - began, 30, out)
+        self.assertEqual(done.returncode, 1, out)
+        self.assertIn("starts tagrun_hangmod", out)
+        self.assertIn("Timeout (0:00:02)!", out)
+        self.assertIn("test_never_ends", out)
+        self.assertIn("exited with code", out)
 
     def test_cleanup_leaves_a_folder_another_run_marked(self):
         store = self.root / "s" / "tabstop.db"
