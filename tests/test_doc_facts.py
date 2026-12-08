@@ -626,6 +626,24 @@ class ReleaseDocClaims(unittest.TestCase):
         self.assertIn("`--json --rich` keeps `replacement_version`", text)
         self.assertIn("to message results in `search`", text)
 
+    def test_the_reference_says_how_codex_trust_and_moving_a_project_work(self):
+        text = (ROOT / "docs" / "reference.md").read_text()
+        flat = " ".join(text.split())
+        # the code that records trust after a person at a terminal says yes, and the export and
+        # import commands: the reference may not deny either
+        self.assertIn("def trusted_after_asking", (SRC / "cli/commands/codex.py").read_text())
+        self.assertIn("def export", (SRC / "cli/commands/transfer.py").read_text())
+        self.assertNotIn("only after you review and trust it with `/hooks` in Codex", flat)
+        self.assertNotIn("Codex runs a hook only after you trust it with `/hooks`", flat)
+        self.assertNotIn("yes, through hooks you trust with `/hooks`", flat)
+        self.assertNotIn("There is no move or backup command yet", flat)
+        self.assertIn("after it shows the three hooks and you say yes at your terminal", flat)
+        moved = next(
+            line for line in text.splitlines() if line.startswith("- **A moved folder starts")
+        )
+        self.assertIn("`tabstop export`", moved)
+        self.assertIn("`tabstop import`", moved)
+
     def test_the_privacy_docs_say_what_is_hidden_and_what_is_not(self):
         privacy = (ROOT / "docs" / "privacy.md").read_text()
         security = (ROOT / "SECURITY.md").read_text()
