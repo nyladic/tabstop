@@ -462,3 +462,38 @@ class ACodexSessionThatChangedFolderIsOneErase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecondImport(unittest.TestCase):
+    def test_a_second_apply_of_one_plan_writes_nothing_and_reports_the_race(self):
+        db = memory_db()
+        item = note_item("sender", "ev-1", "state", "First note")
+        other = note_item("sender", "ev-1", "decided", "Second note", position=1)
+        plan = importing.plan_import(db, {"items": [item, other]}, project_id(HERE_ROOT))
+        args = (db, plan, HERE_ROOT, RECEIVED, None)
+        self.assertTrue(importing.apply_unless_raced(*args, via="sender"))
+        before = snapshot(db)
+        self.assertFalse(importing.apply_unless_raced(*args, via="sender"))
+        self.assertEqual(snapshot(db), before)  # no duplicate line, no second row
+        text = db.execute("SELECT text FROM event_rows WHERE ref = 'ev-1'").fetchone()[0]
+        self.assertEqual(text.count("First note"), 1)
+
+    def test_a_plan_that_is_not_the_one_shown_is_not_written(self):
+        db = memory_db()
+        shown = importing.plan_import(
+            db, {"items": [note_item("sender", "ev-2", "state", "A")]}, project_id(HERE_ROOT)
+        )
+        other = importing.plan_import(
+            db, {"items": [note_item("sender", "ev-3", "state", "B")]}, project_id(HERE_ROOT)
+        )
+        before = snapshot(db)
+        with self.assertRaises(importing.PlanChanged):
+            importing.apply_unless_raced(
+                db, other, HERE_ROOT, RECEIVED, None, via="sender", expected=shown
+            )
+        self.assertEqual(snapshot(db), before)
+        self.assertTrue(
+            importing.apply_unless_raced(
+                db, shown, HERE_ROOT, RECEIVED, None, via="sender", expected=shown
+            )
+        )

@@ -41,6 +41,13 @@ def store_notes(
     notes = admitted(db, notes)
     if not notes:
         return
+    for item in notes:  # a note already stored means another import of the file got here first
+        if db.execute(
+            "SELECT 1 FROM peer_notes WHERE key = ? UNION ALL "
+            "SELECT 1 FROM note_rows WHERE ref = ? LIMIT 1",
+            (item["key"], item["ref"]),
+        ).fetchone():
+            raise sqlite3.IntegrityError("UNIQUE constraint failed: peer_notes.key")
     project = project_id(root)
     db.execute("INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)", (root, project))
     stamp = Stamp(db, len(notes) + 1)

@@ -353,10 +353,22 @@ def import_(db, options) -> None:
         emit.line()
         say(NOTHING)
         return
-    plan = importing.plan_import(db, body, project, root)
+    previewed, plan = plan, importing.plan_import(db, body, project, root)
     try:
         written = importing.apply_unless_raced(
-            db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports, link
+            db,
+            plan,
+            root,
+            datetime.now(timezone.utc).isoformat(),
+            scrub_imports,
+            link,
+            expected=previewed,
+        )
+    except importing.PlanChanged:  # what is written is what the person saw, or nothing is
+        fail(
+            "This store changed while you were deciding, so the import is not what you saw",
+            "Run the import again. " + NOTHING,
+            code=1,
         )
     except importing.LinkChanged:
         fail(

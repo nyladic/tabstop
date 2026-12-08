@@ -489,7 +489,13 @@ class LinkChanged(Refused):
     nor the one this import goes to: another import moved it while the person was deciding."""
 
 
-def apply_import(db, plan: Plan, root: str, received: str, files, link=None, via="") -> None:
+class PlanChanged(Exception):
+    """The plan to write is not the plan the person was shown."""
+
+
+def apply_import(
+    db, plan: Plan, root: str, received: str, files, link=None, via="", expected=None
+) -> None:
     """Write the plan as one write transaction: all of it or none. Erases come first, so a note of
     this bundle that the same bundle erases is already skipped. Anything a failure leaves is rolled
     back, erases included. The files and the journal are cleaned after the commit, as for any erase.
@@ -507,6 +513,8 @@ def apply_import(db, plan: Plan, root: str, received: str, files, link=None, via
             if peer.linked_project(db, device, source) not in (seen, project):
                 raise LinkChanged
             peer.link_project(db, device, source, project)
+        if expected is not None and plan != expected:
+            raise PlanChanged
         elsewhere = _elsewhere(db, project, device)
         erased_any = _erase_all(db, plan, elsewhere, project, files is not None)
         held = [  # peer.* still drops whatever an erase reached, whatever order this came in
@@ -537,12 +545,14 @@ DUPLICATES = frozenset(
 )
 
 
-def apply_unless_raced(db, plan: Plan, root: str, received: str, files, link=None, via="") -> bool:
+def apply_unless_raced(
+    db, plan: Plan, root: str, received: str, files, link=None, via="", expected=None
+) -> bool:
     """`apply_import`, but False when another import of the same file wrote the same items first
     (only the constraints that rule out writing an item twice are that; any other error raises).
     Nothing was written then."""
     try:
-        apply_import(db, plan, root, received, files, link, via)
+        apply_import(db, plan, root, received, files, link, via, expected)
     except sqlite3.IntegrityError as error:
         if str(error) not in DUPLICATES:
             raise
