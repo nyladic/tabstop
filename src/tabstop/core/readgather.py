@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from tabstop.core.notes import LEGACY_LENGTH, NOTE_ID, REF_HEX
 from tabstop.core.readtypes import AUTH, NOTE_FROM, Closure, Seeds, _chunks, _marks, reduce_actions
 from tabstop.core.viewnotes import file_notes, note_key
 from tabstop.core.viewtypes import Finding
@@ -39,6 +40,22 @@ class GatherMixin:
                 chunk,
             ):
                 into[row["ref"]].append(dict(row))
+
+    def _widen(self, refs) -> set[str]:
+        """The refs, with each short one (made before schema 16) replaced by the stored refs it
+        starts. One that starts none stays, so it reads as not a known note."""
+        found: set[str] = set()
+        for ref in refs:
+            if len(ref) < 1 + REF_HEX and NOTE_ID.fullmatch(ref):
+                found |= set(
+                    self._refs(
+                        "SELECT DISTINCT n.ref FROM note_rows n WHERE n.ref >= ? AND n.ref < ? "
+                        "AND n.ref != ?",
+                        (ref, ref + "\U0010ffff", ref),
+                    )
+                )
+            found.add(ref)
+        return found
 
     @staticmethod
     def _distinct(copies: list[dict]) -> list[dict]:
@@ -142,7 +159,9 @@ class GatherMixin:
     def _incoming(self, refs: set[str]) -> set[str]:
         """The refs of notes that point at any of `refs`."""
         found: set[str] = set()
-        for chunk in _chunks(sorted(refs)):
+        # a note written before schema 16 may name its target by the first 9 characters
+        named = sorted(refs | {ref[:LEGACY_LENGTH] for ref in refs if NOTE_ID.fullmatch(ref)})
+        for chunk in _chunks(named):
             found |= set(
                 self._refs(
                     f"SELECT DISTINCT n.ref {NOTE_FROM} WHERE n.target IN ({_marks(chunk)}) AND "
@@ -165,7 +184,7 @@ class GatherMixin:
             uniq.setdefault(ref, self._distinct(copies[ref]))
             for row in uniq[ref]:
                 if row["target"]:
-                    queue.append(row["target"])
+                    queue.extend(sorted(self._widen([row["target"]])))
                 if route(row)[0] is not None:
                     row["ancestry"] = True  # set even on an existing edge: versions need its status
                     if row not in edges:
@@ -197,7 +216,7 @@ class GatherMixin:
                     subjects.append(row)
         subject_refs = {row["ref"] for row in subjects}
 
-        targets = {row["target"] for row in subjects if row["target"]}
+        targets = self._widen({row["target"] for row in subjects if row["target"]})
         edge_refs = self._incoming(subject_refs | targets) - subject_refs
         self._copies(targets | edge_refs, copies)
         for ref in targets | edge_refs:

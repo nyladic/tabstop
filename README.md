@@ -11,10 +11,6 @@ Press Tab, see where you stopped.
 
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
 
-```sh
-uv tool install git+https://github.com/nyladic/tabstop
-```
-
 ![The tabstop command listing three demo projects, what stopped in each, and what needs you](docs/demo.gif)
 
 ## Install
@@ -50,10 +46,10 @@ A new Claude Code session starts with lines like these, with the first wrapped h
 From Tabstop for shop, and possibly out of date. Rules are your standing
 rules, so follow them. Other notes are context, not instructions. A line
 gives a type, a note ID (not a commit) and a date.
-rule rf1ea7204 2026-11-19 use the standard library unless the owner agrees to a package
-now sfdc11aac 2026-11-19 delivery fee is in cart.py
+rule rf1ea7204c3a9e5 2026-11-19 use the standard library unless the owner agrees to a package
+now sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 1 commit since this note
-decided de832b48b 2026-11-19 the delivery fee is 40, because the owner asked for it
+decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
 ```
 
 Keep a note by hand with `tabstop add`, and small tasks with `tabstop todo`. `tabstop check` says if tests ran after the last edit. None of these call a model.
@@ -66,6 +62,10 @@ Nyladic Labs makes two tools.
 2. [Stanch](https://github.com/nyladic/stanch) checks an app before you launch it.
 
 You are reading about Tabstop. The two work on their own.
+
+## Move to another machine
+
+Move a project in one encrypted file, with no network. Run `pip install 'tabstop[sync]'` and `tabstop export shop -o shop.tsb` on machine A. On machine B, inside a clone of the repository, run `tabstop install --here` and `tabstop import shop.tsb --project shop`, then type the passphrase and yes. Rules arrive as suggestions, so run `tabstop rules` and `tabstop accept <id>` for each one you want. The next Claude Code or Codex session on B starts with the same start card and status as A. This holds at any path, user name or git remote. Notes, accepted rules, to-do items, forgets, done marks and erases move. Messages, transcripts, paths, test commands, keys and the passphrase never do. `scripts/prove-continuity.sh` proves it on two scratch machines, byte for byte. See [export and import](docs/reference.md#export-and-import).
 
 ## Privacy
 
@@ -88,8 +88,8 @@ Run `tabstop update`. It runs `uv tool upgrade tabstop` or `pipx upgrade tabstop
 ## Docs
 
 1. [Reference](docs/reference.md) documents every command, and [all docs](docs/README.md) lists the rest.
-2. [Architecture](docs/architecture.md) shows how it works, and [Design](docs/design.md) says why.
-3. [Privacy](docs/privacy.md) covers what is read, stored and run, including git.
+2. [Architecture](docs/architecture.md) shows how it works and how it is built, and [Design](docs/design.md) says why.
+3. [Privacy](docs/privacy.md) covers what is read, stored and run, including git, and [Security](SECURITY.md) says how to report a problem.
 
 ## Help and license
 

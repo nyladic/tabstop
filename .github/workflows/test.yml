@@ -21,6 +21,30 @@ jobs:
           PYTHONFAULTHANDLER: "1" # a child that crashes prints every thread's stack to stderr
         run: python tests/tagrun.py all -j auto
       - run: pip install . && tabstop --version && python tabstop.py --version
+  test-sync:
+    # the optional extra installed, so the encryption tests run and are not skipped, and the age
+    # tool as an independent decoder
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[sync]"
+      - name: The age tool
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get install -y age; else brew install age; fi
+          age --version
+      - name: Test
+        env:
+          TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
+          TABSTOP_REQUIRE_CRYPTO: "1"
+        run: python tests/tagrun.py all -j auto
   lint:
     runs-on: ubuntu-latest
     steps:

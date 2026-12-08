@@ -20,6 +20,13 @@ HEAVY = (
     "tabstop.ingest.codex",
     "tabstop.core.testruns",
     "argparse",
+    # sync: a hook never loads the bundle, crypto or key code (specs/sync.md G13)
+    "tabstop.sync",
+    "tabstop.sync.bundle",
+    "tabstop.sync.cipher",
+    "tabstop.sync.signing",
+    "tabstop.sync.device",
+    "cryptography",
 )
 CHILD = r"""
 import io, json, os, runpy, sys, threading

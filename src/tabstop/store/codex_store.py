@@ -279,16 +279,12 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
         store_scope.ignored_paths(db),
         Scope(store_scope.scope_folders(db)),
     )
-    fingerprints = {r[0] for r in db.execute("SELECT fingerprint FROM codex_erased")}
     if prepared.rewritten:
         wipe(db, adm.session)
     stamp = sources.Stamp(db, len(scan.events))
     for number, event in enumerate(scan.events):
         if deadline is not None and number % 256 == 255 and time.monotonic() > deadline:
             raise OutOfTime
-        role = codex.role_of(event.who, event.how)
-        if codex.fingerprint(adm.home_id, adm.id, role, event.text) in fingerprints:
-            continue
         ingest.store_event(db, adm.session, event, erased, ignored, scope, stamp)
     stamp.flush()
     store_scope.note_skips(db, Path(adm.path), scope)
@@ -561,26 +557,22 @@ def read_all(
     return notes
 
 
-def erase(db: sqlite3.Connection, ref: str) -> bool:
-    """Erase the Codex messages an ID names (a message, or the message a note was written in),
-    inside the caller's transaction. Each is remembered by fingerprint so no later read restores it,
-    and every identical message of the same session goes with it. False when the ID names no Codex
-    message."""
+def doomed_for(db: sqlite3.Connection, ref: str) -> tuple[list, dict]:
+    """The Codex messages an ID names, and every identical message of the same session (by
+    fingerprint, whatever project each carries: one session can span projects after a cd). The
+    only place that decides which rows an erase of this ID takes."""
     rows = db.execute(
         "SELECT session, ref, who, how, text FROM event_rows WHERE session LIKE 'codex:%' AND text "
         "!= '' "
         "AND (ref = ? OR ref IN (SELECT event_ref FROM note_rows WHERE ref = ?))",
         (ref, ref),
     ).fetchall()
-    if not rows:
-        return False
     doomed: dict[int, sqlite3.Row] = {}
     for row in rows:
         _, home_id, ident = row["session"].split(":", 2)
         fingerprint = codex.fingerprint(
             home_id, ident, codex.role_of(row["who"], row["how"]), row["text"]
         )
-        db.execute("INSERT OR IGNORE INTO codex_erased (fingerprint) VALUES (?)", (fingerprint,))
         for other in db.execute(
             "SELECT id, session, ref, who, how, text FROM event_rows WHERE session = ?",
             (row["session"],),
@@ -592,6 +584,38 @@ def erase(db: sqlite3.Connection, ref: str) -> bool:
                 == fingerprint
             ):
                 doomed[other["id"]] = other
+    return rows, doomed
+
+
+def remember(db: sqlite3.Connection, rows) -> None:
+    """Remember these Codex rows by fingerprint, before their text is blanked, so no later read
+    brings them back under any ID. The one writer of `codex_erased`."""
+    for row in rows:
+        if not row["text"] or not row["session"].startswith("codex:"):
+            continue
+        _, home_id, ident = row["session"].split(":", 2)
+        fingerprint = codex.fingerprint(
+            home_id, ident, codex.role_of(row["who"], row["how"]), row["text"]
+        )
+        db.execute("INSERT OR IGNORE INTO codex_erased (fingerprint) VALUES (?)", (fingerprint,))
+
+
+def remember_messages(db: sqlite3.Connection, event_refs) -> None:
+    """`remember` for the Codex messages these message IDs name, and their identical siblings."""
+    for ref in event_refs:
+        rows, doomed = doomed_for(db, ref)
+        remember(db, [*rows, *doomed.values()])
+
+
+def erase(db: sqlite3.Connection, ref: str) -> bool:
+    """Erase the Codex messages an ID names (a message, or the message a note was written in),
+    inside the caller's transaction. Each is remembered by fingerprint so no later read restores it,
+    and every identical message of the same session goes with it. False when the ID names no Codex
+    message."""
+    rows, doomed = doomed_for(db, ref)
+    if not rows:
+        return False
+    remember(db, rows)
     actions.drop_reports(db, {one["ref"] for one in doomed.values()})
     gone: dict[str, int] = {}
     for ident, one in doomed.items():

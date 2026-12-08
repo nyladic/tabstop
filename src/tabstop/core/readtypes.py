@@ -9,7 +9,7 @@ from tabstop.core.slim import dataclass, field
 from tabstop.core.viewprojects import display_names, project_table_all
 from tabstop.core.viewtypes import Finding, Status
 from tabstop.store import refs as store_refs
-from tabstop.store.states import ActionState
+from tabstop.store.states import ActionState, reduce_rows
 
 if TYPE_CHECKING:
     from tabstop.core.readctx import ReadContext
@@ -123,22 +123,10 @@ def _chunks(items, size: int = CHUNK):
 
 
 def reduce_actions(rows) -> dict[str, ActionState]:
-    """Reduce action rows (id, ref, at, action in id order) to each ID's state: the same rules as
-    `action_states`, for a few refs.
+    """Reduce action rows (id, ref, at, action in id order) to each ID's state: the one reducer
+    `action_states` uses, for a few refs.
     """
-    states: dict[str, ActionState] = {}
-    for row in rows:
-        state = states.setdefault(row["ref"], ActionState())
-        if state.erased:
-            continue
-        state.events.append((row["id"], row["at"], row["action"]))
-        if row["action"] == "erase":
-            state.erased = True
-        elif row["action"] in ("forget", "unforget"):
-            state.visible = row["action"] == "unforget"
-        else:
-            state.person_done = row["action"] == "done"
-    return states
+    return reduce_rows(rows)
 
 
 class LazyNames:

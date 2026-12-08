@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import checkpoint
 from .errors import Outdated, SchemaMismatch
-from .migrations import ensure_tables, migrate, settled
+from .migrations import ensure_tables, migrate, refuse_development_shape, settled
 from .paths import data_folder, default_db_path, refuse_real_store
 from .schema import READABLE_FROM, SCHEMA_VERSION
 from .transactions import LOCK_WAIT_MS
@@ -74,6 +74,12 @@ def connect(
     if version != SCHEMA_VERSION:
         wait_only_for_the_time_left()
         version = migrate(db)
+    else:
+        try:  # a store already at this schema is checked too: its shape is not taken on trust
+            refuse_development_shape(db, version)
+        except BaseException:
+            db.close()
+            raise
     if version not in (0, SCHEMA_VERSION):
         db.close()
         raise SchemaMismatch(

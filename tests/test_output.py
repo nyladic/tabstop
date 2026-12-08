@@ -61,6 +61,12 @@ Keep notes and a to-do list (no model call)
 todo        a small to-do list for a project
 add         record a now, decided or rule note
 
+Move a project to another machine (no network)
+export      write a project's notes to an encrypted file
+import      read that file on the other machine
+rules       list rules that came from a file
+accept      make a suggested rule your own
+
 Set up
 install     turn it on
 uninstall   turn it off, your notes stay

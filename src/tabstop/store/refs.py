@@ -3,6 +3,7 @@
 import sqlite3
 from typing import cast
 
+from tabstop.core.notes import NOTE_ID
 from tabstop.core.projects import (
     Scope,
     ensure_allowed,
@@ -80,10 +81,10 @@ SHORT_REF = 8
 
 
 def short_ref(ref: str) -> str:
-    """A message ID as shown to a person: its first 8 characters. Note IDs are already short and
-    stay whole.
+    """A message ID as shown to a person: its first 8 characters. A note ID stays whole, because it
+    is typed into `was:` and a cut one would name more than one note.
     """
-    return ref[:SHORT_REF] if len(ref) > 12 else ref
+    return ref if NOTE_ID.fullmatch(ref) or len(ref) <= 12 else ref[:SHORT_REF]
 
 
 def eligible_ref(db: sqlite3.Connection, ref: str, scope: list[str] | None = None) -> bool:

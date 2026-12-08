@@ -18,6 +18,8 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -1184,7 +1186,7 @@ class Migration(World):
     def test_a_fresh_store_is_schema_13_with_failed_tests(self):
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", {r[1] for r in db.execute("PRAGMA table_info(test_runs)")})
 
     def test_a_populated_schema_12_store_keeps_everything_and_backfills_on_reread(self):
@@ -1205,7 +1207,7 @@ class Migration(World):
         self.assertGreaterEqual(len(runs), 2)
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", {r[1] for r in db.execute("PRAGMA table_info(test_runs)")})
         after = db.execute("SELECT ref, project, result FROM test_runs ORDER BY ref").fetchall()
         self.assertEqual([tuple(r) for r in after], [tuple(r) for r in runs])
@@ -1436,7 +1438,7 @@ class MigrationAgents(World):
         self.old_store()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", self.columns(db, "test_runs"))
         self.assertIn("agent", self.columns(db, "test_runs"))
         named = "SELECT COUNT(*) FROM test_runs WHERE failed_tests IS NOT NULL"
@@ -1469,7 +1471,7 @@ class MigrationAgents(World):
         db.close()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", self.columns(db, "test_runs"))
         self.assertEqual(self.agent_rows(db), before)
         after = [

@@ -1,8 +1,9 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 17
 # The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
 # which no contract call reads, so a contract read need not wait for a plain command to upgrade.
+# 15 to 16 only widens note IDs, and an older ID is the start of the wide one, so it still reads.
 READABLE_FROM = 14
 
 
@@ -338,6 +339,42 @@ AGENT_INDEXES = (
     "CREATE INDEX IF NOT EXISTS agent_runs_time ON agent_runs (project, last_at)",
     "CREATE INDEX IF NOT EXISTS agent_runs_spawn ON agent_runs (session, spawn_ref)",
     "CREATE INDEX IF NOT EXISTS agent_edits_event ON agent_edits (event_ref)",
+)
+
+
+# What came from another machine's bundle, kept apart from what this machine read. `peer_notes` says
+# where each imported note came from (a claim: anyone with the bundle's passphrase can write one),
+# and holds the text only of a rule that is still a suggestion. `peer_todos` says which imported
+# to-do ID came from which device, so an ID two devices happened to pick is never merged. Neither
+# is derived, so a rebuild keeps both. Made at schema 17: 16 belongs to the wide note ID branch.
+# `event_ref` is the message the note was written in, so erasing any note of a message reaches a
+# suggestion from the same message. `erased_messages` holds every message an erase scrubbed, whether
+# or not this store held it, so a note of that message that arrives later, from any bundle in any
+# order, is refused by `states.message_erased`, the one gate.
+PEER_TABLES = (
+    "CREATE TABLE IF NOT EXISTS peer_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
+    "project TEXT NOT NULL, named TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, "
+    "text TEXT NOT NULL DEFAULT '', target TEXT NOT NULL DEFAULT '', "
+    "target_key TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, origin_device TEXT NOT NULL, "
+    "origin_tool TEXT NOT NULL, origin_session TEXT NOT NULL, received_at TEXT NOT NULL, "
+    "state TEXT NOT NULL CHECK (state IN ('stored', 'suggested', 'accepted')), "
+    "event_ref TEXT NOT NULL, accepted_ref TEXT NOT NULL DEFAULT '', "
+    "via_device TEXT NOT NULL DEFAULT '')",
+    "CREATE INDEX IF NOT EXISTS peer_notes_ref ON peer_notes (ref)",
+    "CREATE INDEX IF NOT EXISTS peer_notes_event ON peer_notes (event_ref)",
+    "CREATE TABLE IF NOT EXISTS peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
+    "received_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS erased_messages (event_ref TEXT PRIMARY KEY)",
+    # which local project a file's source project is: `link` is the device that made the file and
+    # that device's own ID for the project, joined by a slash, and `project` is the one here. Set
+    # once, by the person's `--project`, and never guessed from a git remote or a name.
+    "CREATE TABLE IF NOT EXISTS project_links (link TEXT PRIMARY KEY, project TEXT NOT NULL)",
+    # where an erase that a bundle brought for a note this store never held was written, so the
+    # tombstone is forwarded in this store's own export (a store only passes on what it holds)
+    "CREATE TABLE IF NOT EXISTS erased_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, "
+    "event_ref TEXT NOT NULL, position INTEGER NOT NULL, project TEXT NOT NULL, "
+    "hlc_ms INTEGER NOT NULL, origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, "
+    "origin_session TEXT NOT NULL)",
 )
 
 

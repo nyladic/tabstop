@@ -1,0 +1,179 @@
+{
+  "note": "Class S syncs once a project is opted in, L never leaves the machine, O is an opt-in per project, D is derived and rebuilt. A column listed under a table has its own class where it differs. specs/sync.md section 2.",
+  "tables": {
+    "actions": {
+      "class": "S",
+      "columns": {
+        "seq": "L"
+      }
+    },
+    "agent_commits": {
+      "class": "S"
+    },
+    "agent_cursors": {
+      "class": "L"
+    },
+    "agent_edits": {
+      "class": "L"
+    },
+    "agent_pending": {
+      "class": "L"
+    },
+    "agent_replay": {
+      "class": "L"
+    },
+    "agent_runs": {
+      "class": "S",
+      "columns": {
+        "agent_id": "L",
+        "cwd": "L",
+        "event_ref": "L",
+        "hidden": "L",
+        "last_at": "L",
+        "meta_stamp": "L",
+        "outside_children": "L",
+        "parent_run": "L",
+        "session": "L",
+        "spawn_ref": "L",
+        "task": "L",
+        "token_source": "L",
+        "turn_at": "L",
+        "turn_last": "L",
+        "worktree": "L"
+      }
+    },
+    "codex_erased": {
+      "class": "L"
+    },
+    "codex_homes": {
+      "class": "L"
+    },
+    "codex_sources": {
+      "class": "L"
+    },
+    "delivered": {
+      "class": "L"
+    },
+    "erased_messages": {
+      "class": "L"
+    },
+    "project_links": {
+      "class": "L"
+    },
+    "erased_notes": {
+      "class": "L"
+    },
+    "event_rows": {
+      "class": "O"
+    },
+    "events": {
+      "class": "D"
+    },
+    "events_search": {
+      "class": "D"
+    },
+    "folders": {
+      "class": "L"
+    },
+    "ignored": {
+      "class": "S"
+    },
+    "installs": {
+      "class": "L"
+    },
+    "meta": {
+      "class": "L"
+    },
+    "note_rows": {
+      "class": "S",
+      "columns": {
+        "owner": "L",
+        "private": "L",
+        "seq": "L",
+        "workspace": "L"
+      },
+      "phase1": "exported as note, tombstone and rule items"
+    },
+    "notes": {
+      "class": "D"
+    },
+    "peer_notes": {
+      "class": "L"
+    },
+
+    "peer_todos": {
+      "class": "L"
+    },
+    "pending_tests": {
+      "class": "L"
+    },
+    "problem_folders": {
+      "class": "L"
+    },
+    "problems": {
+      "class": "L"
+    },
+    "project_paths": {
+      "class": "L"
+    },
+    "read_scope": {
+      "class": "L"
+    },
+    "report_deps": {
+      "class": "D"
+    },
+    "reports": {
+      "class": "D"
+    },
+    "scope_skips": {
+      "class": "L"
+    },
+    "seq_keep": {
+      "class": "D"
+    },
+    "source_ranges": {
+      "class": "L"
+    },
+    "sources": {
+      "class": "L"
+    },
+    "test_cursors": {
+      "class": "L"
+    },
+    "test_runs": {
+      "class": "S",
+      "columns": {
+        "agent": "L",
+        "call_byte": "L",
+        "changed_seq": "L",
+        "cwd": "L",
+        "event_ref": "L",
+        "failed_tests": "L",
+        "hidden": "L",
+        "ref": "L",
+        "root": "L",
+        "seq": "L",
+        "session": "L",
+        "source": "L"
+      }
+    },
+    "todos": {
+      "class": "S"
+    },
+    "work": {
+      "class": "S",
+      "columns": {
+        "byte": "L",
+        "cwd": "L",
+        "event_ref": "L",
+        "hidden": "L",
+        "outside": "L",
+        "path": "L",
+        "ref": "L",
+        "seq": "L",
+        "session": "L",
+        "turn": "L"
+      }
+    }
+  }
+}

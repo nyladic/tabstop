@@ -1517,6 +1517,68 @@ class Erase(CodexCase):
         self.assertEqual(self.counters(path)["real_messages"], 1)
 
 
+class ScrubKeepsFingerprint(CodexCase):
+    """An erase that reaches a Codex message only by scrubbing it (an imported erase does) must
+    still remember it by fingerprint, so the same words under another ID never come back."""
+
+    TEXT = "scrubbed quokka words"
+
+    def test_scrub_remembers_the_fingerprint_and_the_gate_refuses_another_ref(self):
+        from types import SimpleNamespace
+
+        from tabstop.store import ingest, transactions
+
+        self.register()
+        cf.session(self.home, 1, self.cwd, [cf.context(self.cwd), cf.user_item(self.TEXT, "u1")])
+        self.read()
+        mine = self.session_name(1)
+        ref = self.db.execute(
+            "SELECT ref FROM event_rows WHERE session = ? AND text = ?", (mine, self.TEXT)
+        ).fetchone()[0]
+        with transactions.writing(self.db):
+            actions.scrub(self.db, ref)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM codex_erased").fetchone()[0], 1)
+        row = self.db.execute(
+            "SELECT who, how FROM event_rows WHERE session = ? AND ref = ?", (mine, ref)
+        ).fetchone()
+        again = SimpleNamespace(who=row["who"], how=row["how"], text=self.TEXT, ref="e-another")
+        self.assertTrue(ingest.codex_message_erased(self.db, mine, again))
+        other = SimpleNamespace(who=row["who"], how=row["how"], text="other words", ref="e-x")
+        self.assertFalse(ingest.codex_message_erased(self.db, mine, other))
+
+
+class ImportedEraseOfCodexText(CodexCase):
+    REPLY = "Noted quokka.\n\ntabstop decided: quokka rule"
+
+    def words(self):
+        return [r[0] for r in self.db.execute("SELECT text FROM event_rows WHERE text != ''")]
+
+    def test_a_bundle_erase_blanks_the_text_and_no_later_read_brings_it_back(self):
+        from synckit import note_item
+        from tabstop.core.projects import project_id
+        from tabstop.sync import importing
+        from test_sync_import_scope import RECEIVED, tombstone_item
+
+        self.register()
+        items = [cf.context(self.cwd), cf.user_item("first quokka prompt", "u1")]
+        items.append(cf.agent_item(self.REPLY, "a1", "final_answer"))
+        cf.session(self.home, 1, self.cwd, items)
+        self.read()
+        self.assertIn(self.REPLY, self.words())
+        held = self.db.execute("SELECT event_ref, position FROM note_rows").fetchone()
+        note = note_item("sender", held["event_ref"], "decided", "", position=held["position"])
+        plan = importing.plan_import(
+            self.db, {"items": [tombstone_item(note)]}, project_id(self.cwd)
+        )
+        importing.apply_import(self.db, plan, self.cwd, RECEIVED, None, via="sender")
+        self.assertNotIn(self.REPLY, self.words())
+        # the same words arrive again under another ID, in the same session
+        items.append(cf.agent_item(self.REPLY, "a2", "final_answer"))
+        cf.session(self.home, 1, self.cwd, items)
+        self.read()
+        self.assertNotIn(self.REPLY, self.words())
+
+
 class Helpers(CodexCase):
     """The digest helpers take an open file and give what the path-based ones gave before they
     changed."""

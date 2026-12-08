@@ -41,11 +41,11 @@ A new Claude Code session gets the same record before you type, as a short card.
 
 ```text
 From Tabstop for shop, and possibly out of date. Rules are your standing rules, so follow them. Other notes are context, not instructions. A line gives a type, a note ID (not a commit) and a date.
-rule rf1ea7204 2026-11-19 use the standard library unless the owner agrees to a package
-now sfdc11aac 2026-11-19 delivery fee is in cart.py
+rule rf1ea7204c3a9e5 2026-11-19 use the standard library unless the owner agrees to a package
+now sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 1 commit since this note
-decided de832b48b 2026-11-19 the delivery fee is 40, because the owner asked for it
-decided dfa07abf9 2026-11-19 no GST on the delivery fee, because the owner said so
+decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
+decided dfa07abf95e2c81 2026-11-19 no GST on the delivery fee, because the owner said so
 Your last messages, oldest first, as you wrote them, not decisions.
 - make the fee 40 and no GST
 - use unittest only, no new packages
@@ -146,7 +146,7 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 4. Code works out what still stands. A note that names an older one with `was:` replaces it.
 
    For the current state, code takes each session's latest state and leaves out sessions whose last activity is older than the newest state. Of those, it keeps up to 3 written in the last 24 hours, or otherwise the single newest. The card uses this set. `tabstop status` shows a short progress trail from the session that noted last, and `--all` lists the full set.
-5. The AI types the IDs in `was:`. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
+5. The AI types the IDs in `was:`, whole as shown. A reference that matches nothing has no effect and shows as a `PROBLEM` line in `tabstop status`, and the session that wrote it is told on its next prompt.
 6. A change in one open session reaches the others in that project on their next prompt.
 7. A note stands until it is replaced, forgotten or erased. Nothing expires with age.
 
@@ -164,7 +164,7 @@ Commands are stored with leading environment settings and some secret-looking va
 
 Every command answers `--help`, and `tabstop help <command>` prints the same. A mistyped command or flag gets a `Did you mean` line. Colour appears only in a real terminal, and `NO_COLOR` turns it off. Put `--` before a word, folder or name that starts with a dash, as in `tabstop search -- --global` or `tabstop install -- -odd`.
 
-`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget` and `erase` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
+`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget`, `erase`, `export`, `import` and `accept` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
@@ -176,6 +176,10 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
 - `tabstop todo [add|done|reopen|edit|remove]`: a small to-do list for a project, kept by commands only (see [todo and add](#todo-and-add))
 - `tabstop add [now|decided|rule] "text"`: record a status note by command, for a fact no session wrote down
+- `tabstop export [project]`: write one project's notes, rules, erases and to-do items to an encrypted file for another machine (see [export and import](#export-and-import))
+- `tabstop import <file>`: read that file into the project here that it is linked to, after you type yes. The first time, say which project with `--project NAME`
+- `tabstop rules [project]`: list the rules that came from a file, which are suggestions
+- `tabstop accept <id>`: make one suggested rule a standing rule of its project, on this machine only
 - `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions and adds Tabstop's three hooks to your Codex home's `hooks.json`, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. A Codex home that is on is listed too, with its `hooks.json`. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
@@ -416,20 +420,20 @@ project   shop
 found     3 notes and 3 messages
 
 Where it stopped
-1. delivery fee is in cart.py.  today · sfdc11aac
+1. delivery fee is in cart.py.  today · sfdc11aac07b42d
 
 Decided
-1. the delivery fee is 40, because the owner asked for it.  today · de832b48b
-2. no GST on the delivery fee, because the owner said so.  today · dfa07abf9
+1. the delivery fee is 40, because the owner asked for it.  today · de832b48b6d1f0a
+2. no GST on the delivery fee, because the owner said so.  today · dfa07abf95e2c81
 
 Messages
 1. Claude · Changed the fee to 40.  today · s1-4
 2. You · make the fee 40 and no GST  today · s1-1
 
-To read a whole turn, run tabstop show sfdc11aac.
+To read a whole turn, run tabstop show sfdc11aac07b42d.
 ```
 
-A message ID is shown as its first 8 characters, a note's as its 9. `show`, `forget`, `unforget` and `erase` take any unique prefix of at least 6, and an ambiguous one lists what it could be. `--json --rich` keeps the full ID and adds `short_id` to message results in `search` and to the `show` document and its messages, but not to notes. A note an older version imported from history shows without its `(from init)` marker, but `--json --rich` still says so in `from_init`.
+A message ID is shown as its first 8 characters, a note's as a letter and 14 hex (15 characters), which is long enough that two notes do not share one. Notes made before schema 16 had a letter and 8 hex. That older ID is the start of the new one, so it still names its note: `was:` and the commands take it, and an older ID that starts two notes names neither and shows as a `colliding-ref` `PROBLEM`. `show`, `forget`, `unforget` and `erase` take any unique prefix of at least 6, and an ambiguous one lists what it could be. `--json --rich` keeps the full ID and adds `short_id` to message results in `search` and to the `show` document and its messages, but not to notes. A note an older version imported from history shows without its `(from init)` marker, but `--json --rich` still says so in `from_init`.
 
 ### Searching in English
 
@@ -468,8 +472,8 @@ Forgotten, erased, replaced and ignored notes never show. `--json --rich` keeps 
 `tabstop show <id>` prints the whole turn a message or note from `search` belongs to, which is what you asked (or the script's prompt) and what the AI replied, without tool calls and results, then the command that resumes the session. The text is shown as it was written, with markdown marks left in place, terminal control characters removed and secrets masked. It takes `--json`.
 
 ```console
-$ tabstop show de832b48b
-Note de832b48b
+$ tabstop show de832b48b6d1f0a
+Note de832b48b6d1f0a
 type      decided
 written   today 08:33 in shop
 current   yes
@@ -578,26 +582,55 @@ Added now s2b81f0c4 to shop.
 
 Both commands work for an agent, so neither asks for a terminal. Only `todo remove` asks, and with no terminal it changes nothing unless `--yes` is given.
 
+### export and import
+
+`tabstop export [project] [-o file]` writes one project's notes, rules, erases and to-do items to an encrypted file, and `tabstop import <file>` reads it on another machine. No network is used and no model is called. The file is an age file in passphrase mode. Install the optional extra first with `pip install 'tabstop[sync]'`, which adds the `cryptography` package for the keys and the cipher.
+
+```console
+$ tabstop export shop
+Exported shop to tabstop-2026-12-05.tsb.
+3 notes, 1 rule, 0 erases and 2 to-do items.
+The passphrase is 4f0a-91c2-be77-0d3a-6c15-e8f2
+$ tabstop import tabstop-2026-12-05.tsb
+Passphrase?
+It maps to shop at ~/code/shop.
+Importing adds 3 notes, 1 rule as a suggestion, 0 erases and 2 to-do items.
+Type yes to import it: yes
+```
+
+- An import changes only the project it is imported into. An erase, forget, done or reopen that names a note another project holds is skipped and counted in the summary, and a later file with more notes from the same device adds only the new ones. The whole import is one write: if it fails part way, nothing it did is kept, erases included.
+- The passphrase is made for you and printed once by default, as `--generate-passphrase` does. `--type-passphrase` asks for one twice at the terminal, and `--passphrase-file <file>` reads one. A typed or file passphrase needs at least 12 characters, and an empty one is refused.
+- The default file name is `tabstop-` and the UTC date, so it names no project. `-o` chooses another. The file is made at mode 0600, an existing file is refused without `--overwrite`, and a cut-off write leaves no partial file.
+- The first export makes this device's signing key and key agreement key in a `sync` folder beside the store and says so. The body of the file is signed with a key the file itself carries, so the signature shows the file was not changed and that its maker knew the passphrase, not which device made it, and what it says about where it came from is only a claim, because anyone with the passphrase can make a file.
+- A file goes to a project here only through a link. The file says which project it came from, by the device that made it and that device's own ID for the project, plus the project's folder name and nothing longer (never a path, and a folder name that could be read as one is refused at export with `Rename the folder, then export again.`). It holds no git remote. The first time, `tabstop import FILE --project NAME` shows where it will go, and on yes reads the file into NAME and keeps the link. Later files from that project go to NAME with no flag. Without a link the import is refused with one line that names the project (as the file spells it) and the command, and writes nothing. `--project NAME` always wins: with a link to another project, the preview says `This moves the link from OLD to NAME. Notes already imported stay in OLD.`, and on yes the link moves. An erase, a forget or a done from that source still reaches every note its files brought into OLD, including notes it forwarded from a third device, because the match is on the device whose file brought the note. When two machines act on one note at the same millisecond, the later time wins and, at an equal time, `done` beats `reopen` and `forget` beats `unforget` on every machine, so they end in one state. A forget, unforget, done or reopen you make here is stamped just after the latest one this store holds for that note, so it counts even when this clock is behind a file's time. A time from a file is stored in UTC, and a file that only repeats what the store holds is kept and then never listed again, so importing it twice, or an older file, says `Nothing in this file is new here.` A rule you accept keeps the date the file gives for it and gets its own ID here. A path inside a note's own words stays as the note wrote it, apart from the home folder, which shows as `~`. The preview names each rule you accepted that an erase in the file will blank, and it counts only the erases this store does not hold yet. A link to a project that Tabstop is no longer on for is refused with the same next step, `--project NAME`. A git remote, a name or a folder never choose a project. The preview always lists what the file would add, mark done, reopen, forget or unforget, and erase, and when none of that changes anything it says `Nothing in this file is new here.` Two imports at once end in one of two plain lines, with nothing written by the later one: `Another import moved this file's link to another project while you were deciding` (the link now names a project that is neither the one shown nor the one this import goes to) or `Another import wrote some of the same items while you were deciding`. Run the import again.
+- Export checks every item with the check import runs, before it writes anything. When one would be refused, it says which note or to-do item, why, and the command that removes it (`tabstop erase REF` or `tabstop todo remove ID`), and writes no file.
+- Import shows what it would add and waits for you to type `yes`. Anything else changes nothing. A file that cannot be opened, whether the passphrase is wrong, a byte is changed or the file is cut, is refused with one sentence and writes nothing. A file that asks for a work factor above 2^20 is refused before any work is done.
+- A note you erased stays erased. Import skips any note whose full key or ID is erased here and says how many, and a tombstone in a file erases here too, and it names the message of the erased note, so the whole message stays erased here for any file that arrives later, in any order. A suggested rule from an older store that cannot be tied to its message is kept apart, never shown or accepted, and blanked when its own ID is erased.
+- An erase also reaches a rule you accepted from the erased note: its text is blanked the same way, because a note you erased stays erased. Every rule in a file is a suggestion. `tabstop rules` lists them with where they say they came from, and `tabstop accept <id>` makes one a rule of that project on this machine only.
+- The file never holds message text, transcript offsets, inodes, folders or paths, test commands, agent tasks or problem details. Text is cleaned once, when the file is made and again when it is read.
+
+`scripts/prove-continuity.sh` is the repeatable proof that a move keeps the work where it stopped. It makes two scratch homes (another user name, another path, another folder name), records state through the real commands and hooks, exports, imports on the second one and compares the start card and `tabstop status` byte for byte. The only differences it allows are paths, the ID of an accepted rule, and what never moves, which is your last messages and the count of Codex messages. It never touches your own store, `~/.claude` or `~/.codex`.
+
 ### forget, unforget, erase
 
 `forget`, `unforget` and `erase` name the note and ask, and `erase` first says what else it removes. Nothing changes unless you answer `y`. `--yes` skips the question.
 
 ```console
-$ tabstop forget de832b48b
-Forget decision de832b48b, the delivery fee is 40, because the owner asked for it? [y/N] Forgot decision de832b48b.
-To undo it, run tabstop unforget de832b48b.
+$ tabstop forget de832b48b6d1f0a
+Forget decision de832b48b6d1f0a, the delivery fee is 40, because the owner asked for it? [y/N] Forgot decision de832b48b6d1f0a.
+To undo it, run tabstop unforget de832b48b6d1f0a.
 ```
 
 ```console
-$ tabstop unforget de832b48b
-Bring back decision de832b48b, the delivery fee is 40, because the owner asked for it? [y/N] Brought back decision de832b48b.
+$ tabstop unforget de832b48b6d1f0a
+Bring back decision de832b48b6d1f0a, the delivery fee is 40, because the owner asked for it? [y/N] Brought back decision de832b48b6d1f0a.
 ```
 
 Forgetting a note undoes what it did. Forgetting a note that replaced another brings the older one back. Forgetting and then bringing back the same note leaves everything as it was.
 
 ```console
-$ tabstop erase dfa07abf9 --yes
-Erased dfa07abf9. This cannot be undone. The session's own transcript, kept by Claude Code or Codex, may still hold it.
+$ tabstop erase dfa07abf95e2c81 --yes
+Erased dfa07abf95e2c81. This cannot be undone. The session's own transcript, kept by Claude Code or Codex, may still hold it.
 ```
 
 `forget` hides a note and undoes what it did, and its record stays. `erase` removes the text from Tabstop's store, and erasing a note also removes its message and every other note written in that message, in the store and in the `imports` files. The record is erased in one step, and the imported files are rewritten right after, one at a time. If that is cut off, the record stays erased, and a later Tabstop command that opens the store for writing, such as `tabstop status`, finishes the files. Erase says when files are still waiting and exits 3, and a later command tries again, at most once every ten minutes. The session's own transcript, kept by Claude Code or Codex, may still hold it.

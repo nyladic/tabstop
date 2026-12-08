@@ -19,7 +19,15 @@ HEX = re.compile(r"(?<![\w-])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(
 # Ids that are synthetic fixtures, example output in the docs, or content digests of test data; any
 # other long hex string is a leak.
 HEX_OK = {
+    "d12345678aaaaaa",
+    "d12345678bbbbbb",
+    "d9999999911111",
+    "de832b48b6d1f0a",
+    "dfa07abf95e2c81",
+    "d1a2b3c4d5e6f70",
+    "d53edcf185cad09",
     "d53edcf18",
+    "ed25519",  # the name of the signature scheme, which is not an ID
     "aaaa1111",
     "abc123def",
     "bbbb2222",
@@ -177,7 +185,7 @@ CLASSES = {
         {"NOTICE", "pyproject.toml", "tests/test_name.py", "tests/test_public_hygiene.py"},
     ),
 }
-SKIP_SUFFIX = (".gif", ".cast")
+SKIP_SUFFIX = (".gif", ".cast", ".tsb")  # .tsb: an encrypted bundle, binary
 
 
 def tracked(legacy=False):
@@ -206,6 +214,7 @@ def tracked(legacy=False):
         and (legacy or not n.startswith("tests/legacy/"))
         and n != "LICENSE"
         and not n.endswith(SKIP_SUFFIX)
+        and not n.startswith("tests/data/age_cctv/")  # third-party vectors, read as data only
     ]
     assert found, "no files to check"
     return found

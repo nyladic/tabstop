@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -1908,7 +1910,7 @@ class Schema(Agents):
         self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 11)
 
     def test_schema_twelve_has_the_agent_tables(self):
-        self.assertEqual(SCHEMA_VERSION, 15)
+        self.assertEqual(SCHEMA_VERSION, CURRENT_SCHEMA)
         db = self.db()
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue(set(AGENT_TABLES) | {"agent_replay"} <= tables)
@@ -1920,7 +1922,7 @@ class Schema(Agents):
         self.old_store()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_runs").fetchone()[0], 0)
         self.assertIn("historic", self.agents("--since", "2020-01-01").stdout)
         self.assertEqual(self.entry(run, "--since", "2020-01-01")["edits"]["files"], ["a.py"])

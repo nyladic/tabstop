@@ -116,9 +116,9 @@ class Json(Clean):
         ]
         self.assertTrue(problems, text)
         self.assertEqual(len(data["problems"]), len(problems))
-        for found, line in zip(data["problems"], problems):
+        for found, _line in zip(data["problems"], problems):
             self.assertEqual(found["kind"], "conflict")
-            self.assertIn("neither wins", line)
+            self.assertIn("neither wins", " ".join(text.split()))  # a wide ID wraps the line
         # only decisions, no stopped note, so the line counts from the newest note and says so
         self.assertTrue(data["activity"].startswith("1 message from you since the newest note"))
         self.assertIn(
