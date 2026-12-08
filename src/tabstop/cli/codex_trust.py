@@ -29,6 +29,7 @@ SECONDS = 10  # all the app-server may take, including its start
 
 TRUSTED = "trusted"
 NOT_YET = "not trusted yet"
+NOT_LISTED = "not listed"  # Codex answered and lists none of ours
 UNKNOWN = "not checked"
 CHANGED = "changed"
 ONE_LINE = "In Codex, run /hooks and trust Tabstop's three hooks."
@@ -112,8 +113,11 @@ def exchange(process: subprocess.Popen, calls: list[tuple[str, dict]]) -> list[d
                 return answer["result"]
 
     ask(0, "initialize", {"clientInfo": {"name": "tabstop", "version": "0"}})
-    stdin.write(b'{"jsonrpc": "2.0", "method": "initialized"}\n')
-    stdin.flush()
+    try:
+        stdin.write(b'{"jsonrpc": "2.0", "method": "initialized"}\n')
+        stdin.flush()
+    except OSError:  # codex left right after it answered initialize
+        raise Unavailable("codex closed its input") from None
     return [ask(number, method, params) for number, (method, params) in enumerate(calls, 1)]
 
 
@@ -132,10 +136,12 @@ def listed(home: str) -> list[dict]:
     found = []
     if not isinstance(result, dict):
         raise Unavailable("Codex answered in a shape Tabstop does not know")
-    for entry in result.get("data") or []:
+    data = result.get("data")
+    for entry in data if isinstance(data, list) else []:
         if not isinstance(entry, dict):
             continue
-        for hook in entry.get("hooks") or []:
+        hooks = entry.get("hooks")
+        for hook in hooks if isinstance(hooks, list) else []:
             if not isinstance(hook, dict):
                 continue
             same = os.path.realpath(str(hook.get("sourcePath") or "")) == file
@@ -168,13 +174,13 @@ def quoted(key: str) -> str:
 
 
 def state(home: str) -> str:
-    """TRUSTED, NOT_YET, UNKNOWN, or "" when Codex lists none of ours."""
+    """TRUSTED, NOT_YET, NOT_LISTED when Codex lists none of ours, or UNKNOWN."""
     try:
         ours = mine(listed(home), exact=False)
     except Unavailable:
         return UNKNOWN
     if not ours:
-        return ""
+        return NOT_LISTED
     return TRUSTED if all(hook.get("trustStatus") == "trusted" for hook in ours) else NOT_YET
 
 
@@ -211,9 +217,9 @@ def trust(home: str, shown: list[dict] | None = None) -> str:
     return state(home)
 
 
-def untrust(home: str) -> int:
+def untrust(home: str) -> int | None:
     """Take back the trust of every hook with Tabstop's mark, and nothing else. Returns how many
-    entries were removed. A `config.toml` left empty is removed, as it holds nothing."""
+    entries were removed, or None when Codex could not be asked, so trust may be left behind. A `config.toml` left empty is removed, as it holds nothing."""
     try:
         ours = mine(listed(home), exact=False)
         edits = [
@@ -227,7 +233,7 @@ def untrust(home: str) -> int:
         if edits:
             talk(home, [("config/batchWrite", {"edits": edits})])
     except (Unavailable, KeyError):
-        return 0
+        return None
     config = Path(home) / "config.toml"
     with contextlib.suppress(OSError):
         if config.is_file() and not config.read_text().strip():

@@ -143,6 +143,8 @@ def trust_said(trust: str) -> str:
         return "trusted in Codex"
     if trust == codex_trust.NOT_YET:
         return f"Codex hooks not trusted yet. {codex_trust.ONE_LINE}"
+    if trust == codex_trust.NOT_LISTED:
+        return "Codex does not list Tabstop's hooks for this home, run tabstop install --codex"
     return "not checked here, run tabstop install --codex or /hooks in Codex to see it"
 
 

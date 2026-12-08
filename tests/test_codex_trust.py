@@ -167,7 +167,7 @@ class Trust(CodexCase):
         self.use(codexappfake.make(self.bin, "silent"))
         with mock.patch.object(codex_trust, "SECONDS", 0.3):
             self.assertEqual(codex_trust.state(str(self.home)), codex_trust.UNKNOWN)
-            self.assertEqual(codex_trust.untrust(str(self.home)), 0)
+            self.assertIsNone(codex_trust.untrust(str(self.home)))
 
     def test_only_the_lines_install_writes_are_ever_trusted(self):
         codex_command.install_codex()

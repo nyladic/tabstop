@@ -203,6 +203,8 @@ def read_own(
     once here; `request`, when given, receives that admission for the rest of this request.
     """
     transcript = data.get("transcript_path")
+    if not transcript and "turn_id" in data and "prompt_id" not in data:
+        return ""  # Codex may give no rollout for a session, and says nothing about it every prompt
     if not transcript:
         return (
             "Tabstop was not given this session's transcript path, "
@@ -210,6 +212,10 @@ def read_own(
         )
     path = Path(transcript)
     if codex_input.is_codex(data):
+        named = data.get("session_id")
+        thread = codex_input.ROLLOUT.match(path.name)[1]  # type: ignore[index]
+        if isinstance(named, str) and named not in ("", thread) and not named.startswith("codex:"):
+            _record_mismatch(db, data, path, named, deadline)
         codex_input.adapt(db, data)
         return read_codex(db, path, deadline)
     session = data.get("session_id") or path.stem

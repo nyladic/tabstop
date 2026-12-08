@@ -464,8 +464,8 @@ def read_line(
     ('ok', bytes, end); ('oversized', b'', end) when it is longer than `cap` (only `cap` bytes are
     ever held); ('draining', b'', position) when an oversized record has no newline before `upto` or
     the deadline; ('pending', b'', start) when a record within the cap has no newline before `upto`
-    yet. A record that takes longer than the deadline therefore never restarts: what is read of it is
-    dropped as it goes and the next batch carries on from where this one stopped.
+    yet. A record the deadline cuts short never restarts: what is read of it is dropped as it goes
+    and the next batch carries on from where this one stopped.
     """
     cap = CAP if cap is None else cap
     file.seek(start)
@@ -690,7 +690,7 @@ def keep_message(scan: CodexScan, kind, payload, at: str, line_start: int) -> No
         )
 
 
-def scan_codex(
+def scan_codex(  # noqa: PLR0912 (one loop that keeps, skips, drains and counts)
     file,
     start: int,
     upto: int,
@@ -702,7 +702,7 @@ def scan_codex(
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
     file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
-    while it is shut. A record over the size cap is skipped, counted, and shuts `here` as a doubtful folder does.
+    while it is shut. A record over the size cap is skipped and counted, and shuts `here` as a doubtful folder does.
     """
     scan = CodexScan(
         start,

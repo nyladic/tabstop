@@ -191,7 +191,13 @@ def uninstall_codex() -> None:
             codex.unregister_home(
                 db, home
             )  # first, so a hooks file that fails never keeps reading on
-        codex_trust.untrust(os.path.realpath(home))  # while hooks.json still names the hooks
+        hooks_file = os.path.join(os.path.realpath(home), "hooks.json")
+        # while hooks.json still names the hooks, and only for a home that ever had any
+        left = (
+            codex_trust.untrust(os.path.realpath(home))
+            if was_on or os.path.exists(hooks_file)
+            else 0
+        )
         try:
             removed: bool | None = remove_hooks(os.path.realpath(home))
         except SystemExit:  # the file could not be read, and read_settings has said so
@@ -202,6 +208,16 @@ def uninstall_codex() -> None:
     items = [
         ("home", text.printable(text.tilde(codex.default_home()))),
         ("hooks", HOOKS_SAID[removed]),
+        *(
+            [
+                (
+                    "trust",
+                    "Codex could not be asked, so trust entries may stay in config.toml. Remove them in /hooks",
+                )
+            ]
+            if left is None
+            else []
+        ),
         ("kept", f"your notes stay in {text.tilde(str(paths.default_db_path().parent))}"),
     ]
     closing = ""

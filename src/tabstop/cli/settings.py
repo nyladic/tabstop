@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 
 from tabstop.cli.output import command_path, fail, say
@@ -177,6 +178,18 @@ def our_hook_lines(path: Path) -> list[str]:
     return [line for line in lines if line.endswith(HOOK_MARKS)]
 
 
+def runs_by(line: str, mine: str) -> bool:
+    """Whether a hook line starts the program `mine` names, by the real path of its executable and
+    its script, not by how the command is spelled (a link, `python -m`, a dev copy)."""
+    try:
+        theirs, ours = shlex.split(line)[:2], shlex.split(mine)[:2]
+    except ValueError:
+        return False
+    return len(theirs) == len(ours) == 2 and [os.path.realpath(one) for one in theirs] == [
+        os.path.realpath(one) for one in ours
+    ]
+
+
 def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path]:
     """The settings files, of the folder and of the user, that hold a Tabstop hook which can answer
     beside the plugin: one run by another program than this one (an older copy takes no part in
@@ -192,7 +205,7 @@ def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path
     found = []
     for path in places:
         ours = our_hook_lines(path)
-        if ours and (with_plugin or any(not line.startswith(mine + " ") for line in ours)):
+        if ours and (with_plugin or any(not runs_by(line, mine) for line in ours)):
             found.append(path)
     return found
 
