@@ -84,8 +84,9 @@ def stray_line(folder: str, stray: str) -> str:
     a system temp folder, which is no project."""
     return (
         f"{home_path(folder)} sits under a stray repository at {home_path(stray)}, which is too "
-        f"broad to be a project, so Tabstop files nothing for it. Remove that .git, or use a "
-        f"folder with a repository of its own."
+        f"broad to be a project, so Tabstop files nothing for it. A tool such as Codex's sandbox "
+        f"can create it for a while, so try again, or remove that .git, or use a folder with a "
+        f"repository of its own."
     )
 
 

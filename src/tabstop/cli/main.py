@@ -303,6 +303,13 @@ def add_action_arguments(subs: dict[str, Parser]) -> None:
         action="store_true",
         help="also make Claude Code reply in short status lines in this folder",
     )
+    subs["install"].add_argument(
+        "--hooks",
+        action="store_true",
+        dest="hooks",
+        help="write the hooks to the settings without asking whether the plugin is on, for when "
+        "Tabstop could not ask",
+    )
     subs["uninstall"].add_argument(
         "--global",
         action="store_true",
@@ -449,8 +456,12 @@ def check_options(subs, command: str, options, as_json: bool, arguments: list[st
         subs["status"].error("--with-unclear goes with --tests or --all")
     if command in ("install", "uninstall") and options.here and options.folder:
         subs[command].error("give a folder or --here, not both")
-    if command == "uninstall" and options.hooks_only and not (options.folder or options.here):
-        subs[command].error("--hooks-only goes with a folder or --here")
+    if (
+        command == "uninstall"
+        and options.hooks_only
+        and not (options.folder or options.here or options.everywhere)
+    ):
+        subs[command].error("--hooks-only goes with a folder, --here or --global")
     if command == "install" and options.status_style and not (options.folder or options.here):
         subs[command].error("--status-style goes with a folder or --here")
     if guarded(command, options) and not sys.stdin.isatty():

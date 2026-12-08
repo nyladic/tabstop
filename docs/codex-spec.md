@@ -58,7 +58,9 @@ Each row is a test in `tests/test_codex_hooks.py`.
 | Codex UserPromptSubmit and Stop | Exit 0, Stop prints nothing |
 | Rollout in a home nobody turned on | Session id left as it came, nothing read, nothing stored |
 | Claude transcript path | Input left as it came |
-| Same Codex `turn_id` from the plugin and from `hooks.json` | The first prints, the second is silent |
+| The Codex plugin and `hooks.json` both hold the hooks | Both run, so install asks `codex plugin list --json` in the selected home and writes no hooks when the plugin is on, and status names both |
+| Codex plugin list cannot be asked | No hooks written, one line says why and names `tabstop install --codex --hooks`, status says it could not check |
+| Trust asked, then a listed hook changes | Nothing is trusted, one line says the hooks changed |
 | Another `turn_id`, or SessionStart with another `source` | Prints |
 | Prompt with neither `prompt_id` nor `turn_id` | Always prints |
 | Passing test command with exit code 0 | One run, passed |
@@ -127,7 +129,7 @@ Run on 8 December 2026 with codex-cli 0.159.1 and Claude Code 2.1.339, each on a
 
 | Feature | Claude Code | Codex |
 | --- | --- | --- |
-| Session start card | Fresh start: `Tabstop has no notes yet for repoc`. Resume: `From Tabstop for repoc ... rule/now/decided ...` with the first turn's notes. The plugin and settings hooks both ran and one stayed silent | Fresh start: `Tabstop has no notes yet for repox`. Resume: the card with the earlier notes and a note added from outside, recorded in the rollout as a developer message |
+| Session start card | Fresh start: `Tabstop has no notes yet for repoc`. Resume: `From Tabstop for repoc ... rule/now/decided ...` with the first turn's notes. Both the plugin's and the settings hooks ran, which is how that live check was made before install learned to write only one | Fresh start: `Tabstop has no notes yet for repox`. Resume: the card with the earlier notes and a note added from outside, recorded in the rollout as a developer message |
 | Per-prompt delta | Printed on the third prompt: `IDs of the notes you just wrote, to use with was:` and the three notes | The hook ran each turn. A resume starts with a card that already holds the notes, so nothing was left for the delta. A captured real hook input run through the hook printed the same `IDs of the notes you just wrote` text. A probe hook showed Codex stores a UserPromptSubmit answer as a developer message |
 | Stop catch-up | Notes written with `tabstop now:` and `tabstop decided:` were stored and showed in the next card and in `status` | Same, notes from the final message were stored and shown in the next card |
 | `tabstop status` | `stopped today`, `changes 1 file not committed`, the now note, Decided, Needs you | Same shape, with `30 messages from Codex sessions` |
@@ -140,7 +142,7 @@ Run on 8 December 2026 with codex-cli 0.159.1 and Claude Code 2.1.339, each on a
 Findings, each fixed:
 
 1. The codex-cli 0.159.1 writes `item_completed` records with a `CommandExecution` or `FileChange` item, not the protocol's `exec_command_end` and `patch_apply_end`, and the folder is a `file:` URI. Tabstop read neither, so `check` said `No edits are recorded` and `agents` had no edits or tests. `ingest/codextools.py` now reads both shapes, with a redacted fixture of the real rollout in `tests/fixtures/codex-0.159.1-rollout.jsonl`, and a `file:` URI is read as a folder.
-2. `scripts/prove-continuity.sh` asked for a start card twice with one session id, which a hook now answers once, so it saw nothing. It now uses a new session id for each ask.
+2. `scripts/prove-continuity.sh` asked for a start card twice with one session id, which an earlier build answered once, so it saw nothing. It still uses a new session id for each ask, which costs nothing now.
 3. A stray edit in an old commit changed the `check` error test to a sentence the program never prints. The test says what the program says again.
 
 Not proven live:

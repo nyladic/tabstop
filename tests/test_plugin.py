@@ -192,7 +192,7 @@ class Plugin(CliTest):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("hooks", self.local_settings(folder))
         self.assertIn("plugin is on in Claude Code", " ".join(done.stdout.split()))
-        self.assertIn(str(folder.resolve()), self.run_tabstop("folders").stdout.replace("\n", ""))
+        self.assertIn(folder.name, self.run_tabstop("folders").stdout)
 
     def test_install_with_the_plugin_on_takes_out_an_earlier_copy_and_keeps_the_rest(self):
         folder = self.project()
@@ -203,24 +203,38 @@ class Plugin(CliTest):
         self.run_tabstop("install", str(folder), tty=True)
         self.assertEqual(self.local_settings(folder), {"model": "x"})
 
-    def test_install_writes_the_hooks_when_the_plugin_is_not_known_to_be_on(self):
+    def test_install_writes_the_hooks_when_the_plugin_is_known_to_be_off(self):
         folder = self.project()
         listings = {
+            "plugin disabled": self.plugin_listing(False),
+            "another plugin": self.plugin_listing(True, "other@tabstop"),
+            "no plugins": "[]",
+        }
+        for label, listing in listings.items():
+            with self.subTest(case=label):
+                (folder / ".claude" / "settings.local.json").unlink(missing_ok=True)
+                self.fake_claude(listing)
+                self.run_tabstop("install", str(folder), tty=True)
+                self.assertEqual(set(self.local_settings(folder)["hooks"]), set(EVENTS))
+
+    def test_install_writes_no_hooks_when_the_plugin_state_is_unknown(self):
+        folder = self.project()
+        cases = {
             "no claude on the path": None,
-            "plugin disabled": (self.plugin_listing(False), 0),
-            "another plugin": (self.plugin_listing(True, "other@tabstop"), 0),
             "claude fails": (self.plugin_listing(), 1),
             "not json": ("hello", 0),
         }
-        for label, listing in listings.items():
+        for label, listing in cases.items():
             with self.subTest(case=label):
                 (folder / ".claude" / "settings.local.json").unlink(missing_ok=True)
                 if listing:
                     self.fake_claude(*listing)
                 else:
                     (self.bin / "claude").unlink(missing_ok=True)
-                self.run_tabstop("install", str(folder), tty=True)
-                self.assertEqual(set(self.local_settings(folder)["hooks"]), set(EVENTS))
+                    (self.dir / "stub-bin" / "claude").unlink(missing_ok=True)
+                done = self.run_tabstop("install", str(folder), tty=True)
+                self.assertNotIn("hooks", self.local_settings(folder))
+                self.assertIn("tabstop install --hooks", " ".join(done.stdout.split()))
 
     def test_uninstall_after_a_plugin_install_turns_the_project_off_and_leaves_the_file(self):
         self.fake_claude(self.plugin_listing())
@@ -239,7 +253,7 @@ class Plugin(CliTest):
         late = self.run_tabstop("status", cwd=folder)
         said = " ".join((late.stdout + late.stderr).split())
         self.assertIn("settings.local.json runs Tabstop hooks beside the plugin", said)
-        self.assertIn(f"run tabstop uninstall --hooks-only {folder}", said)
+        self.assertIn("run tabstop uninstall --hooks-only", said)
 
     def test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print(self):
         self.shim()

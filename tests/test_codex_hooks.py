@@ -365,32 +365,45 @@ class Install(CodexCase):
 
     def test_install_with_the_codex_plugin_on_writes_no_hooks_and_takes_an_earlier_copy_out(self):
         plugins.forget()
-        codex_command.install_codex()  # no plugin yet: three hooks are written
+        with mock.patch.object(plugins, "ask", return_value=plugins.Asked({"installed": []})):
+            codex_command.install_codex()  # no plugin yet: three hooks are written
         self.assertTrue(self.hooks().exists())
         plugins.forget()
         with mock.patch.object(
             plugins,
             "ask",
-            return_value={
-                "installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": True}]
-            },
+            return_value=plugins.Asked(
+                {"installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": True}]}
+            ),
         ):
             codex_command.install_codex()
         self.assertFalse(self.hooks().exists())  # it held only ours
 
-    def test_install_writes_the_hooks_when_the_codex_plugin_is_not_known_to_be_on(self):
+    def test_install_writes_the_hooks_when_the_codex_plugin_is_known_to_be_off(self):
         for answer in (
-            None,
             {"installed": []},
             {"installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": False}]},
         ):
             plugins.forget()
             with (
                 self.subTest(answer=answer),
-                mock.patch.object(plugins, "ask", return_value=answer),
+                mock.patch.object(plugins, "ask", return_value=plugins.Asked(answer)),
             ):
                 codex_command.install_codex()
                 self.assertEqual(len(json.loads(self.hooks().read_text())["hooks"]), 3)
+                codex_command.uninstall_codex()
+
+    def test_install_writes_no_hooks_when_codex_cannot_be_asked(self):
+        plugins.forget()
+        with mock.patch.object(plugins, "ask", return_value=plugins.Asked(None, "codex failed")):
+            codex_command.install_codex()
+        self.assertFalse(self.hooks().exists())
+
+    def test_the_hooks_flag_writes_them_without_asking(self):
+        plugins.forget()
+        with mock.patch.object(plugins, "ask", return_value=plugins.Asked(None, "codex failed")):
+            codex_command.install_codex(force_hooks=True)
+        self.assertEqual(len(json.loads(self.hooks().read_text())["hooks"]), 3)
 
     def test_install_writes_three_hooks_and_registers_the_home(self):
         codex_command.install_codex()

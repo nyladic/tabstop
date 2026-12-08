@@ -165,7 +165,7 @@ def coverage_lines(db, folder: str) -> list[str]:
     from tabstop.store import scope as store_scope
 
     on = bool(store_scope.scope_entries(db, folder))
-    home = codex.default_home() if codex.consented_homes(db) else None
+    home = os.path.realpath(codex.default_home()) if codex.consented_homes(db) else None
     return coverage.lines(folder, on, home)
 
 

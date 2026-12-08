@@ -117,10 +117,16 @@ def trusted_after_asking(home: str) -> bool:
         return codex_trust.state(home) == codex_trust.TRUSTED
     if not terminal() or not consent(due):
         return False
-    return codex_trust.trust(home) == codex_trust.TRUSTED
+    result = codex_trust.trust(home, due)  # bound to the exact hooks that were shown
+    if result == codex_trust.CHANGED:
+        emit.line(
+            "The hooks in Codex changed while you were asked, so nothing was trusted. "
+            "Run tabstop install --codex again to see them and answer."
+        )
+    return result == codex_trust.TRUSTED
 
 
-def install_codex(folder_too: bool = False) -> None:
+def install_codex(folder_too: bool = False, force_hooks: bool = False) -> None:
     """Turn on reading of Codex CLI sessions for one Codex home.
 
     Which projects is still chosen with `tabstop install <folder>`. It also adds Tabstop's three
@@ -129,12 +135,14 @@ def install_codex(folder_too: bool = False) -> None:
     from tabstop.ingest import codex
 
     home = codex.default_home()
-    by_plugin = coverage.codex_plugin_covers()  # when on, the plugin is the one source
+    home = os.path.realpath(home)  # the one home Tabstop selected, for the list and the file
+    answer = coverage.Plugin(coverage.OFF) if force_hooks else coverage.codex_plugin(home)
+    by_plugin = answer.state == coverage.ON  # when on, the plugin is the one source
+    unknown = answer.state == coverage.UNKNOWN  # never read as off: no hooks are decided here
     db = connection.connect()
     try:
-        file = write_hooks(
-            os.path.realpath(home), by_plugin
-        )  # before consent, so a refused file turns nothing on
+        file = hooks_file(home) if unknown else write_hooks(home, by_plugin)
+        # written before consent, so a refused file turns nothing on
         codex.register_home(db, home)
         home = os.path.realpath(home)
     finally:
@@ -142,17 +150,26 @@ def install_codex(folder_too: bool = False) -> None:
     shown = text.printable(text.tilde(str(file)))
     # Codex runs a hook only once trusted. Install shows Tabstop's three hooks and asks, as /hooks
     # does, and records trust for those and no other hook only when the person says yes.
-    trusted = not by_plugin and trusted_after_asking(home)
+    trusted = not (by_plugin or unknown) and trusted_after_asking(home)
     items = [
         ("home", text.printable(text.tilde(home))),
         ("reads", "Codex's session list and, from your chosen projects, their sessions"),
-        ("hooks", PLUGIN_HOOKS)
+        ("hooks", f"none written, {answer.reason}")
+        if unknown
+        else ("hooks", PLUGIN_HOOKS)
         if by_plugin
         else ("hooks", f"{shown}, trusted in Codex for Tabstop's three hooks only")
         if trusted
         else ("hooks", f"{shown}, written but not trusted by Codex yet"),
     ]
-    if by_plugin:
+    if unknown:
+        items.append(
+            (
+                "hooks?",
+                coverage.could_not_ask("Codex", answer.reason, "tabstop install --codex --hooks"),
+            )
+        )
+    elif by_plugin:
         items.append(("trust", "In Codex, run /hooks and trust the plugin's three hooks."))
     elif not trusted:
         items.append(("trust", codex_trust.ONE_LINE))

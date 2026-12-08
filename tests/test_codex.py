@@ -198,6 +198,13 @@ class CodexCase(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
+        from tabstop.cli import plugins  # the plugin is off here, so install writes the hooks
+
+        plugins.forget()
+        self.addCleanup(plugins.forget)
+        asked = mock.patch.object(plugins, "ask", return_value=plugins.Asked({"installed": []}))
+        asked.start()
+        self.addCleanup(asked.stop)
         # no hook trust is asked of a real Codex from a test that is not about trust
         no_codex = mock.patch("tabstop.cli.codex_trust.binary", lambda: None)
         no_codex.start()

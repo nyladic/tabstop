@@ -53,6 +53,11 @@ def tool_path(folder, with_tabstop):
         found = shutil.which(tool)
         if found and not (folder / tool).exists():
             make_link(folder / tool, found)
+    for tool, answer in (("claude", "[]"), ("codex", '{"installed": []}')):
+        asker = folder / tool  # a tool that answers "no plugin", so install can decide
+        if not asker.exists():
+            asker.write_text(f"#!/bin/sh\nprintf '%s\\n' '{answer}'\n")
+            asker.chmod(0o755)
     stub = folder / "tabstop"
     if with_tabstop and not stub.exists():
         stub.write_text("#!/bin/sh\n")
@@ -86,6 +91,10 @@ class CliTest(unittest.TestCase):
             # agent-snapshot's trace file: none, so no test reads the real one
             "TABSTOP_SNAPSHOT_TRACE": str(self.dir / "no-trace.jsonl"),
         }
+        stubs = tool_path(self.dir / "stub-bin", False)  # claude and codex that say "no plugin"
+        for name in ("git", "sh", "tabstop"):  # only the two tools, so nothing else changes
+            (Path(stubs) / name).unlink(missing_ok=True)
+        self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
         if self.seeded:
             fake_seed(self.db_path)
 
@@ -424,10 +433,9 @@ class Install(CliTest):
         last = self.run_tabstop("status")
         self.assertNotIn("another Tabstop", last.stdout + last.stderr)
 
-    def test_hooks_only_needs_a_folder_and_refuses_global(self):
-        for arguments in (("--hooks-only",), ("--hooks-only", "--global")):
-            result = self.run_tabstop("uninstall", *arguments, tty=True)
-            self.assertNotEqual(result.returncode, 0)
+    def test_hooks_only_needs_a_folder_or_global(self):
+        result = self.run_tabstop("uninstall", "--hooks-only", tty=True)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_a_broken_settings_file_is_left_alone(self):
         (self.dir / ".claude").mkdir()
@@ -440,7 +448,7 @@ class Install(CliTest):
             **self.env,
             "HOME": str(self.dir),
             "CLAUDE_CONFIG_DIR": str(self.dir / ".claude"),
-            "PATH": os.environ["PATH"],
+            "PATH": f"{self.dir / 'stub-bin'}{os.pathsep}{os.environ['PATH']}",
         }
         return self.dir / ".claude" / "settings.json"
 

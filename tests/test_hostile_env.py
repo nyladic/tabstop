@@ -88,6 +88,25 @@ class HostileEnvironment(unittest.TestCase):
         self.assertFalse(tmp.startswith(os.path.realpath(self.env["HOME"]) + os.sep))
         self.assertIn(os.path.dirname(root), ceiling.split(os.pathsep))
 
+    def test_a_given_tmpdir_holds_the_test_root(self):
+        given = os.path.realpath(tempfile.mkdtemp(prefix="given-", dir=os.environ["TMPDIR"]))
+        self.addCleanup(shutil.rmtree, given, True)
+        self.env["TMPDIR"] = given
+        home = os.path.realpath(tempfile.mkdtemp(prefix="home-"))  # beside it, not inside
+        self.addCleanup(shutil.rmtree, home, True)
+        self.env["HOME"] = home
+        done = subprocess.run(
+            [sys.executable, "-c", PROBE, str(HERE)],
+            env=self.env,
+            cwd=given,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        root = done.stdout.split(maxsplit=1)[0]
+        self.assertTrue(root.startswith(given + os.sep), (root, given))
+
     def test_a_repository_planted_directly_above_a_test_root_is_not_found(self):
         stray = Path(self.base) / "stray"  # stands for a /tmp/.git made while the suite runs
         stray.mkdir()

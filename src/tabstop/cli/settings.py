@@ -187,10 +187,10 @@ def stale_hook_warning(folder: str | None) -> str:
     lines = []
     if not stale_hook_files(folder, True):
         return ""  # no settings hook of ours, so the plugin is not asked
-    for path in stale_hook_files(folder, coverage.claude_plugin_covers(folder or "")):
+    for path in stale_hook_files(folder, coverage.claude_plugin(folder or "").state == coverage.ON):
         shown = render_text.printable(render_text.home_path(str(path)))
         if path == settings_path(None):
-            fix = "tabstop uninstall --global"
+            fix = "tabstop uninstall --hooks-only --global"
         else:
             fix = f"tabstop uninstall --hooks-only {command_path(os.path.realpath(folder or ''))}"
         lines.append(

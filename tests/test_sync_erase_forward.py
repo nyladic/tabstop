@@ -174,7 +174,7 @@ class ADuplicateTodoIsOnePlanned(unittest.TestCase):
 
 class AStoreAlreadyAtTheSchemaIsChecked(unittest.TestCase):
     def test_connect_refuses_a_schema_17_file_missing_erased_notes(self):
-        folder = tempfile.mkdtemp(prefix="ts-shape-", dir="/tmp")
+        folder = tempfile.mkdtemp(prefix="ts-shape-")
         self.addCleanup(shutil.rmtree, folder, True)
         path = os.path.join(folder, "t.db")
         connection.connect(path).close()

@@ -1,0 +1,158 @@
+"""One source of hooks: an unknown plugin state is never read as off, every tool runs in the home
+Tabstop selected, trust is bound to what was shown, and the global remedy keeps reading on."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+import json
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(HERE))
+
+from tabstop.cli import codex_trust, coverage, plugins
+from test_cli import CliTest
+
+
+def finished(stdout="[]", code=0):
+    return mock.Mock(returncode=code, stdout=stdout)
+
+
+class SelectedHome(unittest.TestCase):
+    """Every tool Tabstop starts gets the home or config folder Tabstop itself selected."""
+
+    def setUp(self):
+        plugins.forget()
+        self.addCleanup(plugins.forget)
+
+    def run_with(self, env, call):
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch("shutil.which", return_value="/bin/tool"),
+            mock.patch("subprocess.run", return_value=finished("[]")) as run,
+        ):
+            call()
+        return run.call_args.kwargs["env"]
+
+    def test_the_codex_list_runs_in_the_home_tabstop_selected(self):
+        env = self.run_with(
+            {"TABSTOP_CODEX_HOME": "/srv/chosen", "CODEX_HOME": "/srv/other"},
+            lambda: coverage.codex_plugin("/srv/chosen"),
+        )
+        self.assertEqual(env["CODEX_HOME"], "/srv/chosen")
+
+    def test_the_claude_list_runs_in_the_config_folder_tabstop_reads(self):
+        env = self.run_with(
+            {"CLAUDE_CONFIG_DIR": "/srv/claude"}, lambda: coverage.claude_plugin("/srv/shop")
+        )
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], "/srv/claude")
+
+    def test_only_two_modules_start_codex_or_claude(self):
+        starters = set()
+        for path in (ROOT / "src" / "tabstop").rglob("*.py"):
+            text = path.read_text()
+            runs = re.search(r"subprocess\.(run|Popen|check_output|call)\(", text)
+            tool = re.search(r"codex|claude", text, re.IGNORECASE)
+            if runs and tool:
+                starters.add(path.relative_to(ROOT / "src" / "tabstop").as_posix())
+        starters.discard("ingest/reader.py")  # starts Tabstop's own reader, not another tool
+        self.assertEqual(starters, {"cli/plugins.py", "cli/codex_trust.py"})
+
+
+class TrustBoundToWhatWasShown(unittest.TestCase):
+    def hook(self, digest, command="tabstop hook # tabstop-hook"):
+        return {
+            "key": "k:SessionStart:0:0",
+            "currentHash": digest,
+            "command": command,
+            "trustStatus": "untrusted",
+        }
+
+    def test_trust_refuses_when_a_hook_changed_while_the_question_was_open(self):
+        shown = [self.hook("h1")]
+        with (
+            mock.patch.object(codex_trust, "listed", return_value=[self.hook("h2")]),
+            mock.patch.object(codex_trust, "commands", return_value={shown[0]["command"]}),
+            mock.patch.object(codex_trust, "talk") as talk,
+        ):
+            self.assertEqual(codex_trust.trust("/home", shown), codex_trust.CHANGED)
+        talk.assert_not_called()
+
+    def test_trust_writes_exactly_the_hashes_that_were_shown(self):
+        shown = [self.hook("h1")]
+        with (
+            mock.patch.object(codex_trust, "listed", return_value=[self.hook("h1")]),
+            mock.patch.object(codex_trust, "commands", return_value={shown[0]["command"]}),
+            mock.patch.object(codex_trust, "talk") as talk,
+            mock.patch.object(codex_trust, "state", return_value=codex_trust.TRUSTED),
+        ):
+            self.assertEqual(codex_trust.trust("/home", shown), codex_trust.TRUSTED)
+        edits = talk.call_args.args[1][0][1]["edits"]
+        self.assertEqual([edit["value"] for edit in edits], ["h1"])
+
+    def test_a_changed_listing_is_said_in_one_plain_line(self):
+        from tabstop.cli.commands import codex as codex_command
+
+        shown = [self.hook("h1")]
+        with (
+            mock.patch.object(codex_command.codex_trust, "waiting", return_value=shown),
+            mock.patch.object(codex_command, "terminal", return_value=True),
+            mock.patch.object(codex_command, "consent", return_value=True),
+            mock.patch.object(codex_command.codex_trust, "trust", return_value=codex_trust.CHANGED),
+            mock.patch.object(codex_command.emit, "line") as line,
+        ):
+            self.assertFalse(codex_command.trusted_after_asking("/home"))
+        self.assertIn("changed", " ".join(str(call.args) for call in line.call_args_list))
+
+
+class GlobalRemedy(CliTest):
+    def setUp(self):
+        super().setUp()
+        self.claude = self.dir / "claude"
+        self.claude.mkdir()
+        self.env["CLAUDE_CONFIG_DIR"] = str(self.claude)
+        self.old = {"type": "command", "command": "python3 /old/tabstop.py hook # tabstop-hook"}
+        (self.claude / "settings.json").write_text(
+            json.dumps({"model": "x", "hooks": {"SessionStart": [{"hooks": [self.old]}]}})
+        )
+
+    def test_the_warning_for_a_user_hook_names_the_command_that_keeps_reading_on(self):
+        said = " ".join(self.run_tabstop("status").stderr.split())
+        self.assertIn("tabstop uninstall --hooks-only --global", said)
+        self.assertNotRegex(said, r"tabstop uninstall --global")
+
+    def test_hooks_only_global_removes_the_hooks_and_leaves_the_rest(self):
+        done = self.run_tabstop("uninstall", "--hooks-only", "--global", tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        kept = json.loads((self.claude / "settings.json").read_text())
+        self.assertEqual(kept, {"model": "x"})
+        self.assertIn("still reads", " ".join(done.stdout.split()))
+
+
+class DocsKeepNoDeletedPromise(unittest.TestCase):
+    def test_no_doc_promises_a_silent_second_copy(self):
+        pattern = re.compile(
+            r"first copy of a call|second copy|second is silent|stayed silent|stays silent beside"
+            r"|answers? (the call )?once",
+            re.IGNORECASE,
+        )
+        hits = []
+        for name in ("README.md", *(p.as_posix() for p in Path("docs").glob("*.md"))):
+            if name.endswith("design.md"):
+                continue
+            for number, line in enumerate((ROOT / name).read_text().splitlines(), 1):
+                if pattern.search(line):
+                    hits.append(f"{name}:{number}: {line[:100]}")
+        self.assertEqual(hits, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

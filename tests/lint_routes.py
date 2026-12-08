@@ -202,6 +202,11 @@ ROUTES = (
         why=ACTION,
     ),
     Route(
+        "install hooks",
+        ("install", "--here", "--hooks"),
+        why=ACTION,
+    ),
+    Route(
         "uninstall",
         ("uninstall", "--here"),
         why=ACTION,

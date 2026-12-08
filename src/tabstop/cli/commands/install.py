@@ -151,7 +151,12 @@ PLUGIN_ROW = (
 )
 
 
-def install(folder: str | None, status_style: bool = False, codex_too: bool = False) -> None:
+def install(  # noqa: PLR0915 - one linear walk over the settings, split would hide the order
+    folder: str | None,
+    status_style: bool = False,
+    codex_too: bool = False,
+    force_hooks: bool = False,
+) -> None:
     """Add the three hooks, replacing any older Tabstop path and keeping everything else. With
     `status_style`, also turn on the status reply style for this folder."""
     from tabstop.ingest import codex  # loaded when a command needs it, not when a hook starts
@@ -165,14 +170,20 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
     hooks = without_ours(settings.get("hooks", {}))
-    by_plugin = coverage.claude_plugin_covers(folder or "")  # when on, the one source
+    answer = (  # --hooks asks nothing and writes them, as an owner who knows
+        coverage.Plugin(coverage.OFF) if force_hooks else coverage.claude_plugin(folder or "")
+    )
+    by_plugin = answer.state == coverage.ON  # when on, the plugin is the one source
+    unknown = answer.state == coverage.UNKNOWN  # never read as off: nothing is decided here
+    if unknown:
+        hooks = settings.get("hooks", {})  # as they stand: neither added to nor taken out
     for event, command, seconds in (
         ("SessionStart", "hook", 15),
         ("UserPromptSubmit", "prompt", 5),
         ("Stop", "stop", 5),
     ):
-        if by_plugin:
-            break  # the plugin runs the hooks, so none are written
+        if by_plugin or unknown:
+            break  # the plugin runs the hooks, or nobody could say, so none are written
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
@@ -181,7 +192,9 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
         settings.get("hooks")
     )  # else an earlier install's record still holds
     was_empty = store_scope.empty_bits(settings.get("hooks"), settings.get("hooks") == {})
-    if hooks or settings.get("hooks") == {}:  # not left behind empty, unless it was the owner's
+    if unknown:
+        pass  # the hooks setting is left as it was
+    elif hooks or settings.get("hooks") == {}:  # not left behind empty, unless it was the owner's
         settings["hooks"] = hooks
     else:
         settings.pop("hooks", None)
@@ -219,6 +232,16 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
 
     warning = stale_hook_warning(folder)
     plugin = [PLUGIN_ROW] if by_plugin else []
+    if unknown:
+        plugin = [
+            coverage.could_not_ask(
+                "Claude Code",
+                answer.reason,
+                f"tabstop install --hooks {command_path(named)}"
+                if folder
+                else "tabstop install --hooks <folder>",
+            )
+        ]
     emit.line(
         "\n".join([*lines, *plugin, *([hint] if hint else []), *([warning] if warning else [])])
     )
@@ -469,6 +492,22 @@ def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
 
 def keep_scope_screen(folder: str, hooks_removed: bool) -> None:
     """Say what `uninstall --hooks-only` did: the settings hooks went, the project stays on."""
+    if not folder:  # the user-level settings: reading stays as it is
+        done = (
+            "Removed Tabstop's hooks from your Claude Code settings."
+            if hooks_removed
+            else "Your Claude Code settings held no Tabstop hooks, so nothing changed."
+        )
+        emit.line(
+            "\n".join(
+                grid.wrapped(
+                    f"{done} Tabstop still reads what you turned on, so a plugin's hooks keep "
+                    f"working. To turn it off, run tabstop uninstall --global.",
+                    screen_width(),
+                )
+            )
+        )
+        return
     shown = text.printable(text.tilde(os.path.realpath(folder)))
     done = (
         f"Removed Tabstop's hooks from the settings of {shown}."
@@ -602,17 +641,20 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
     """Turn Tabstop on or off for one explicit folder, refusing what the user cannot mean."""
     folders = list(options.folder or [])
     if options.codex and not (folders or options.here or getattr(options, "everywhere", False)):
-        (install_codex if command == "install" else uninstall_codex)()
+        if command == "install":
+            install_codex(force_hooks=getattr(options, "hooks", False))
+        else:
+            uninstall_codex()
         return
-    if command == "uninstall" and options.hooks_only and (options.everywhere or options.codex):
+    if command == "uninstall" and options.hooks_only and options.codex:
         fail(
-            "The --hooks-only option goes with one folder alone",
+            "The --hooks-only option goes with one folder or --global alone",
             "Run tabstop uninstall --hooks-only <folder>.",
         )
     if command == "uninstall" and options.everywhere:
         if folders or options.here:
             fail("The --global option takes no folder", "Run tabstop uninstall --global.")
-        uninstall(None)
+        uninstall(None, options.hooks_only)
         if options.codex:  # --global and --codex together do both, the older install first
             emit.line()  # a blank line, so the two screens read as two
             uninstall_codex()
@@ -643,12 +685,17 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
             "Ignoring has no undo, so turn Tabstop on for another folder.",
         )
     if command == "install":
-        install(folder, options.status_style, codex_too=options.codex)
+        install(
+            folder,
+            options.status_style,
+            codex_too=options.codex,
+            force_hooks=getattr(options, "hooks", False),
+        )
     else:
         uninstall(folder, getattr(options, "hooks_only", False))
     if options.codex:  # a folder and --codex together do both, the folder first
         emit.line()  # a blank line, so the two screens read as two
         if command == "install":
-            install_codex(folder_too=True)
+            install_codex(folder_too=True, force_hooks=getattr(options, "hooks", False))
         else:
             uninstall_codex()

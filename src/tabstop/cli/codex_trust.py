@@ -30,6 +30,7 @@ SECONDS = 10  # all the app-server may take, including its start
 TRUSTED = "trusted"
 NOT_YET = "not trusted yet"
 UNKNOWN = "not checked"
+CHANGED = "changed"
 ONE_LINE = "In Codex, run /hooks and trust Tabstop's three hooks."
 
 
@@ -171,20 +172,31 @@ def state(home: str) -> str:
     return TRUSTED if all(hook.get("trustStatus") == "trusted" for hook in ours) else NOT_YET
 
 
-def trust(home: str) -> str:
-    """Trust Tabstop's own hooks in this home, and say what is true afterwards."""
+def identity(hook: dict) -> tuple:
+    """What was shown for approval: the hook's key, hash and command line."""
+    return (hook.get("key"), hook.get("currentHash"), hook.get("command"))
+
+
+def trust(home: str, shown: list[dict] | None = None) -> str:
+    """Trust Tabstop's own hooks in this home, and say what is true afterwards. With `shown`, the
+    hooks a person approved, the listing is fetched again first and nothing is written unless it
+    holds exactly those keys, hashes and commands, and then only those hashes are trusted."""
     try:
         ours = mine(listed(home), exact=True)
         if not ours:
             return NOT_YET
+        waiting_now = [hook for hook in ours if hook.get("trustStatus") != "trusted"]
+        if shown is not None:
+            if {identity(h) for h in shown} != {identity(h) for h in waiting_now}:
+                return CHANGED
+            waiting_now = shown
         edits = [
             {
                 "keyPath": f"hooks.state.{quoted(hook['key'])}.trusted_hash",
                 "mergeStrategy": "upsert",
                 "value": hook["currentHash"],
             }
-            for hook in ours
-            if hook.get("trustStatus") != "trusted"
+            for hook in waiting_now
         ]
         if edits:
             talk(home, [("config/batchWrite", {"edits": edits})])

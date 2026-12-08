@@ -75,7 +75,10 @@ def sandbox() -> None:
     import shutil
     import tempfile
 
-    if os.environ.get("TABSTOP_TEST_SANDBOX"):
+    inherited = os.environ.get("TABSTOP_TEST_SANDBOX")
+    if inherited:
+        os.environ["TMPDIR"] = inherited  # the product reads TMPDIR as the throwaway place
+        tempfile.tempdir = None
         return
     home = os.path.realpath(os.path.expanduser("~"))
 
@@ -94,7 +97,11 @@ def sandbox() -> None:
                 return True
             walk = os.path.dirname(walk)
 
-    wanted = ["/tmp", "/var/tmp", "/dev/shm", os.environ.get("TMPDIR"), tempfile.gettempdir()]
+    given = os.environ.get("TMPDIR")
+    if given and os.path.isdir(given) and os.access(given, os.W_OK):
+        wanted = [given, "/tmp", "/var/tmp", "/dev/shm"]  # the given one first, if it is clean
+    else:
+        wanted = ["/tmp", "/var/tmp", "/dev/shm", given, tempfile.gettempdir()]
     bases = [b for b in wanted if b and os.path.isdir(b) and os.access(b, os.W_OK)]
     # Test folders go in the shortest clean base, because screens wrap at 80 columns. HOME goes
     # in one that is not a temporary place, as a person's is not.
