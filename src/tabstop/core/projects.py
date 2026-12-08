@@ -131,9 +131,7 @@ class Facts:
             with open(git, errors="replace") as file:
                 pointer = file.read().strip()
             match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            found = (
-                self.realpath(pointed_folder(match.group(1), folder)) if match else folder
-            )
+            found = self.realpath(pointed_folder(match.group(1), folder)) if match else folder
         else:
             parent = os.path.dirname(folder)
             found = "" if parent == folder else self.git_root(parent)
@@ -311,7 +309,9 @@ def pointed_tree(pointer: Path) -> str:
         text = pointer.read_text(errors="replace").strip()
     except OSError:
         return ""
-    return pointed_folder(text[: -len("/.git")], str(pointer.parent)) if text.endswith("/.git") else ""
+    return (
+        pointed_folder(text[: -len("/.git")], str(pointer.parent)) if text.endswith("/.git") else ""
+    )
 
 
 SKIPPED_FOLDERS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}

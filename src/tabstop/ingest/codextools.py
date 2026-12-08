@@ -34,7 +34,7 @@ def folder_of(value) -> str:
     if value.startswith("file:"):
         found = FILE_URI.fullmatch(value)
         value = percent_decoded(found[1]) if found else ""
-    return value if os.path.isabs(value) else ""
+    return value if os.path.isabs(value) and "\0" not in value else ""
 
 
 FILE_URI = re.compile(r"file://(?:localhost)?(/.*)")
@@ -71,6 +71,9 @@ def keep_command(scan, payload: dict, at: str, line_start: int, where) -> None:
     call = payload.get("call_id")
     code = exit_code(payload.get("exit_code"))
     command = command_of(payload.get("command"))
+    if "\0" in command:  # a NUL byte cannot be a path or a command Tabstop could run
+        scan.skipped += 1
+        return
     if not (
         isinstance(call, str)
         and call
@@ -130,6 +133,9 @@ def keep_patch(scan, payload: dict, at: str, line_start: int) -> None:
             and change.get("type") in CHANGES
             and os.path.isabs(name)
         ):
+            continue
+        if "\0" in name:
+            scan.skipped += 1
             continue
         inside = os.path.relpath(os.path.normpath(name), scan.root)
         outside = inside == ".." or inside.startswith(".." + os.sep) or os.path.isabs(inside)

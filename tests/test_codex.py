@@ -1065,15 +1065,22 @@ class Lines(CodexCase):
         self.assertEqual(self.texts_of(done), ["after"])
         self.assertEqual(done.settled, self.file.stat().st_size)
 
-    def test_a_record_the_deadline_cuts_short_raises_and_is_read_again_whole(self):
+    def test_an_oversized_record_the_deadline_cuts_short_is_drained_on_not_read_again(self):
         self.write(cf.user_item("one", "u1"), self.big(6 * self.cap))
         ticks = iter(range(10**6))
         with (
+            mock.patch.object(codex, "CAP", self.cap),
             mock.patch.object(codex.time, "monotonic", lambda: next(ticks)),
-            self.assertRaises(codex.OutOfTime),
         ):
-            scan(self.file, deadline=2)
-        self.assertEqual(self.texts_of(scan(self.file)), ["one"])
+            cut = scan(self.file, deadline=2)
+        self.assertTrue(cut.draining)
+        self.assertEqual(self.texts_of(cut), ["one"])
+        with open(self.file, "ab") as out:
+            out.write(cf.context("/w") + cf.user_item("after", "u2"))
+        with mock.patch.object(codex, "CAP", self.cap):
+            done = scan(self.file, cut.settled, None, cut.state())
+        self.assertFalse(done.draining)
+        self.assertEqual(self.texts_of(done), ["after"])
 
     def test_oversized_batch_upper_bound(self):
         lines = [cf.user_item(f"m{i}", f"u{i}") for i in range(10)]

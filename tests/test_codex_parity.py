@@ -347,14 +347,58 @@ class BigRecords(Parity):
         row = self.db.execute("SELECT skipped_oversized, draining FROM codex_sources").fetchone()
         self.assertEqual(tuple(row), (0, 0))
 
-    def test_a_cursor_an_older_tabstop_left_inside_a_record_reads_from_the_start(self):
+    def stored_counts(self):
+        row = self.db.execute("SELECT skipped_oversized, draining FROM codex_sources").fetchone()
+        return tuple(row)
+
+    def test_a_record_over_the_cap_is_skipped_counted_and_the_next_one_kept(self):
+        from tabstop.ingest import codex
+
+        change = {str(self.work / "a.py"): {"type": "add", "content": "y" * (2 << 20)}}
+        self.session(
+            1, patched("p1", change), cf.context(self.cwd), cf.user_plain("after the huge one")
+        )
+        with mock.patch.object(codex, "CAP", 1 << 20):
+            self.read()
+        self.assertIn("after the huge one", self.texts())
+        self.assertEqual(self.stored_counts(), (1, 0))
+        self.assertNotIn("yyyyyyyy", self.everything_stored())
+
+    def test_a_huge_record_still_being_written_is_drained_where_it_stopped_not_restarted(self):
+        from tabstop.ingest import codex
+
         path = self.session(1, cf.user_plain("kept"))
+        change = {str(self.work / "a.py"): {"type": "add", "content": "y" * (2 << 20)}}
+        record = patched("p1", change)
+        with mock.patch.object(codex, "CAP", 1 << 20):
+            self.read()
+            cf.append(path, record[:-1])
+            self.read()
+            self.assertEqual(self.stored_counts()[1], 1)  # inside the record, remembered
+            cf.append(path, b"y" * 100)
+            self.read()
+            self.assertEqual(self.stored_counts()[1], 1)
+            cf.append(path, b"\n" + cf.context(self.cwd) + cf.user_plain("after"))
+            self.read()
+        self.assertEqual(self.stored_counts(), (1, 0))
+        self.assertEqual(sorted(set(self.texts()) & {"kept", "after"}), ["after", "kept"])
+
+    def test_a_nul_in_a_folder_a_command_or_a_patch_name_never_stops_the_read(self):
+        nul = "\0"
+        change = {str(self.work / ("a" + nul + ".py")): {"type": "add", "content": "x"}}
+        self.session(
+            1,
+            ended("c1", ["bash", "-lc", "cd /x" + nul + "y && pytest"], 0, PASSED, self.cwd),
+            ended("c2", PYTEST, 0, PASSED, "file:///x%00y"),
+            patched("p1", change),
+            cf.user_plain("still read"),
+        )
         self.read()
-        self.db.execute("UPDATE codex_sources SET draining = 1")
-        cf.append(path, cf.user_plain("second"))
-        self.read()
-        self.assertEqual(sorted(set(self.texts()) & {"kept", "second"}), ["kept", "second"])
-        self.assertEqual(self.db.execute("SELECT draining FROM codex_sources").fetchone()[0], 0)
+        self.assertIn("still read", self.texts())
+        row = self.db.execute("SELECT error FROM sources").fetchone()
+        self.assertEqual(row[0], "")
+        self.assertGreaterEqual(self.stored_counts()[0], 2)
+        self.assertEqual(self.stored_counts()[1], 0)
 
 
 class Folders(Parity):

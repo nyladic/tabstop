@@ -31,6 +31,7 @@ STATE_DB = re.compile(r"state_(\d+)\.sqlite")
 INJECTED = ("<environment_context", "<user_instructions", "<turn_aborted", "# AGENTS.md")
 COLUMNS = ("id", "rollout_path", "cwd", "originator", "source", "archived")
 CHUNK = 1 << 20  # a record is read in pieces this long, so a huge one cannot pass the deadline
+CAP = 16 << 20  # the longest record the scanner holds; a longer one is drained without being kept
 FIRST = 1 << 20  # the first record is at most this long, newline included
 AUTH_LOG = None  # a test sets a list to see every request the authorizer answers
 
@@ -455,24 +456,51 @@ def first_record(file, adm: Admission) -> tuple[str, str, str]:
     return "ok", payload["cwd"], originator
 
 
-def read_line(file, start: int, upto: int, deadline: float | None = None) -> tuple[str, bytes, int]:
-    """Read one whole record from `start`, never past `upto`, whatever its size, as Claude Code's
-    reader does. ('ok', bytes, end), or ('pending', b'', start) when it has no newline before `upto`
-    yet. A record longer than the deadline allows raises OutOfTime, and the batch is read again
-    from the record's start."""
+def read_line(
+    file, start: int, upto: int, cap: int | None = None, deadline: float | None = None
+) -> tuple[str, bytes, int]:
+    """Read one record from `start`, never past `upto`.
+
+    ('ok', bytes, end); ('oversized', b'', end) when it is longer than `cap` (only `cap` bytes are
+    ever held); ('draining', b'', position) when an oversized record has no newline before `upto` or
+    the deadline; ('pending', b'', start) when a record within the cap has no newline before `upto`
+    yet. A record that takes longer than the deadline therefore never restarts: what is read of it is
+    dropped as it goes and the next batch carries on from where this one stopped.
+    """
+    cap = CAP if cap is None else cap
     file.seek(start)
-    parts, position = [], start
+    parts, held, position, over = [], 0, start, False
     while position < upto:
         chunk = file.readline(min(CHUNK, upto - position))
         if not chunk:
             break
         position += len(chunk)
-        parts.append(chunk)
+        if not over:
+            parts.append(chunk)
+            held += len(chunk)
+            if held > cap:
+                over, parts = True, []
         if chunk.endswith(b"\n"):
-            return "ok", b"".join(parts), position
+            return ("oversized", b"", position) if over else ("ok", b"".join(parts), position)
+        if over and deadline is not None and time.monotonic() > deadline:
+            return "draining", b"", position
+    return ("draining", b"", position) if over else ("pending", b"", start)
+
+
+def drain(file, position: int, upto: int, deadline: float | None) -> tuple[int, bool]:
+    """Discard the rest of an oversized record. Returns where it got to and whether it found the
+    newline."""
+    file.seek(position)
+    while position < upto:
+        chunk = file.readline(min(CHUNK, upto - position))
+        if not chunk:
+            break
+        position += len(chunk)
+        if chunk.endswith(b"\n"):
+            return position, True
         if deadline is not None and time.monotonic() > deadline:
-            raise OutOfTime
-    return "pending", b"", start
+            return position, False
+    return position, False
 
 
 @dataclass
@@ -486,6 +514,7 @@ class CodexState:
     root: str = ""
     scripted: bool = False
     session8: str = ""
+    draining: bool = False  # the cursor is inside an oversized record that is being skipped
 
 
 TASKS = {"task_started": "started", "task_complete": "complete", "turn_aborted": "aborted"}
@@ -554,6 +583,8 @@ class CodexScan:
     root: str = ""
     scripted: bool = False
     session8: str = ""
+    draining: bool = False
+    skipped: int = 0  # records not read: over the size cap, or holding a NUL byte
     events: list = field(default_factory=list)
     work: list = field(default_factory=list)  # files changed, as Claude's scan lists them
     calls: list = field(default_factory=list)  # test commands run
@@ -574,6 +605,7 @@ class CodexScan:
             self.root,
             self.scripted,
             self.session8,
+            self.draining,
         )
 
 
@@ -670,7 +702,7 @@ def scan_codex(
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
     file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
-    while it is shut. A record of any size is read whole.
+    while it is shut. A record over the size cap is skipped, counted, and shuts `here` as a doubtful folder does.
     """
     scan = CodexScan(
         start,
@@ -681,8 +713,15 @@ def scan_codex(
         state.root,
         state.scripted,
         state.session8,
+        state.draining,
     )
     offset, lines = start, 0
+    if scan.draining:
+        offset, done = drain(file, offset, upto, deadline)
+        scan.settled, scan.here_valid = offset, False
+        if not done:
+            return scan
+        scan.draining = False
     while offset < upto:
         if limit and offset - start >= limit:
             scan.more = True
@@ -690,9 +729,17 @@ def scan_codex(
         lines += 1
         if deadline is not None and lines % 64 == 0 and time.monotonic() > deadline:
             raise OutOfTime
-        kind, data, end = read_line(file, offset, upto, deadline)
+        kind, data, end = read_line(file, offset, upto, CAP, deadline)
         if kind == "pending":
             break
+        if kind in ("draining", "oversized"):
+            scan.skipped += 1
+            scan.here_valid = False
+            scan.draining = kind == "draining"
+            scan.settled = offset = end
+            if scan.draining:
+                break
+            continue
         line_start, offset = offset, end
         scan.settled = end
         try:
@@ -708,7 +755,10 @@ def scan_codex(
             enter_folder(scan, payload, where)
         else:
             keep_message(scan, entry.get("type"), payload, at, line_start)
-            codextools.keep(scan, entry, payload, at, line_start, where)
+            try:
+                codextools.keep(scan, entry, payload, at, line_start, where)
+            except ValueError:  # a NUL byte in a path: the record is skipped and counted
+                scan.skipped += 1
     return scan
 
 

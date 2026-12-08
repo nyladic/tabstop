@@ -137,10 +137,6 @@ def resume_point(db, file, opened, row, code, state, adm, deadline):
     rewritten since the last read)."""
     if not (row and code and row["read_to"] > 0):
         return 0, None, False
-    if code["draining"]:
-        # an older Tabstop left the cursor inside a record it was skipping. Records are read whole
-        # now, so the file is read again from its first byte, which stores each item once.
-        return 0, None, True
     rewritten = sources.sample_rewritten(row, file, opened)
     if rewritten:
         return 0, None, True
@@ -166,6 +162,7 @@ def carried_state(adm, row, code, start, detail, originator) -> codex.CodexState
             row["current_root"],
             scripted,
             session8,
+            bool(code["draining"]),
         )
     here, root = locate(detail, "")
     return codex.CodexState("", here, True, 0, root, scripted, session8)
@@ -375,11 +372,11 @@ def store_scan(
         (
             adm.path,
             scan.fmt,
-            0,
+            int(scan.draining),
             int(scan.here_valid),
             old[0] + real,
             old[1] + scan.injected,
-            old[2],
+            old[2] + scan.skipped,  # the column's name is old: it counts every record not read
             int(bool(old[3] or scan.partial)),
         ),
     )
