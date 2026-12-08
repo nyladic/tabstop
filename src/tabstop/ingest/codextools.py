@@ -14,8 +14,8 @@ Claude transcript gives are made, so the proof, `check` and the card read both a
 """
 
 import os
+import re
 import shlex
-from urllib.parse import unquote, urlsplit
 
 from tabstop.ingest import runscan, transcript
 
@@ -32,9 +32,24 @@ def folder_of(value) -> str:
     if not isinstance(value, str):
         return ""
     if value.startswith("file:"):
-        parts = urlsplit(value)
-        value = unquote(parts.path) if parts.netloc in ("", "localhost") else ""
+        found = FILE_URI.fullmatch(value)
+        value = percent_decoded(found[1]) if found else ""
     return value if os.path.isabs(value) else ""
+
+
+FILE_URI = re.compile(r"file://(?:localhost)?(/.*)")
+
+
+def percent_decoded(path: str) -> str:
+    """The path of a `file:` URI with its %XX escapes read as UTF-8, '' when they are not."""
+    try:
+        return re.sub(
+            r"(?:%[0-9A-Fa-f]{2})+",
+            lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8"),
+            path,
+        )
+    except ValueError:
+        return ""
 
 
 def command_of(argv) -> str:

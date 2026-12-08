@@ -124,12 +124,12 @@ class RealFormat(CodexCase):
         item["id"] = "exec-commit-1"
         item["command"] = ["/usr/bin/zsh", "-lc", "git add -A && git commit -m 'feat: add sub'"]
         item["aggregated_output"] = item["stdout"] = (
-            "[master 2c4736a] feat: add sub\n 2 files changed\n"
+            "[master abc1234] feat: add sub\n 2 files changed\n"
         )
         item["exit_code"] = 0
         self.load([*found, commit])
         shas = [r[0] for r in self.db.execute("SELECT sha FROM agent_commits")]
-        self.assertEqual(shas, ["2c4736a"])
+        self.assertEqual(shas, ["abc1234"])
 
     def test_reading_the_file_again_stores_each_run_once(self):
         self.load(records(self.cwd))
