@@ -847,7 +847,7 @@ class Codex(InstallKit):
             line(
                 None,
                 "hooks",
-                "~/.codex/hooks.json, not trusted by Codex yet",
+                "~/.codex/hooks.json, written but not trusted by Codex yet",
                 named=False,
             ),
             line(

@@ -82,7 +82,10 @@ def event_of(hook: dict) -> str:
 def consent(hooks: list[dict]) -> bool:
     """Show the hooks to be trusted with their command lines, as Codex's own /hooks does, and ask.
     Only a y or yes answers it, and no answer is a no."""
-    emit.line("Codex runs a hook only after you trust it. These are the hooks to trust.")
+    emit.line(
+        "Tabstop has written its hooks to Codex's hooks.json. Codex runs a hook only after you "
+        "trust it, and an answer of no leaves them written but not trusted."
+    )
     for hook in hooks:
         emit.line(f"  {event_of(hook)}  {text.printable(str(hook.get('command')))}")
     try:
@@ -134,7 +137,7 @@ def install_codex(folder_too: bool = False) -> None:
         ("reads", "Codex's session list and, from your chosen projects, their sessions"),
         ("hooks", f"{shown}, trusted in Codex for Tabstop's three hooks only")
         if trusted
-        else ("hooks", f"{shown}, not trusted by Codex yet"),
+        else ("hooks", f"{shown}, written but not trusted by Codex yet"),
     ]
     if not trusted:
         items.append(("trust", codex_trust.ONE_LINE))
