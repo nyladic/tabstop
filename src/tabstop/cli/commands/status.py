@@ -152,7 +152,8 @@ def status(
     where = outcome.get("folder") or ("" if name else os.getcwd())
     if not as_json and where and (stray := stray_git(where)):
         emit.line(stray_line(where, stray), file=emit.stderr())
-    if not as_json and where and (warning := stale_hook_warning(where)):
+    started = where if name else os.getcwd()  # the session's folder, not the project's root
+    if not as_json and where and (warning := stale_hook_warning(started)):
         emit.line(warning, file=emit.stderr())  # before the screen, which may end the command
     if not as_json and where:
         for line in coverage_lines(db, where):

@@ -346,14 +346,69 @@ class Plugin(CliTest):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.local_settings(folder), {"model": "x"})
 
-    def test_a_folder_between_the_root_and_the_session_is_not_read(self):
-        # checked live: a hook in `a/.claude` does not run for a session started in `a/b`
+    def test_the_session_reads_the_start_folders_files_and_the_roots_local_file_only(self):
+        # checked live (Claude Code 2.1.339): the start folder's two files and the main checkout's
+        # root settings.local.json; a folder between them and the root's settings.json are not read
         from tabstop.cli import settings
 
         folder, inside = self.repository_with_a_subfolder()
+        real, here = os.path.realpath(folder), os.path.realpath(inside)
         self.assertEqual(
-            settings.session_folders(str(inside)), [str(inside), os.path.realpath(folder)]
+            settings.session_settings_files(str(inside)),
+            [
+                Path(here, ".claude", "settings.local.json"),
+                Path(here, ".claude", "settings.json"),
+                Path(real, ".claude", "settings.local.json"),
+            ],
         )
+        self.assertEqual(
+            settings.session_settings_files(str(folder)),
+            [Path(real, ".claude", "settings.local.json"), Path(real, ".claude", "settings.json")],
+        )
+
+    def repository_with_a_worktree(self):
+        folder, _inside = self.repository_with_a_subfolder()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(folder)]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "i"], check=True)
+        tree = folder.parent / "tree"
+        subprocess.run([*git, "worktree", "add", "-q", str(tree)], check=True)
+        below = tree / "x" / "y"
+        below.mkdir(parents=True)
+        return folder, tree, below
+
+    def test_install_from_a_worktree_subfolder_leaves_the_main_repositorys_settings_alone(self):
+        folder, _tree, below = self.repository_with_a_worktree()
+        self.run_tabstop("install", str(folder), tty=True)
+        main = folder / ".claude" / "settings.local.json"
+        before = main.read_text()
+        self.fake_claude(self.plugin_listing())
+        done = self.run_tabstop("install", str(below), tty=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(main.read_text(), before)
+
+    def test_install_from_a_worktree_takes_out_its_own_copy_beside_the_plugin(self):
+        _folder, tree, _below = self.repository_with_a_worktree()
+        self.run_tabstop("install", str(tree), tty=True)
+        own = tree / ".claude" / "settings.local.json"
+        own.write_text(json.dumps({**json.loads(own.read_text()), "model": "x"}))
+        self.fake_claude(self.plugin_listing())
+        done = self.run_tabstop("install", str(tree), tty=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.local_settings(tree), {"model": "x"})
+
+    def test_status_in_a_subfolder_with_its_own_hooks_warns_about_the_duplicate(self):
+        folder, inside = self.repository_with_a_subfolder()
+        self.run_tabstop("install", str(inside), tty=True)  # hooks in a/b/.claude, the plugin off
+        self.fake_claude(self.plugin_listing())
+        self.run_tabstop("install", str(folder), tty=True)  # the project is on at its root
+        self.assertFalse((folder / ".claude" / "settings.local.json").exists())
+        self.session("deep", cwd=str(inside)).ai("tabstop decided: use sqlite")
+        self.run_tabstop("read")  # status now names the project by its root, not by this folder
+        self.fake_claude(self.plugin_listing())
+        late = self.run_tabstop("status", cwd=inside)
+        said = " ".join((late.stdout + late.stderr).split())
+        self.assertIn(str(inside / ".claude" / "settings.local.json"), said)
+        self.assertIn("runs Tabstop hooks beside the plugin", said)
 
     def test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print(self):
         self.shim()

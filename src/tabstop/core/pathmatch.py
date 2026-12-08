@@ -115,7 +115,7 @@ def swap(
     """`text` with every spelling of each folder written as `replace`. A `file://` link keeps its
     scheme and loses its host. `fold` ignores case. Only the spellings of the folders given are
     matched, as the caller computed them once (typed and resolved); the filesystem is never asked
-    whether some other path leads in, so a path that reaches a folder by an unlisted link stays. With
+    whether some other path leads in, so a path reaching a folder by an unlisted link stays. With
     `quoted` false a path just after a single quote is left to the caller, who keeps the quote, and
     with `spaced` false a folder followed by a space and a capital word is left to the caller too,
     since it may be the start of an account name that holds spaces."""

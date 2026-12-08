@@ -149,17 +149,49 @@ def without_ours(hooks: dict) -> dict:
     return kept
 
 
-def session_folders(folder: str | None) -> list[str]:
-    """The folders whose project settings Claude Code reads for a session started in `folder`: the
-    folder itself and the project root (the repository's main folder). Checked live: a hook in the
-    repository root's `.claude` runs from a subfolder, one in a folder between them does not, and
-    outside a repository only the folder's own files count."""
+def session_settings_files(folder: str | None) -> list[Path]:
+    """Every project and local settings file Claude Code loads hooks from for a session started in
+    `folder`, and nothing else. Checked live (Claude Code 2.1.339) in a repository root, a
+    subfolder, a linked worktree and a worktree subfolder: the starting folder's own
+    `.claude/settings.json` and `.claude/settings.local.json`, plus the main checkout's root
+    `.claude/settings.local.json`, which is shared by the repository and all its worktrees. A
+    folder between the root and the start, and a worktree's own root when the start is below it,
+    are not read. Outside a repository, or where the root is a broad place, only the folder's own
+    files count. Install, status and folders all ask this one function."""
     if not folder:
         return []
     from tabstop.core import projects
 
-    root = projects.project_root(folder)
-    return list(dict.fromkeys([folder, root]))
+    here = os.path.realpath(folder)
+    files = [Path(here) / ".claude" / name for name in ("settings.local.json", "settings.json")]
+    root = projects.project_root(here)
+    if root != here:
+        files.append(Path(root) / ".claude" / "settings.local.json")
+    return files
+
+
+def owned_settings_files(folder: str | None) -> list[Path]:
+    """The files of `session_settings_files` that belong to the checkout `folder` is in. In a linked
+    worktree the main checkout's local file is read by the session too, but it is the main
+    repository's own, so a change made from the worktree never touches it."""
+    from tabstop.core import projects
+
+    files = session_settings_files(folder)
+    if not folder or not in_linked_worktree(os.path.realpath(folder)):
+        return files
+    root = Path(projects.project_root(folder)) / ".claude"
+    return [one for one in files if one.parent != root]
+
+
+def in_linked_worktree(path: str) -> bool:
+    """Whether the nearest repository above `path` is a linked worktree (its `.git` is a file)."""
+    here = Path(path)
+    for candidate in (here, *here.parents):
+        if (candidate / ".git").is_file():
+            return True
+        if (candidate / ".git").is_dir():
+            return False
+    return False
 
 
 def our_hook_lines(path: Path) -> list[str]:
@@ -199,9 +231,7 @@ def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path
 
     mine = real_command()
     places = [settings_path(None)]
-    for place in session_folders(folder):
-        base = Path(place) / ".claude"
-        places += [base / "settings.local.json", base / "settings.json"]
+    places += session_settings_files(folder)
     found = []
     for path in places:
         ours = our_hook_lines(path)

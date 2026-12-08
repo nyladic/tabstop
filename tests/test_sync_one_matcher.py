@@ -62,7 +62,9 @@ class OneMatcher(SyncCase):
             deep = deep / part
         deep.parent.mkdir(parents=True)
         os.symlink(real, deep)  # more than 12 components below the root
-        self.a.say(self.shop_a, f"Done.\ntabstop state: near {near}/src far {deep}/src plain {real}/x")
+        self.a.say(
+            self.shop_a, f"Done.\ntabstop state: near {near}/src far {deep}/src plain {real}/x"
+        )
         self.a.read()
         text = self.exported("shop")
         self.assertIn(f"{near}/src", text)

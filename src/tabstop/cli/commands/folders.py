@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tabstop.cli import codex_trust, coverage, emit
 from tabstop.cli.output import screen_width, show_json, styler
-from tabstop.cli.settings import our_hook_lines, settings_path
+from tabstop.cli.settings import our_hook_lines, session_settings_files
 from tabstop.core import projects, textclean
 from tabstop.render import grid, text
 from tabstop.store import connection
@@ -67,7 +67,11 @@ def installed(db) -> list[dict]:
     for row in rows:
         files = [
             str(path)
-            for path in (settings_path(one) for one in store_scope.install_folders(db, row["path"]))
+            for path in dict.fromkeys(
+                path
+                for one in store_scope.install_folders(db, row["path"])
+                for path in session_settings_files(one)
+            )
             if our_hook_lines(path)  # a file is shown only when it really holds our hooks
         ]
         answer = coverage.claude_plugin(row["path"], shared=True)

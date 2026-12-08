@@ -153,20 +153,18 @@ PLUGIN_ROW = (
 )
 
 
-def take_out_root_copies(folder: str, target: Path, retry: str) -> None:
-    """With the plugin on for a folder below its project root, the root's settings are read in the
-    session too, so a Tabstop hook of ours there would run beside the plugin. It is taken out, and
-    every other key and hook stays."""
-    from tabstop.cli.settings import our_hook_lines
+def take_out_session_copies(folder: str, target: Path, retry: str) -> None:
+    """With the plugin on, a Tabstop hook of ours in any other settings file the session reads
+    (see `session_settings_files`) would run beside the plugin. It is taken out of the files this
+    checkout owns, and every other key and hook stays. A file outside that set, another worktree's
+    or the main repository's own, is never opened."""
+    from tabstop.cli.settings import our_hook_lines, owned_settings_files
 
-    root = projects.project_root(folder)
-    if root == os.path.realpath(folder):
-        return
-    for name in ("settings.local.json", "settings.json"):
-        file = Path(root) / ".claude" / name
-        if not our_hook_lines(file):
+    for path in owned_settings_files(folder):
+        if path == target or not our_hook_lines(path):
             continue
-        file = refuse_outside_link(file, root, retry)  # a link out of the project is left alone
+        base = str(path.parent.parent)
+        file = refuse_outside_link(path, base, retry)  # a link out of the folder is left alone
         if file == target:
             continue
         data = read_settings(file, retry)
@@ -175,7 +173,7 @@ def take_out_root_copies(folder: str, target: Path, retry: str) -> None:
             data["hooks"] = hooks
         else:
             data.pop("hooks", None)
-        write_settings(file, data, root, retry)
+        write_settings(file, data, base, retry)
 
 
 def install(  # noqa: PLR0912, PLR0915 - one linear walk over the settings, split would hide the order
@@ -231,7 +229,7 @@ def install(  # noqa: PLR0912, PLR0915 - one linear walk over the settings, spli
         if settings != before or style_target:  # nothing is created that nothing was put in
             write_settings(target, settings, folder, retry)
         if by_plugin and folder:
-            take_out_root_copies(folder, target, retry)
+            take_out_session_copies(folder, target, retry)
         root = store_scope.add_scope(db, folder)
         if folder:
             store_scope.record_install(db, os.path.realpath(folder), root, was_empty, fresh=fresh)
