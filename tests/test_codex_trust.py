@@ -360,6 +360,37 @@ class Folders(Trust):
         self.register()
         self.assertIsNone(folders_command.codex_homes(self.db)[0]["trust"])
 
+    def test_the_selected_home_that_is_not_on_is_listed_and_says_reading_is_off(self):
+        from tabstop.ingest import codex
+
+        codex_command.install_codex()
+        codex.unregister_home(self.db, codex.default_home())
+        found = folders_command.codex_homes(self.db)
+        self.assertEqual([one["read"] for one in found], [False])
+        self.assertIsNotNone(found[0]["hooks"])
+        shown = " ".join(folders_command.screen([], False, found).split())
+        self.assertIn("off here", shown)
+        self.register()
+        self.assertEqual([one["read"] for one in folders_command.codex_homes(self.db)], [True])
+
+    def test_uninstall_says_when_trust_could_not_be_taken_back(self):
+        codex_command.install_codex()
+        self.said.clear()
+        for left, shown in ((None, True), (0, False)):
+            with (
+                self.subTest(left=left),
+                mock.patch.object(codex_trust, "untrust", return_value=left),
+            ):
+                codex_command.uninstall_codex()
+                said = " ".join(" ".join(self.said).split())
+                self.assertEqual("trust may stay in config.toml" in said, shown)
+                self.said.clear()
+
+    def test_not_listed_is_said_in_words_not_as_not_checked(self):
+        said = folders_command.trust_said(codex_trust.NOT_LISTED)
+        self.assertIn("does not list", said)
+        self.assertNotIn("not checked", said)
+
 
 HOST_PATH = os.environ.get("TABSTOP_TEST_HOST_PATH", os.environ.get("PATH", ""))
 
@@ -398,21 +429,3 @@ class RealCodex(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-    def test_the_selected_home_that_is_not_on_is_listed_and_says_reading_is_off(self):
-        from tabstop.ingest import codex
-
-        codex_command.install_codex()
-        codex.unregister_home(self.db, codex.default_home())
-        found = folders_command.codex_homes(self.db)
-        self.assertEqual([one["read"] for one in found], [False])
-        self.assertIsNotNone(found[0]["hooks"])
-        shown = " ".join(folders_command.screen([], False, found).split())
-        self.assertIn("off here", shown)
-        self.register()
-        self.assertEqual([one["read"] for one in folders_command.codex_homes(self.db)], [True])
-
-    def test_not_listed_is_said_in_words_not_as_not_checked(self):
-        said = folders_command.trust_said(codex_trust.NOT_LISTED)
-        self.assertIn("does not list", said)
-        self.assertNotIn("not checked", said)
