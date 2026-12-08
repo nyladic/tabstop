@@ -65,8 +65,7 @@ def settings_files(folder: str | None, stray: bool = False) -> list[Path]:
 
 
 def claude_state(folder: str | None) -> str:
-    """The state of a folder in Claude Code. The plugin is asked only when a settings file holds
-    our hooks or when the answer is needed for `NONE`, and then once per run."""
+    """The state of a folder in Claude Code. The plugin list is asked once per run and reused."""
     on = claude_plugin_covers(folder or "")
     return state(on, bool(settings_files(folder)))
 
