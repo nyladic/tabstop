@@ -1,18 +1,21 @@
-"""Test runs and file changes in a Codex rollout, from the two records Codex writes when a command
-or a patch ends.
+"""Test runs and file changes in a Codex rollout, from the records Codex writes when a command or a
+patch ends.
 
-Codex writes `event_msg` records of type `exec_command_end` (call_id, command as an argument list,
-cwd, aggregated_output, exit_code, status, source) and `patch_apply_end` (call_id, success, status,
-changes by absolute path), the events its protocol defines (codex-rs/protocol, ExecCommandEndEvent
-and PatchApplyEndEvent). Codex's docs call the rollout format not a stable interface, so every
-field is checked and a record that does not look right is skipped, never guessed at: a run with no
-exit code is not stored, and a patch that did not succeed changed nothing. The same Work, TestCall
-and TestResult a Claude transcript gives are made, so the proof, `check` and the card read both
-alike.
+codex-cli 0.159.1, checked live, writes `event_msg` records of type `item_completed` whose item is
+a `CommandExecution` (id, command as an argument list, cwd as a `file:` URI, aggregated_output,
+exit_code, status, source) or a `FileChange` (id, changes by absolute path, status). The protocol
+file of the Codex repository defines `exec_command_end` (call_id, command, cwd, aggregated_output,
+exit_code, status, source) and `patch_apply_end` (call_id, success, status, changes by absolute
+path), which an older or other Codex may write, and both shapes are read through the same checks.
+Codex's docs call the rollout format not a stable interface, so every field is checked and a
+record that does not look right is skipped, never guessed at: a run with no exit code is not
+stored, and a patch that did not succeed changed nothing. The same Work, TestCall and TestResult a
+Claude transcript gives are made, so the proof, `check` and the card read both alike.
 """
 
 import os
 import shlex
+from urllib.parse import unquote, urlsplit
 
 from tabstop.ingest import runscan, transcript
 
@@ -24,9 +27,14 @@ CHANGES = ("add", "delete", "update")
 
 
 def folder_of(value) -> str:
-    """A folder as an absolute path. '' for anything else, a file: URI included, so the turn's own
-    folder is used instead."""
-    return value if isinstance(value, str) and os.path.isabs(value) else ""
+    """A folder as an absolute path, from a path or a `file:` URI. '' for anything else, so the
+    turn's own folder is used instead."""
+    if not isinstance(value, str):
+        return ""
+    if value.startswith("file:"):
+        parts = urlsplit(value)
+        value = unquote(parts.path) if parts.netloc in ("", "localhost") else ""
+    return value if os.path.isabs(value) else ""
 
 
 def command_of(argv) -> str:
@@ -133,3 +141,10 @@ def keep(scan, entry: dict, payload, at: str, line_start: int, where) -> None:
         keep_command(scan, payload, at, line_start, where)
     elif kind == "patch_apply_end":
         keep_patch(scan, payload, at, line_start)
+    elif kind == "item_completed" and isinstance(payload.get("item"), dict):
+        item = payload["item"]
+        if item.get("type") == "CommandExecution":
+            keep_command(scan, {**item, "call_id": item.get("id")}, at, line_start, where)
+        elif item.get("type") == "FileChange":
+            done = item.get("status") == "completed"
+            keep_patch(scan, {**item, "call_id": item.get("id"), "success": done}, at, line_start)
