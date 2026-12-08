@@ -201,10 +201,17 @@ def prompt_context(
 ) -> str:
     """Catch up and say what is new since this session's previous turn.
 
-    Emit order: the text is written (`write`, when given), `on_emit` runs, the delivery is
-    acknowledged under the rebuild generation, and `commit` runs only if it was. If `write` raises,
-    nothing after it runs, so text that was not emitted is never acknowledged. Without a `write`
-    the returned string is the emission, which is how the tests drive this function.
+    Emit order: the text is written (`write`, when given), then `on_emit` runs, the delivery is
+    acknowledged under the rebuild generation, and `commit` runs only if it was. The record comes
+    straight after the print with nothing waited on between, and a kill in that window repeats the
+    answer on the next turn, never marks as delivered what the model did not see. The record is
+    written when the delivery's own part printed, or when the delivery had nothing to show and this
+    call holds the claim (`write` is then called with empty text and takes the claim without
+    printing). It is not written for delivery content that was not printed: a `write` that returns
+    False (the watchdog already gave its own sentence), or content that rendered to empty text,
+    even when a notice printed in its place. If `write` raises, nothing
+    after it runs. Without a `write` the returned string is the emission, which is
+    how the tests drive this function.
     """
     from tabstop.core import readctx
     from tabstop.render import text as render_text
@@ -236,43 +243,61 @@ def prompt_context(
     background = backlog_line(
         db, started or reader.running(), min(deadline, time.monotonic() + 0.5)
     )
+    shown = render_text.printable_lines(context) if context else ""  # the delivery's own part
     text = render_text.printable_lines(
         "\n".join(part for part in (context, notice, background) if part)
     )
-    if write is not None and text:
-        write(text)
-    if delivery is not None:
+    # The record says what the model saw. Record when the delivery's own part rendered non-empty
+    # and the text printed, or when the delivery had nothing to show and this call holds the claim
+    # (an empty answer is then the whole answer and the cursor moves; `write("")` takes the claim
+    # without printing). A notice or background line that printed never stands in for delivery
+    # content that was dropped. Without a `write` the caller prints the returned text, which is
+    # how the tests drive this function.
+    if text:
+        wrote = write is None or write(text) is not False
+    elif context:
+        wrote = False  # the delivery's content was dropped and nothing else printed
+    else:
+        wrote = write is None or write("") is not False
+    printed = wrote and (bool(shown) if context else True)
+    if delivery is not None and printed:  # the record straight after the print, no wait between
         acknowledge(db, session, delivery)
     return text
 
 
 def prompt(stdin: str) -> None:
-    """Add what is new since this session's previous turn, and nothing at all when nothing is."""
+    """Add what is new since this session's previous turn. With nothing new it adds only a notice
+    still to show or the background-read line, and otherwise nothing."""
     began = time.monotonic()
     deadline, hard = began + PROMPT_SECONDS, began + PROMPT_HARD_SECONDS
     dog = Watchdog(
         PROMPT_HARD_SECONDS, "UserPromptSubmit", "Tabstop could not check for changes in time."
     )
-    dog.timer.start()
-    said = []
-
-    def write(text: str) -> None:
-        said.append(1)
-        dog.say(hook_json("UserPromptSubmit", text))
-
     try:
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+        dog.timer.start()
+        said = []
+
+        def write(text: str) -> bool:
+            if not text:  # nothing to print: only hold the claim against the watchdog
+                return dog.hold()
+            said.append(1)
+            return dog.say(hook_json("UserPromptSubmit", text))
+
         try:
-            context = prompt_context(db, data, deadline, hard, write)
-        finally:
-            db.close()
-    except Exception:
-        record_hook_failure("prompt")
-        context = (
-            "" if said else FAILED_PROMPT
-        )  # after the text was written the failure adds nothing
-    if context and not said:
-        dog.say(hook_json("UserPromptSubmit", context))
-    elif not said:
-        dog.timer.cancel()
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+            try:
+                context = prompt_context(db, data, deadline, hard, write)
+            finally:
+                db.close()
+        except Exception:
+            record_hook_failure("prompt")
+            context = (
+                "" if said else FAILED_PROMPT
+            )  # after the text was written the failure adds nothing
+        if context and not said:
+            dog.say(hook_json("UserPromptSubmit", context))
+        elif not said:
+            dog.disarm()
+    finally:
+        dog.disarm()  # on every way out, a raising write or a broken pipe too

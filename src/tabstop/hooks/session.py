@@ -174,26 +174,29 @@ def hook(stdin: str) -> None:
         "SessionStart",
         "Tabstop ran out of time loading this project's notes. To see them, run tabstop status.",
     )
-    dog.timer.start()
     try:
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)
+        dog.timer.start()
         try:
-            context = start_session(db, data, dog, said, deadline, hard)
-        finally:
-            db.close()
-    except errors.SchemaMismatch:  # `tabstop status` opens the same store, so it fails too
-        context = "" if said else NEWER_STORE_SESSION
-    except Exception:
-        record_hook_failure("hook")
-        context = (
-            "" if said else FAILED_SESSION
-        )  # after the text was written a failure adds nothing
-    if not context or said:
-        if not said:
-            dog.timer.cancel()
-        return
-    dog.say(hook_json("SessionStart", context))
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=HOOK_SECONDS, deadline=deadline)
+            try:
+                context = start_session(db, data, dog, said, deadline, hard)
+            finally:
+                db.close()
+        except errors.SchemaMismatch:  # `tabstop status` opens the same store, so it fails too
+            context = "" if said else NEWER_STORE_SESSION
+        except Exception:
+            record_hook_failure("hook")
+            context = (
+                "" if said else FAILED_SESSION
+            )  # after the text was written a failure adds nothing
+        if not context or said:
+            if not said:
+                dog.disarm()
+            return
+        dog.say(hook_json("SessionStart", context))
+    finally:
+        dog.disarm()  # on every way out, a raising write or a broken pipe too
 
 
 def start_session(db, data: dict, dog, said: list, deadline: float, hard: float) -> str:
@@ -236,9 +239,16 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
             )
         return ""
     context = delivery.text
+    # A card with nothing to show is the whole answer: it is recorded while this call holds the
+    # claim (`hold` takes it without printing), so a watchdog sentence is never followed by it.
     if context:
-        dog.say(hook_json("SessionStart", context))
+        printed = dog.say(hook_json("SessionStart", context))
         said.append(1)
-    # A closed folder acknowledges nothing, as on the prompt path.
-    acknowledge(db, session if gate.get("open") else "", delivery)
+    else:
+        printed = dog.hold()
+    # A closed folder acknowledges nothing, as on the prompt path. The record follows the print at
+    # once, and only if this call printed a card that had content (the watchdog may hold the claim)
+    # or the card had nothing to show; a kill between them repeats the answer on the next turn.
+    if printed:
+        acknowledge(db, session if gate.get("open") else "", delivery)
     return context

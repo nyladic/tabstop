@@ -132,6 +132,16 @@ def flush() -> None:
     sys.stdout.flush()
 
 
+def flush_each(on_error) -> None:
+    """Flush stdout, then stderr, each in its own try. A closed reader or a failing flush calls
+    `on_error()` and the other stream is still flushed."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except BaseException:  # a closed reader or a failing flush: report it, go on
+            on_error()
+
+
 def silence() -> None:
     """Point stdout at the null device after its reader went away, so the exit writes nothing."""
     os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

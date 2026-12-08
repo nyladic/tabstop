@@ -11,6 +11,7 @@ import contextlib
 import importlib
 import json
 import os
+import signal
 import sys
 import threading
 
@@ -33,7 +34,7 @@ HOOKS = {
     "stop": ("Stop", 3.5, "", ""),
 }
 HANDLER_MODULES = {"hook": "session", "prompt": "prompt", "stop": "catchup"}
-leave = os._exit
+leave = os._exit  # the watchdogs' exit
 MARGIN = 0.3  # a backstop behind the hook's own watchdog, so the hook's answer wins
 
 
@@ -60,6 +61,19 @@ def reopen() -> None:
     """Make the claim available again, for a process that runs several hooks in turn."""
     with contextlib.suppress(RuntimeError):
         _claim.release()
+
+
+def finish(command: str, code: int = 0) -> None:
+    """The one ordered end of a hook process: flush stdout, then stderr, each in its own try that
+    logs the error to the hook error log, then `os._exit(code)`. `os._exit` skips interpreter
+    shutdown, which is how Python documents leaving without teardown (os._exit, after flushing
+    what must be written). It has no signal masking, no timer and no wait. `main` set SIGINT and
+    SIGTERM to their default action, then unblocked them (a mask is inherited across exec), so
+    even a signal already pending ends the process at once, with no interpreter shutdown.
+    Claude Code's own hook timeout owns a hook that hangs, for example on a full pipe. A hook run
+    with TABSTOP_OFF=1 returns without this."""
+    emit.flush_each(lambda: note_failure(command))  # a failing flush is logged, we still exit
+    os._exit(code)
 
 
 def write_now(text: str) -> None:
@@ -95,22 +109,21 @@ def run_hook(command: str) -> None:
 
     dog = threading.Timer(seconds + MARGIN, fire)
     dog.daemon = True
-    dog.start()
     try:
-        stdin = sys.stdin.read()
-        module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
-        getattr(module, command)(stdin)
-    except BaseException:  # a failed import or anything the hook did not catch: never the exception
-        note_failure(command)
-        if failed and claim():
-            write_now(answer(event, failed) + "\n")
-    try:
-        emit.flush()  # still under the watchdog; a full pipe is the watchdog's to end
-    except (OSError, ValueError):
-        dog.cancel()
-        leave(0)  # a closed reader: skip the interpreter's own flush of the broken stdout
-    dog.cancel()
-    ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
+        dog.start()  # inside the try, so an interrupt right after the thread starts is cleaned up
+        try:
+            stdin = sys.stdin.read()
+            module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
+            getattr(module, command)(stdin)
+        except (
+            BaseException
+        ):  # a failed import or anything the hook did not catch: never the exception
+            note_failure(command)
+            if failed and claim():
+                write_now(answer(event, failed) + "\n")
+    finally:
+        dog.cancel()  # on every way out; a thread still sleeping dies with os._exit in finish()
+        ACTIVE = False  # a later hook in the same process (tests) starts with its own claim
 
 
 def main() -> None:
@@ -119,7 +132,17 @@ def main() -> None:
     if len(arguments) == 1 and arguments[0] in HOOKS:
         if os.environ.get("TABSTOP_OFF") == "1":
             return
-        run_hook(arguments[0])
+        for number in (signal.SIGINT, signal.SIGTERM):  # the default action first, so a signal
+            with contextlib.suppress(ValueError, OSError):  # pending under an inherited mask is
+                signal.signal(number, signal.SIG_DFL)  # not handed to Python's own handler
+        if hasattr(signal, "pthread_sigmask"):  # a mask is inherited across exec: then unblock
+            with contextlib.suppress(ValueError, OSError):
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+        try:
+            run_hook(arguments[0])
+        except BaseException:  # an interrupt too: logged, and the hook ends the same way
+            note_failure(arguments[0])
+        finish(arguments[0])  # the one exit of a hook process; tests call run_hook in-process
         return
     from tabstop.cli.main import main as command_line  # argparse loads only here
 

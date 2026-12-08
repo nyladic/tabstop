@@ -160,7 +160,16 @@ class Snap(Case):
     def transcript(self, session):
         return next(f for f in self.sessions if f.session == session).path
 
-    def hook_events(self, between=None, when="emit", session="sb"):
+    def hook_events(
+        self,
+        between=None,
+        when="emit",
+        session="sb",
+        claimed=False,
+        empty=False,
+        blank=False,
+        renders=None,
+    ):
         """Run the real `prompt` hook and record the order of: the text write, on_emit, the
         acknowledgement and commit. Returns (events, deliver results)."""
         import json as _json
@@ -180,7 +189,12 @@ class Snap(Case):
             mock.patch.object(
                 self.E.hooks_guard.Watchdog,
                 "say",
-                lambda dog, _line: (events.append("write"), dog.timer.cancel())[1],
+                lambda dog, _line: (events.append("write"), dog.timer.cancel(), not claimed)[2],
+            ),
+            mock.patch.object(
+                self.E.hooks_guard.Watchdog,
+                "hold",
+                lambda _dog: (events.append("hold"), not claimed)[1],
             ),
             mock.patch.object(
                 self.E.render_delta,
@@ -190,7 +204,10 @@ class Snap(Case):
             mock.patch.object(
                 self.E.render_text,
                 "printable_lines",
-                lambda text: (once() if when == "emit" else None, real_lines(text))[1],
+                lambda text: (
+                    once() if when == "emit" else None,
+                    renders.pop(0) if renders else ("" if empty else real_lines(text)),
+                )[1],
             ),
         ]
         if hasattr(self.E.store_meta, "mark_delivered"):  # the legacy hook acknowledges through it
@@ -218,7 +235,7 @@ class Snap(Case):
             def delta(*a, **k):
                 rendered = real_delta(*a, **k)
                 return R.Rendered(
-                    rendered.text,
+                    "" if blank else rendered.text,
                     lambda: (events.append("emit"), rendered.on_emit and rendered.on_emit())[1],
                     lambda: (events.append("commit"), rendered.commit and rendered.commit())[1],
                 )
@@ -826,6 +843,45 @@ class Protocol(Snap):
         again = R.read_surface(self.db, build, session="sb")
         self.assertEqual(effects, [], "render and re-render ran no on_emit / commit")
         self.assertEqual(again.text, first)
+
+    @new
+    def test_content_that_renders_to_empty_is_not_recorded(self):
+        events, results = self.hook_events(None, empty=True)
+        self.assertEqual((events, results), ([], []))
+
+    @new
+    def test_a_turn_with_nothing_new_is_recorded_and_prints_nothing(self):
+        """Nothing to show: the empty answer is complete, and the cursor moves."""
+        events, results = self.hook_events(None, blank=True)
+        self.assertEqual((events, results), (["hold", "emit", "deliver", "commit"], [True]))
+
+    @new
+    def test_a_turn_with_nothing_new_after_the_watchdog_claimed_is_not_recorded(self):
+        events, results = self.hook_events(None, blank=True, claimed=True)
+        self.assertEqual((events, results), (["hold"], []))
+
+    @new
+    def test_a_notice_cannot_stand_in_for_dropped_delivery_content(self):
+        events, results = self.hook_events(None, renders=["", "notice"])
+        self.assertEqual((events, results), (["write"], []))
+
+    @new
+    def test_delivery_content_printed_with_a_notice_is_recorded(self):
+        events, results = self.hook_events(None, renders=["shown", "shown\nnotice"])
+        self.assertEqual((events, results), (["write", "emit", "deliver", "commit"], [True]))
+
+    @new
+    def test_a_notice_with_nothing_to_deliver_is_recorded_while_the_claim_is_held(self):
+        events, results = self.hook_events(None, blank=True, renders=["notice"])
+        self.assertEqual((events, results), (["write", "emit", "deliver", "commit"], [True]))
+
+    @new
+    def test_a_lost_claim_records_nothing_on_the_prompt_path(self):
+        """The watchdog already holds the claim, so say() printed nothing: no on_emit, no
+        acknowledgement, no commit, and nothing recorded as delivered."""
+        events, results = self.hook_events(None, claimed=True)
+        self.assertEqual(events, ["write"])
+        self.assertEqual(results, [])
 
     @new
     def test_callback_boundaries(
