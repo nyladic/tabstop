@@ -32,5 +32,31 @@ class TheReaderIsTheSameOnEveryPython(unittest.TestCase):
             isotime.parse("not a time")
 
 
+class EveryOtherReaderOfATimeUsesIt(unittest.TestCase):
+    def test_a_transcript_time_with_a_short_fraction_is_read(self):
+        from tabstop.core import viewtypes
+
+        got = viewtypes.parse_time("2026-12-06T10:00:00.5Z")
+        self.assertIsNotNone(got)
+        self.assertEqual(got.microsecond, 500000)
+
+    def test_a_test_run_time_with_a_z_is_put_in_utc(self):
+        from tabstop.core import testruns
+
+        self.assertEqual(testruns.utc("2026-12-06T10:00:00.5Z"), "2026-12-06T10:00:00")
+
+    def test_a_commit_listing_bound_with_a_z_is_read(self):
+        import subprocess
+        import tempfile
+
+        from tabstop.render import git
+
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            self.assertEqual(
+                git.commit_rows(folder, "2026-01-01T00:00:00Z", "2026-12-06T10:00:00.5Z"), []
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

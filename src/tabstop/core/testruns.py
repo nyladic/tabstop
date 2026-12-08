@@ -2,9 +2,9 @@
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import timezone
 
-from tabstop.core import textclean
+from tabstop.core import isotime, textclean
 from tabstop.core.clock import clock  # noqa: F401 -- re-exported for the renderers
 from tabstop.core.projects import ensure_allowed, is_ignored, is_throwaway, project_id
 from tabstop.core.testparse import (
@@ -296,4 +296,4 @@ def count(db: sqlite3.Connection, project: str) -> int:
 
 
 def utc(moment: str) -> str:
-    return datetime.fromisoformat(moment).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    return isotime.parse(moment).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")

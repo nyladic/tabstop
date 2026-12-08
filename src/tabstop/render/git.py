@@ -4,6 +4,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tabstop.core import isotime
+
 from .text import counted, printable
 
 LOG_FORMAT = "--format=%h%x1f%ct%x1f%s"
@@ -230,7 +232,7 @@ def commit_rows(folder: str, since: str, until: str = "") -> list[dict]:
         f"--since={since}",
         *([f"--until={until}"] if until else []),
     )
-    before = datetime.fromisoformat(until).timestamp() if until else None
+    before = isotime.parse(until).timestamp() if until else None
     rows = []
     for record in (log or "").split("\0"):
         fields = record.split("\x1f", 2)

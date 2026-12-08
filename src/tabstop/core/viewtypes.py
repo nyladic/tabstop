@@ -3,6 +3,7 @@
 import re
 from datetime import datetime, timezone
 
+from tabstop.core import isotime
 from tabstop.core.slim import dataclass, field
 from tabstop.store.states import ActionState
 
@@ -95,7 +96,7 @@ def parse_iso_forms(text: str) -> datetime | None:
         rest = re.sub(
             r"(\.\d{6})\d+", r"\1", rest
         )  # more than six digits of a second: Python 3.10 refuses them
-        return datetime.fromisoformat(f"{date:%Y-%m-%d}T{hour}:{minute}:{second}{rest}")
+        return isotime.parse(f"{date:%Y-%m-%d}T{hour}:{minute}:{second}{rest}")
     except ValueError:
         return None
 
@@ -114,7 +115,7 @@ def parse_time(value: str) -> datetime | None:
     """
     text = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
-        parsed = datetime.fromisoformat(text)
+        parsed = isotime.parse(text)
     except ValueError:
         fallback = parse_iso_forms(text)
         if fallback is None:
