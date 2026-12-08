@@ -1,6 +1,5 @@
 """The shapes every surface reads (`Status`, `Finding`, `View`) and the timestamp parser."""
 
-import re
 from datetime import datetime, timezone
 
 from tabstop.core import isotime
@@ -79,28 +78,6 @@ class View:
     )  # notes whose words a history, review or model message may use
 
 
-def parse_iso_forms(text: str) -> datetime | None:
-    """The ISO 8601 forms Python reads only from 3.11: a compact date and time, and a week date."""
-    found = re.fullmatch(
-        r"(\d{4})(?:-?W(\d{2})-?(\d)|-?(\d{2})-?(\d{2}))[T ](\d{2}):?(\d{2}):?(\d{2})(.*)", text
-    )
-    if found is None:
-        return None
-    year, week, day, month, dom, hour, minute, second, rest = found.groups()
-    try:
-        date = (
-            datetime.fromisocalendar(int(year), int(week), int(day))
-            if week
-            else datetime(int(year), int(month), int(dom))
-        )
-        rest = re.sub(
-            r"(\.\d{6})\d+", r"\1", rest
-        )  # more than six digits of a second: Python 3.10 refuses them
-        return isotime.parse(f"{date:%Y-%m-%d}T{hour}:{minute}:{second}{rest}")
-    except ValueError:
-        return None
-
-
 def parse_known(value: str) -> datetime:
     """Read a timestamp the caller already knows is valid."""
     parsed = parse_time(value)
@@ -113,12 +90,8 @@ def parse_time(value: str) -> datetime | None:
 
     A missing one means the age is unknown.
     """
-    text = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
-        parsed = isotime.parse(text)
+        parsed = isotime.parse(value)
     except ValueError:
-        fallback = parse_iso_forms(text)
-        if fallback is None:
-            return None
-        parsed = fallback
+        return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)

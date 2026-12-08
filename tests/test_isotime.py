@@ -60,3 +60,58 @@ class EveryOtherReaderOfATimeUsesIt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneDefinitionOfATimeFromTranscriptToBundle(unittest.TestCase):
+    """A time a transcript gives must survive the export and the import exactly: the reader of the
+    transcript, the export's clock (items.millis) and the import's check (importing._dated) are the
+    one isotime reader, so none of them takes a form another refuses."""
+
+    FORMS = (
+        "20261206T100000.5Z",
+        "20261206T100000Z",
+        "2026-12-06T10:00:00,5Z",
+        "2026-W49-7T10:00:00.5+00:00",
+        "2026W497T100000.5Z",
+        "2026-12-06 10:00:00.1234567Z",
+    )
+
+    def test_every_form_a_transcript_reads_is_exported_exactly_and_imported(self):
+        from tabstop.core import viewtypes
+        from tabstop.sync import importing, items
+
+        for text in self.FORMS:
+            with self.subTest(text):
+                read = viewtypes.parse_time(text)
+                self.assertIsNotNone(read)
+                self.assertEqual(read, isotime.parse(text).replace(tzinfo=timezone.utc))
+                self.assertEqual(items.millis(text), int(read.timestamp() * 1000))
+                self.assertGreater(items.millis(text), 0)
+                self.assertEqual(importing._dated(text), text)
+
+    def test_a_year_before_1000_keeps_its_four_digits(self):
+        self.assertEqual(isotime.parse("0999-06-01T12:00:00Z").year, 999)
+        self.assertEqual(isotime.parse("09990601T120000Z").year, 999)
+
+    def test_the_forms_read_the_same_whichever_python_runs_them(self):
+        self.assertEqual(
+            isotime.parse("20261206T100000.5Z"),
+            datetime(2026, 12, 6, 10, 0, 0, 500000, timezone.utc),
+        )
+        self.assertEqual(
+            isotime.parse("2026-12-06T10:00:00,5Z"), isotime.parse("2026-12-06T10:00:00.5Z")
+        )
+        self.assertEqual(
+            isotime.parse("2026-W49-7T10:00:00Z"), isotime.parse("2026-12-06T10:00:00Z")
+        )
+
+    def test_no_second_reader_of_a_time_is_in_the_source(self):
+        import re
+        from pathlib import Path
+
+        source = Path(__file__).resolve().parent.parent / "src"
+        for path in source.rglob("*.py"):
+            if path.name == "isotime.py":
+                continue
+            found = re.search(r"datetime\.fromisoformat\(|\.strptime\(", path.read_text())
+            self.assertIsNone(found, f"{path} reads a time itself, use core.isotime")
