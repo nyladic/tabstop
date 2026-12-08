@@ -20,6 +20,13 @@ trap 'exit 130' INT TERM
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
+# The machines never run the codex of the host. `install --codex` starts `codex app-server` to
+# record trust, and a real one makes its own state_5.sqlite in the machine's Codex home, with its
+# own table layout, at a moment the proof does not control. A stand-in that refuses is first on the
+# path, so install says the hooks are not trusted yet, which is all the proof needs.
+mkdir -p "$WORK/bin" && printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/codex" && chmod +x "$WORK/bin/codex" \
+  || exit 2
+
 # One machine = one HOME, one store, one transcript folder, one Codex home. The user name differs.
 machine() { # name user
   local dir=$WORK/$1
@@ -46,7 +53,7 @@ as() { # machine cwd command...
   case $m in a) dir=$A; home=$HOME_A ;; b) dir=$B; home=$HOME_B ;; c) dir=$C; home=$HOME_C ;; esac
   (
     cd "$cwd" || exit 97
-    env -i PATH="$PATH" LANG=C.UTF-8 TZ=UTC HOME="$home" \
+    env -i PATH="$WORK/bin:$PATH" LANG=C.UTF-8 TZ=UTC HOME="$home" \
       TABSTOP_DB="$dir/store/tabstop.db" TABSTOP_TRANSCRIPTS="$dir/transcripts" \
       TABSTOP_READER=off CODEX_HOME="$home/.codex" PYTHONPATH="$SRC" NO_COLOR=1 \
       PYTHONDONTWRITEBYTECODE=1 "$@"
@@ -120,12 +127,25 @@ FOLDER_A=$(printf %s "$PROJECT_A" | sed 's#[/.]#-#g')   # how Claude Code names 
 claude_session "$A" sess-a1 "$FOLDER_A" "$PROJECT_A" "$CLAUDE_REPLY"
 codex_session "$HOME_A/.codex" "$PROJECT_A" $'Looked at refunds.\n\ntabstop decided: Refunds go back to the original card, because it is simpler.'
 hook a "$PROJECT_A" hook sess-a1 >/dev/null
-# the Stop hook has a few seconds on a busy machine, and the session is read again each time: ask until
-# the reply's notes are in the store
-for try in 1 2 3 4 5; do
-  hook a "$PROJECT_A" stop sess-a1 "$A/transcripts/$FOLDER_A/sess-a1.jsonl" >/dev/null 2>&1
-  tab a "$PROJECT_A" status --all 2>/dev/null | grep -q "40 rupees" && break
-done
+# What the proof needs next is the stored facts, not a hook that finished in its seconds: a hook
+# reads only until its deadline and leaves the rest to the next read, as it does for a person on a
+# busy machine. So wait on the facts themselves. The Stop hook asks first, and when it ran out of
+# time `tabstop read`, the reader with no deadline, stores what is left. Then say which fact is
+# missing, in the proof's own words.
+stored() { tab a "$PROJECT_A" status --all 2>/dev/null | grep -q "$1"; }
+await_stored() { # pattern what
+  local try
+  for try in 1 2 3 4 5; do
+    stored "$1" && return 0
+    hook a "$PROJECT_A" stop sess-a1 "$A/transcripts/$FOLDER_A/sess-a1.jsonl" >/dev/null 2>&1
+  done
+  stored "$1" && return 0
+  tab a "$PROJECT_A" read >/dev/null 2>&1
+  stored "$1" && return 0
+  fail "$2 never reached machine A's store, after five Stop hooks and an unhurried read"
+}
+await_stored "40 rupees" "the Claude reply's decision"
+await_stored "Refunds go back" "the Codex session's decision"
 tab a "$PROJECT_A" add decided "Prices are in rupees only" >/dev/null || fail "add"
 tab a "$PROJECT_A" add decided "A note that was wrong" >/dev/null || fail "add"
 SECRET="sk-live-$(printf '%s' abcdefghijklmnop12345678)"   # built at run time, never a literal token
@@ -249,7 +269,7 @@ text = json.dumps(body)
 for needle in sys.argv[4:]:
     if needle in text:
         sys.exit("the export holds " + needle)
-print("same  export holds no path, no user name and no secret")
+print("same  export holds no project path, no user name and no planted key")
 PY
 
 # importing the same file twice changes nothing and says so

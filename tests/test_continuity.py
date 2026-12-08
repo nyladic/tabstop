@@ -276,6 +276,38 @@ class AskingAgainNeedsANewSession(unittest.TestCase):
             self.assertTrue(once.duplicate("hook", first, where, now=1000.0 + once.WINDOW - 1))
             self.assertFalse(once.duplicate("hook", other, where, now=1000.0 + once.WINDOW - 1))
 
+    def test_two_stops_of_one_prompt_are_both_taken_and_a_copy_of_one_is_not(self):
+        from tabstop.hooks import once
+
+        def stop(last, again):
+            return json.dumps(
+                {
+                    "session_id": "s1",
+                    "turn_id": "t1",
+                    "cwd": "/x",
+                    "hook_event_name": "Stop",
+                    "last_assistant_message": last,
+                    "stop_hook_active": again,
+                }
+            )
+
+        with tempfile.TemporaryDirectory() as folder:
+            where = Path(folder)
+            self.assertFalse(once.duplicate("stop", stop("first reply", False), where, now=1000.0))
+            self.assertTrue(once.duplicate("stop", stop("first reply", False), where, now=1001.0))
+            again = stop("the continued reply", True)
+            self.assertFalse(once.duplicate("stop", again, where, now=1002.0))
+
+    def test_the_proof_waits_on_the_stored_facts_and_says_which_one_is_missing(self):
+        script = SCRIPT.read_text()
+        for fact in ("the Claude reply's decision", "the Codex session's decision"):
+            self.assertIn(f'"{fact}"', script)
+        self.assertIn("never reached machine A's store", script)
+        self.assertIn(" read >/dev/null", script)  # the reader that has no hook deadline
+        self.assertNotIn(
+            "for try in 1 2 3 4 5; do\n  hook a", script
+        )  # not a bare retry of the hook
+
     def test_each_ask_of_the_proof_names_a_session_of_its_own(self):
         script = SCRIPT.read_text()
         asks = [line for line in script.splitlines() if "sess-fresh" in line]
@@ -290,7 +322,7 @@ class AskingAgainNeedsANewSession(unittest.TestCase):
 )
 class TheProofScript(unittest.TestCase):
     def run_script(self, **env):
-        scratch = tempfile.mkdtemp(prefix="ts-prove-", dir="/tmp")
+        scratch = tempfile.mkdtemp(prefix="ts-prove-")
         self.addCleanup(shutil.rmtree, scratch, True)
         done = subprocess.run(
             ["bash", str(SCRIPT)],
@@ -315,7 +347,24 @@ class TheProofScript(unittest.TestCase):
         ):
             for what in ("card", "status", "all"):
                 self.assertIn(f"same  {label}, {what}", done.stdout)
-        self.assertIn("same  export holds no path, no user name and no secret", done.stdout)
+        self.assertIn(
+            "same  export holds no project path, no user name and no planted key", done.stdout
+        )
+
+    def test_a_codex_on_the_path_that_makes_its_own_session_list_changes_nothing(self):
+        bin_dir = tempfile.mkdtemp(prefix="ts-codexbin-")
+        self.addCleanup(shutil.rmtree, bin_dir, True)
+        fake = Path(bin_dir) / "codex"
+        fake.write_text(
+            '#!/bin/sh\npython3 -c "import os, sqlite3; '
+            "c = sqlite3.connect(os.environ['CODEX_HOME']"
+            " + '/state_5.sqlite'); c.execute('CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY "
+            "KEY, rollout_path TEXT NOT NULL, created_at INTEGER NOT NULL, cwd TEXT NOT NULL)'); "
+            'c.commit()"\nexit 1\n'
+        )
+        fake.chmod(0o755)
+        done = self.run_script(PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        self.assertEqual(done.returncode, 0, done.stdout[-800:] + done.stderr[-800:])
 
     def test_it_fails_when_machine_b_never_imports(self):
         done = self.run_script(PROVE_BREAK="import")
