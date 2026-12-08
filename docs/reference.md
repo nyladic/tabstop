@@ -807,7 +807,7 @@ Tabstop reports what it recorded, and it says so when it cannot know.
 |---|---|---|
 | Read | messages, notes, edits (Edit, Write, NotebookEdit calls), test runs and subagents, with commits from git | messages, replies and their notes, a run record for each thread (times, status, duration, token count, folder), test runs and `apply_patch` edits |
 | Not read | edits made by shell commands | edits made by shell commands, commits, sub-agent conversations |
-| Start-up card | yes, through hooks | yes, through hooks that are trusted, by your yes at install or by `/hooks` |
+| Start-up card | yes, through hooks | yes, through hooks you trust, by your yes at install or with `/hooks` |
 | Checked on | real sessions on Linux, CI on Linux and macOS, and a fresh install that followed this README with one real Claude Code session | the hook input, plugin and rollout parts checked against the installed Codex CLI, version 0.159.1, on Linux with a scratch home, and hand-written fixtures in CI on Linux and macOS. The tool-call records are not checked against a live session |
 
 ## How the code is laid out

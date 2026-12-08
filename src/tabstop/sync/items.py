@@ -33,17 +33,10 @@ def note_key(event_ref: str, position: int) -> str:
 FOLDER_TOKEN = "<tabstop:project-folder>"  # stands for the project's folder inside note text
 
 
-def project_folders(db, root: str) -> list[str]:
-    """Every folder registered for a project: its root, its linked worktrees and each folder
-    Tabstop was turned on for inside it, as typed and as resolved, longest first."""
-    from tabstop.store import scope
-
-    named = [root, *projects.worktrees(root)]
-    named += [
-        one
-        for one in scope.scope_folders(db)
-        if one != projects.EVERYTHING and projects.project_root(one) == root
-    ]
+def project_folders(root: str) -> list[str]:
+    """Every folder registered for a project: its root and its linked worktrees, as typed and as
+    resolved, longest first."""
+    named = [root, *projects.worktrees(root)]  # a scope entry is its project's root already
     found = {os.path.normpath(one) for one in named if one} | {
         os.path.realpath(one) for one in named if one
     }

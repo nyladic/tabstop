@@ -151,7 +151,7 @@ def export(db, options) -> None:
     collected = read_if_on(
         db,
         where,
-        lambda: items.collect(db, where.project, found, items.project_folders(db, where.root)),
+        lambda: items.collect(db, where.project, found, items.project_folders(where.root)),
     )
     project = {"id": project_id(where.root), "name": plain_name(where.root)}
     try:
