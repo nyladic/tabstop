@@ -148,6 +148,22 @@ def without_ours(hooks: dict) -> dict:
     return kept
 
 
+def our_hook_lines(path: Path) -> list[str]:
+    """The commands of the Tabstop hooks a settings file holds. A file that is missing or cannot be
+    read holds none."""
+    try:
+        hooks = jsontext.loads(path.read_text()).get("hooks", {})
+        lines = [
+            str(one.get("command", ""))
+            for groups in hooks.values()
+            for group in groups
+            for one in group.get("hooks", [])
+        ]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [line for line in lines if line.endswith(HOOK_MARKS)]
+
+
 def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path]:
     """The settings files, of the folder and of the user, that hold a Tabstop hook which can answer
     beside the plugin: one run by another program than this one (an older copy takes no part in
@@ -162,17 +178,7 @@ def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path
         places += [base / "settings.local.json", base / "settings.json"]
     found = []
     for path in places:
-        try:
-            hooks = jsontext.loads(path.read_text()).get("hooks", {})
-            lines = [
-                str(one.get("command", ""))
-                for groups in hooks.values()
-                for group in groups
-                for one in group.get("hooks", [])
-            ]
-        except (OSError, ValueError, AttributeError, TypeError):
-            continue
-        ours = [line for line in lines if line.endswith(HOOK_MARKS)]
+        ours = our_hook_lines(path)
         if ours and (with_plugin or any(not line.startswith(mine + " ") for line in ours)):
             found.append(path)
     return found

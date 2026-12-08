@@ -111,8 +111,11 @@ class Plugin(CliTest):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"enabledPlugins": {PLUGIN_ID: value}}))
 
-    def plugin_hook(self, event, stdin="{}"):
-        env = {**self.env, "PATH": str(self.bin)}
+    def plugin_hook(self, event, stdin="{}", plugin_root=None):
+        env = {k: v for k, v in self.env.items() if k != "PLUGIN_ROOT"}
+        env["PATH"] = str(self.bin)
+        if plugin_root:
+            env["PLUGIN_ROOT"] = plugin_root
         command = self.hooks[event][0]["hooks"][0]["command"]
         return subprocess.run(
             ["sh", "-c", command],
@@ -192,7 +195,28 @@ class Plugin(CliTest):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("hooks", self.local_settings(folder))
         self.assertIn("plugin is on in Claude Code", " ".join(done.stdout.split()))
-        self.assertIn(folder.name, self.run_tabstop("folders").stdout)
+        shown = " ".join(self.run_tabstop("folders").stdout.split())
+        self.assertIn(folder.name, shown)
+        self.assertNotIn("settings.local.json", shown)  # no file holds hooks, so none is named
+        self.assertIn("the Tabstop plugin runs the hooks", shown)
+
+    def test_folders_names_a_settings_file_only_when_it_holds_our_hooks(self):
+        folder = self.project()
+        self.run_tabstop("install", str(folder), tty=True)  # no plugin: the file holds the hooks
+        self.assertIn("settings.local.json", self.run_tabstop("folders").stdout)
+        path = folder / ".claude" / "settings.local.json"
+        path.write_text("{}")  # emptied by hand, so it holds none
+        shown = " ".join(self.run_tabstop("folders").stdout.split())
+        self.assertNotIn("settings.local.json", shown)
+        self.assertRegex(shown, r"hooks\s+none")
+
+    def test_folders_says_when_the_plugin_could_not_be_asked(self):
+        folder = self.project()
+        self.run_tabstop("install", str(folder), tty=True)
+        (self.bin / "claude").unlink(missing_ok=True)
+        (self.dir / "stub-bin" / "claude").unlink(missing_ok=True)
+        shown = " ".join(self.run_tabstop("folders").stdout.split())
+        self.assertIn("could not check", shown)
 
     def test_install_with_the_plugin_on_takes_out_an_earlier_copy_and_keeps_the_rest(self):
         folder = self.project()
@@ -263,6 +287,14 @@ class Plugin(CliTest):
         for _ in range(3):  # no claim of any kind stands between a call and its answer
             self.assertIn("use sqlite", self.plugin_hook("SessionStart", stdin).stdout)
         self.assertFalse((self.dir / "claims").exists())
+
+    def test_the_missing_command_message_names_the_tool_it_runs_under(self):
+        # Codex sets PLUGIN_ROOT for a plugin hook, Claude Code does not (checked live in both)
+        for root, named, other in (("/x", "Codex", "Claude Code"), (None, "Claude Code", "Codex")):
+            with self.subTest(root=root):
+                line = self.plugin_hook("SessionStart", plugin_root=root).stdout
+                self.assertIn(f"PATH {named} uses", line)
+                self.assertNotIn(other, line)
 
     def test_the_command_is_missing_message_names_the_version_and_both_remedies(self):
         line = self.plugin_hook("SessionStart").stdout

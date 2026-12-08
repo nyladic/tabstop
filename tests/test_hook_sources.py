@@ -137,6 +137,30 @@ class GlobalRemedy(CliTest):
         self.assertIn("still reads", " ".join(done.stdout.split()))
 
 
+# The sentences that say when install writes hooks. README and install.md must each hold every one
+# word for word, so the two cannot drift apart again.
+INSTALL_SENTENCES = (
+    "When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool.",
+    "When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why.",
+    "`tabstop install --hooks FOLDER` and `tabstop install --codex --hooks` write the hooks"
+    " without asking.",
+)
+
+
+class DocsStateTheInstallCases(unittest.TestCase):
+    def test_readme_and_install_guide_hold_the_same_install_sentences(self):
+        for name in ("README.md", "docs/install.md"):
+            text = " ".join((ROOT / name).read_text().split())
+            for sentence in INSTALL_SENTENCES:
+                with self.subTest(doc=name, sentence=sentence[:40]):
+                    self.assertIn(sentence, text)
+
+    def test_nothing_says_install_codex_always_writes_the_hooks(self):
+        for name in ("README.md", "docs/install.md"):
+            text = " ".join((ROOT / name).read_text().split())
+            self.assertNotIn("`tabstop install --codex` writes the three hooks", text, name)
+
+
 class DocsKeepNoDeletedPromise(unittest.TestCase):
     def test_no_doc_promises_a_silent_second_copy(self):
         pattern = re.compile(

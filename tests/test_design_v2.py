@@ -790,6 +790,8 @@ class Folders(InstallKit):
                 {
                     "project": "api",
                     "folder": self.under_home(folder),
+                    "plugin": "off",
+                    "plugin_reason": "",
                     "settings": self.under_home(folder / ".claude" / "settings.local.json"),
                     "settings_more": [],
                     "worktrees": [],
@@ -1260,7 +1262,10 @@ class FoldersMore(InstallKit):
         bin_dir.mkdir()
         marker = self.dir / "model-ran"
         script = bin_dir / "claude"
-        script.write_text(f"#!/bin/sh\necho ran > '{marker}'\nexit 9\n")
+        script.write_text(
+            "#!/bin/sh\n[ \"$1\" = plugin ] && echo '[]' && exit 0\n"
+            f"echo ran > '{marker}'\nexit 9\n"
+        )
         script.chmod(0o755)
         self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
         digest = hashlib.sha256(self.db_path.read_bytes()).hexdigest()

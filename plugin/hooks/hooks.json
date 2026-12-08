@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v tabstop >/dev/null 2>&1; then exec tabstop hook; else printf '%s\\n' 'The Tabstop plugin needs the tabstop command, version 0.5.0 or newer, on the PATH Claude Code uses. If tabstop is already installed, add its folder to that PATH, otherwise run uv tool install git+https://github.com/nyladic/tabstop'; fi",
+            "command": "if command -v tabstop >/dev/null 2>&1; then exec tabstop hook; else if [ -n \"$PLUGIN_ROOT\" ]; then t=Codex; else t='Claude Code'; fi; printf '%s\\n' \"The Tabstop plugin needs the tabstop command, version 0.5.0 or newer, on the PATH $t uses. If tabstop is already installed, add its folder to that PATH, otherwise run uv tool install git+https://github.com/nyladic/tabstop\"; fi",
             "timeout": 15
           }
         ]

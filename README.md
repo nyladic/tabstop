@@ -25,7 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. With the plugin on, `tabstop install` writes no hooks, so this version never prints twice. A plugin added later or an older copy can still print twice, and `tabstop status` warns about it. Status also says when no hooks cover a project that is on. If a tool cannot be asked, install writes no hooks and says so, and `tabstop install --hooks FOLDER` writes them anyway.
+To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. With the plugin on, `tabstop install` writes no hooks, so this version never prints twice. A plugin added later or an older copy can still print twice, and `tabstop status` warns about it. Status also says when no hooks cover a project that is on. When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool. When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why. `tabstop install --hooks FOLDER` and `tabstop install --codex --hooks` write the hooks without asking.
 
 ## First run
 
@@ -77,7 +77,7 @@ Move a project in one encrypted file, with no network. Run `pip install 'tabstop
 ## Status and limits
 
 1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. `tabstop install --codex` writes the three hooks to Codex's `hooks.json` at once, because running it is your consent to that. It also trusts Tabstop's three hooks in Codex, after it shows them and you say yes at your terminal. Say no and the hooks stay written but untrusted. Trust them later with `/hooks` in Codex. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
+2. `tabstop install --codex` reads your Codex sessions. When the Codex plugin is off, it also writes the three hooks to Codex's `hooks.json`. Running it is your consent to that. It also trusts Tabstop's three hooks in Codex, after it shows them and you say yes at your terminal. Say no and the hooks stay written but untrusted. Trust them later with `/hooks` in Codex. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
 3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
 4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
 

@@ -3,9 +3,9 @@
 import os
 from pathlib import Path
 
-from tabstop.cli import codex_trust, emit
+from tabstop.cli import codex_trust, coverage, emit
 from tabstop.cli.output import screen_width, show_json, styler
-from tabstop.cli.settings import settings_path
+from tabstop.cli.settings import our_hook_lines, settings_path
 from tabstop.core import jsontext, projects, textclean
 from tabstop.render import grid, text
 from tabstop.store import connection
@@ -66,12 +66,19 @@ def installed(db) -> list[dict]:
     ).fetchall()
     found = []
     for row in rows:
-        files = [str(settings_path(one)) for one in store_scope.install_folders(db, row["path"])]
+        files = [
+            str(path)
+            for path in (settings_path(one) for one in store_scope.install_folders(db, row["path"]))
+            if our_hook_lines(path)  # a file is shown only when it really holds our hooks
+        ]
+        answer = coverage.claude_plugin(row["path"])
         found.append(
             {
                 "project": textclean.folder_name(row["path"]),
                 "folder": row["path"],
-                "settings": files[0],
+                "plugin": answer.state,
+                "plugin_reason": answer.reason,
+                "settings": files[0] if files else "",
                 "settings_more": files[1:],
                 "worktrees": sorted(projects.worktrees(row["path"])),
             }
@@ -149,8 +156,19 @@ def screen(found: list[dict], everything: bool = False, codex: list[dict] | None
     lines = []
     for entry in found:
         name = grid.project_name(entry["project"], column)
-        for number, file in enumerate([entry["settings"], *entry["settings_more"]]):
+        shown = [file for file in [entry["settings"], *entry["settings_more"]] if file]
+        for number, file in enumerate(shown):
             lines += lay.path_row("hooks", text.tilde(file), name=name if not number else "")
+        if entry["plugin"] == coverage.ON:
+            lines += lay.row(
+                "plugin", "the Tabstop plugin runs the hooks", name="" if shown else name
+            )
+        elif entry["plugin"] == coverage.UNKNOWN:
+            lines += lay.row(
+                "plugin", f"could not check, {entry['plugin_reason']}", name="" if shown else name
+            )
+        if not shown and entry["plugin"] == coverage.OFF:
+            lines += lay.row("hooks", "none", name=name)
         if not everything and entry["worktrees"]:
             count = f"{len(entry['worktrees'])}, listed by tabstop folders --all"
             lines += lay.row("worktrees", count, name=name)
