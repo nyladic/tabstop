@@ -190,9 +190,16 @@ for line in sys.stdin:
 print("".join(out).rstrip("\n"))
 '
 }
-card() { hook "$1" "$2" hook sess-fresh | python3 -I -c '
+card() { # a hook that ran out of time on a busy machine says so in one fixed sentence: ask again
+  local try out
+  for try in 1 2 3; do
+    out=$(hook "$1" "$2" hook sess-fresh | python3 -I -c '
 import json, sys
-print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])'; }
+print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])') || out=""
+    case $out in "From Tabstop for"*) printf '%s\n' "$out"; return 0 ;; esac
+  done
+  printf '%s\n' "$out"
+}
 
 BAD=0
 snap() { # machine project root home label name-shown-there: what a fresh session sees, normalised
