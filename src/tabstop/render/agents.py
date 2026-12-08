@@ -3,7 +3,7 @@
 import shlex
 from datetime import datetime, timedelta
 
-from tabstop.core import textclean
+from tabstop.core import isotime, textclean
 from tabstop.core.clock import at_stamp, stamp
 from tabstop.core.viewtypes import parse_known, parse_time
 from tabstop.render import text
@@ -277,7 +277,7 @@ NOTHING = "No agents recorded. To turn Tabstop on for a project, run tabstop ins
 
 
 def when_of(moment: str, today) -> str:
-    local = datetime.fromisoformat(moment.replace("Z", "+00:00")).astimezone()
+    local = isotime.parse(moment).astimezone()
     days = (today - local.date()).days
     word = "today" if days == 0 else "yesterday" if days == 1 else text.short_day(moment, today)
     return f"{word} {local.strftime('%H:%M')}"

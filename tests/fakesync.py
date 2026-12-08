@@ -48,7 +48,9 @@ class Age:
 
     def _key(self, passphrase: str, salt: bytes) -> bytes:
         self.derivations += 1
-        return hashlib.pbkdf2_hmac("sha256", passphrase.encode(), salt, 1)  # a fake: one round keeps tests fast
+        return hashlib.pbkdf2_hmac(
+            "sha256", passphrase.encode(), salt, 1
+        )  # a fake: one round keeps tests fast
 
     def _stream(self, key: bytes, size: int) -> bytes:
         out = b""

@@ -19,7 +19,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from tabstop.core import textclean, todorules
+from tabstop.core import isotime, textclean, todorules
 from tabstop.core.clip import stored
 from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
@@ -138,7 +138,7 @@ def _dated(moment: str) -> str:
     """The time as given, if it can be read, shown as a date and is not over a day ahead of this
     machine's clock. A far-future time would otherwise win every later action here."""
     try:
-        parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        parsed = isotime.parse(moment)
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         when = datetime.fromtimestamp(parsed.timestamp(), timezone.utc)
@@ -487,7 +487,7 @@ def _record_actions(db, plan: Plan, elsewhere: set) -> None:
     states = action_states(db)
     for action in sorted(plan.actions, key=lambda one: one["hlc"][:2]):
         if action["ref"] not in elsewhere and _later(action, states):
-            stamp = datetime.fromisoformat(action["at"].replace("Z", "+00:00"))
+            stamp = isotime.parse(action["at"])
             if stamp.tzinfo is None:  # kept to the microsecond, so a repeat compares equal
                 stamp = stamp.replace(tzinfo=timezone.utc)
             store_actions.record_action(

@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from tabstop.core import isotime
 from tabstop.core.notes import LEGACY_LENGTH, NOTE_ID
 from tabstop.core.slim import dataclass, field
 
@@ -108,7 +109,7 @@ REGISTERS = {"done": "done", "reopen": "done", "forget": "visible", "unforget": 
 def moment(at: str) -> int:
     """A time as whole microseconds since 1970, or 0 when it cannot be read."""
     try:
-        parsed = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        parsed = isotime.parse(at)
     except ValueError:
         return 0
     if parsed.tzinfo is None:

@@ -15,7 +15,7 @@ import tempfile
 import time
 import unittest
 
-from synckit import note_item
+from synckit import have_cryptography, note_item
 from tabstop.core.notes import note_ref
 from tabstop.core.projects import project_id
 from tabstop.store import actions, batch, checkpoint, connection, migrations, peer, states
@@ -411,6 +411,8 @@ class AnExportIsOnlyWrittenIfItCanBeOpened(unittest.TestCase):
     def setUp(self):
         from tabstop.sync import bundle, cipher
 
+        if not have_cryptography():
+            self.skipTest("the cryptography package is not installed")
         try:
             cipher.get()
         except cipher.Unavailable:

@@ -10,9 +10,9 @@ import hashlib
 import os
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import timezone
 
-from tabstop.core import pathmatch, projects, secrets, textclean
+from tabstop.core import isotime, pathmatch, projects, secrets, textclean
 from tabstop.store import refs, todos
 from tabstop.store.states import action_states, erased_refs, winners
 from tabstop.sync.device import Device
@@ -69,7 +69,7 @@ def _escaped(char: str) -> str:
 
 def millis(moment: str) -> int:
     try:
-        parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        parsed = isotime.parse(moment)
     except ValueError:
         return 0
     if parsed.tzinfo is None:

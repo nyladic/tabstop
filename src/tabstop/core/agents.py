@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tabstop.core import agentgit, proof, testruns, textclean
+from tabstop.core import agentgit, isotime, proof, testruns, textclean
 from tabstop.core.slim import dataclass, field
 from tabstop.render.text import first_sentence, note_text
 
@@ -44,7 +44,7 @@ class Listing:
 
 def parse_time(value: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return isotime.parse(value)
     except ValueError:
         return None
 

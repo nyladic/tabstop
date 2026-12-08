@@ -14,11 +14,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from synckit import have_cryptography
 from tabstop.sync import device
 
 
 class Atomic(unittest.TestCase):
     def setUp(self):
+        if not have_cryptography():
+            self.skipTest("the cryptography package is not installed")
         self.root = Path(tempfile.mkdtemp(prefix="dk"))
         self.folder = self.root / "sync"
         patch = mock.patch.object(device, "sync_dir", return_value=self.folder)

@@ -11,7 +11,7 @@ from tabstop.cli import emit
 from tabstop.cli.commands.edit import agreed
 from tabstop.cli.commands.todo import find_target, read_if_on, target_of
 from tabstop.cli.output import fail, say
-from tabstop.core import projects, todorules
+from tabstop.core import isotime, projects, todorules
 from tabstop.core import view as views
 from tabstop.core.projects import project_id
 from tabstop.render import text
@@ -427,7 +427,7 @@ def written_at(at: str) -> datetime:
     on the machine it came from. Never later than now, and now when the time cannot be read."""
     now = datetime.now(timezone.utc)
     try:
-        then = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        then = isotime.parse(at)
     except ValueError:
         return now
     if then.tzinfo is None:

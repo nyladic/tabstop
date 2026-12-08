@@ -33,6 +33,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A time with a one or two digit fraction, such as `10:00:00.5Z`, is read on Python 3.10 as it is on 3.11 and later, through one reader in `tabstop.core.isotime`. The reason is that 3.10 refused it, so an action stamped that way counted as time zero in a sync import and elsewhere. The CI test jobs also now stop at 60 minutes and skip the encryption tests when the optional package is absent.
 - When the plugin is off, `tabstop install --codex` says that the hooks are written as soon as it runs, and that a no leaves them written but not trusted, with the one step to trust them later. The reason is that the text read as if nothing was written before the answer.
 - The export text in the README, the privacy page, the reference and this changelog says what export does. It masks key shapes it knows and home folder paths, replaces the project's own folders inside note text with `<tabstop:project-folder>` (put back by import), and carries any other path in note text as written, so keep secrets out of notes.
 - The release tooling now writes and commits `plugin/.claude-plugin/plugin.json` too, so a release no longer leaves the plugin on the old version. The reason is that only three files were listed.

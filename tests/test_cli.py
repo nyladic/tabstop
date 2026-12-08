@@ -67,6 +67,17 @@ def tool_path(folder, with_tabstop):
     return str(folder)
 
 
+def path_without_agents(path: str) -> str:
+    """The inherited PATH minus every folder that holds a real claude or codex, so a test that
+    removes its stubs finds no such tool on a machine that has one, as on CI."""
+    kept = [
+        folder
+        for folder in path.split(os.pathsep)
+        if not any(os.access(os.path.join(folder, tool), os.X_OK) for tool in ("claude", "codex"))
+    ]
+    return os.pathsep.join(kept)
+
+
 def short_base() -> str | None:
     """A folder whose real path is short, so paths printed in screens stay on one line."""
     return os.environ.get("TABSTOP_TEST_SANDBOX")  # the run's own short root, not the shared /tmp
@@ -94,7 +105,7 @@ class CliTest(unittest.TestCase):
         stubs = tool_path(self.dir / "stub-bin", False)  # claude and codex that say "no plugin"
         for name in ("git", "sh", "tabstop"):  # only the two tools, so nothing else changes
             (Path(stubs) / name).unlink(missing_ok=True)
-        self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
+        self.env["PATH"] = f"{stubs}{os.pathsep}{path_without_agents(self.env['PATH'])}"
         if self.seeded:
             fake_seed(self.db_path)
 
