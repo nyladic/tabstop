@@ -1,0 +1,65 @@
+"""The project's own folder never leaves in a bundle: export swaps it for one fixed token inside
+note text, and import puts the folder it runs in back. Any other absolute path stays as written."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+
+import json
+
+from synckit import PASSPHRASE, SyncCase, age
+
+TOKEN = "<tabstop:project-folder>"  # the literal the README and reference document
+
+
+class FolderPath(SyncCase):
+    def export_body(self) -> tuple[dict, str]:
+        passphrase = self.a.dir / "pass.txt"
+        passphrase.write_text(PASSPHRASE + "\n")
+        out = self.a.dir / "out.tsb"
+        self.assertRan(
+            self.a.run("export", "shop", "-o", str(out), "--passphrase-file", str(passphrase))
+        )
+        raw = age().decrypt(out.read_bytes(), PASSPHRASE).decode()
+        return json.loads(raw), out.as_posix()
+
+    def say_paths(self):
+        other = "/srv/elsewhere/tool"
+        sibling = f"{self.shop_a}2/build"
+        self.a.say(
+            self.shop_a,
+            f"Done.\ntabstop decided: the build is in {self.shop_a}/out and {self.shop_a}.\n"
+            f"tabstop state: see {other} and {sibling} but not {self.shop_a}.git",
+        )
+        self.a.read()
+        return other, sibling
+
+    def test_the_project_folder_is_a_token_in_the_file_and_other_paths_stay(self):
+        other, sibling = self.say_paths()
+        body, _ = self.export_body()
+        texts = " ".join(item.get("text", "") for item in body["items"])
+        self.assertNotIn(str(self.shop_a) + "/out", texts)
+        self.assertNotIn(str(self.shop_a) + " ", texts)
+        self.assertIn(f"the build is in {TOKEN}/out and {TOKEN}.", texts)
+        self.assertIn(other, texts)  # a different path is the person's own words
+        self.assertIn(sibling, texts)  # shop2 is another folder, not a part of shop
+        self.assertIn(f"{self.shop_a}.git", texts)
+
+    def test_the_token_becomes_the_folder_import_runs_in(self):
+        self.say_paths()
+        _, out = self.export_body()
+        self.b.say(self.shop_b, "Hello.\ntabstop state: B has started")
+        self.b.read()
+        import shutil
+
+        moved = self.b.dir / "in.tsb"
+        shutil.copy(out, moved)
+        done = self.b.run(
+            "import", str(moved), "--project", "elsewhere-shop", stdin=PASSPHRASE + "\nyes\n"
+        )
+        self.assertRan(done)
+        stored = " ".join(row[0] for row in self.b.sql("SELECT text FROM note_rows"))
+        self.assertIn(f"the build is in {self.shop_b}/out and {self.shop_b}.", stored)
+        self.assertNotIn(TOKEN, stored)
+        self.assertNotIn(f"is in {self.shop_a}", stored)

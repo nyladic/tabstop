@@ -35,7 +35,7 @@ from tabstop.store.states import (
     winners,
 )
 from tabstop.sync.bundle import Invalid, Refused
-from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, millis, note_key
+from tabstop.sync.items import KINDS, NOTE_TYPES, clean_text, expand_folder, millis, note_key
 
 NOTE_FIELDS = {
     "kind",
@@ -143,7 +143,7 @@ def _dated(moment: str) -> str:
     return moment
 
 
-def check_item(item) -> dict:
+def check_item(item, folder: str = "") -> dict:
     """One item of the body, with every field checked and the text cleaned again, or Refused. A
     bundle is signed, not trusted: its ID must be the one its place makes, its key the one its
     place makes, its text clean."""
@@ -164,7 +164,7 @@ def check_item(item) -> dict:
     ):
         raise Refused
     if item["kind"] == "todo":
-        return _check_todo(found)
+        return _check_todo(found, folder)
     ref = _text(item["ref"], 20)
     if not REF.match(ref) or not HEX.match(_text(item["key"], 80)):
         raise Refused
@@ -175,17 +175,17 @@ def check_item(item) -> dict:
     if item["kind"] in ("note", "tombstone"):
         _check_place(found)  # a tombstone names its message as a note does: an erase reaches it
     if item["kind"] == "note":
-        found = _check_note(found)
+        found = _check_note(found, folder)
     return found
 
 
-def check_items(items) -> list:
+def check_items(items, folder: str = "") -> list:
     """Every item of a body checked, or Invalid (a Refused) naming the first bad item and why.
     Import and export both pass through here."""
     found = []
     for item in items:
         try:
-            found.append(check_item(item))
+            found.append(check_item(item, folder))
         except Refused as refusal:
             raise Invalid(*describe(item), why=refusal.args[0] if refusal.args else SHAPE) from None
     return found
@@ -223,18 +223,18 @@ def _check_place(found: dict) -> None:
         raise Refused
 
 
-def _check_note(found: dict) -> dict:
+def _check_note(found: dict, folder: str = "") -> dict:
     if found["type"] not in NOTE_TYPES:
         raise Refused
     for name in ("text", "named", "target", "target_key"):
         found[name] = _text(found[name])
     found["at"] = _dated(_text(found["at"], 80))  # read, shown and ordered as an action time is
-    found["text"] = stored(clean_text(found["text"]))
-    found["named"] = stored(clean_text(found["named"]))
+    found["text"] = stored(expand_folder(clean_text(found["text"]), folder))
+    found["named"] = stored(expand_folder(clean_text(found["named"]), folder))
     return found
 
 
-def _check_todo(found: dict) -> dict:
+def _check_todo(found: dict, folder: str = "") -> dict:
     if not TODO_ID.match(_text(found["id"], 20)):
         raise Refused
     for name in ("text", "who"):
@@ -243,7 +243,8 @@ def _check_todo(found: dict) -> dict:
         found[name] = _dated(_text(found[name], 80))
     if found["done_at"] is not None:
         found["done_at"] = _dated(_text(found["done_at"], 80))
-    found["text"], found["who"] = clean_text(found["text"]), clean_text(found["who"])
+    found["text"] = expand_folder(clean_text(found["text"]), folder)
+    found["who"] = expand_folder(clean_text(found["who"]), folder)
     return found
 
 
@@ -254,9 +255,9 @@ def erase_reach(db, ref: str, event_ref: str) -> set:
     return store_actions.scrub_closure(db, {ref, event_ref})
 
 
-def plan_import(db, body: dict, project: str) -> Plan:
+def plan_import(db, body: dict, project: str, folder: str = "") -> Plan:
     """What this bundle would do here, from checked items. Writes nothing."""
-    items = check_items(body["items"])
+    items = check_items(body["items"], folder)
     plan = Plan()
     erased = erased_sources(db)  # an erased note's whole message, not only its own ID
     device = (body.get("device") or {}).get("id", "")

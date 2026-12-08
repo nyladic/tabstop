@@ -148,7 +148,11 @@ def export(db, options) -> None:
         missing()
     except device.Damaged:
         fail("This device's key folder is not one Tabstop made", "Nothing was written.", code=1)
-    collected = read_if_on(db, where, lambda: items.collect(db, where.project, found))
+    collected = read_if_on(
+        db,
+        where,
+        lambda: items.collect(db, where.project, found, items.project_folders(db, where.root)),
+    )
     project = {"id": project_id(where.root), "name": plain_name(where.root)}
     try:
         data = bundle.encode_or_invalid(collected.items, project, found, secret)
@@ -336,7 +340,7 @@ def import_(db, options) -> None:
     body = decode_file(options)
     project, root, name, link = target_project(db, body, options.project or "")
     try:
-        plan = importing.plan_import(db, body, project)
+        plan = importing.plan_import(db, body, project, root)
     except bundle.Refused:
         refused()
     preview(db, plan, body, name, root)
@@ -349,7 +353,7 @@ def import_(db, options) -> None:
         emit.line()
         say(NOTHING)
         return
-    plan = importing.plan_import(db, body, project)
+    plan = importing.plan_import(db, body, project, root)
     try:
         written = importing.apply_unless_raced(
             db, plan, root, datetime.now(timezone.utc).isoformat(), scrub_imports, link

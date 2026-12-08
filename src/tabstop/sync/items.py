@@ -7,10 +7,12 @@ removed. What never leaves is everything not built below: message text, transcri
 inodes, folders and paths, problem details, test commands, agent tasks."""
 
 import hashlib
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from tabstop.core import secrets, textclean
+from tabstop.core import projects, secrets, textclean
 from tabstop.store import refs, todos
 from tabstop.store.states import action_states, erased_refs, winners
 from tabstop.sync.device import Device
@@ -28,10 +30,46 @@ def note_key(event_ref: str, position: int) -> str:
     ).hexdigest()
 
 
-def clean_text(text: str) -> str:
-    """Text as it may leave or enter: masked, home paths removed, terminal controls removed.
-    Cleaning twice changes nothing."""
-    return textclean.home(secrets.mask(textclean.safe(text, lines=True)))
+FOLDER_TOKEN = "<tabstop:project-folder>"  # stands for the project's folder inside note text
+
+
+def project_folders(db, root: str) -> list[str]:
+    """Every folder registered for a project: its root, its linked worktrees and each folder
+    Tabstop was turned on for inside it, as typed and as resolved, longest first."""
+    from tabstop.store import scope
+
+    named = [root, *projects.worktrees(root)]
+    named += [
+        one
+        for one in scope.scope_folders(db)
+        if one != projects.EVERYTHING and projects.project_root(one) == root
+    ]
+    found = {os.path.normpath(one) for one in named if one} | {
+        os.path.realpath(one) for one in named if one
+    }
+    return sorted((one for one in found if len(one) > 1), key=len, reverse=True)
+
+
+def _folder_pattern(folders) -> re.Pattern | None:
+    names = "|".join(re.escape(one.rstrip("/")) for one in folders if len(one.rstrip("/")) > 1)
+    # whole path components only: not inside a longer name before it, and not followed by more of
+    # a name, so /srv/shop2 and /srv/shop.git are other folders than /srv/shop
+    return re.compile(rf"(?<![\w.~$/-])(?:{names})(?![\w-]|\.\w)") if names else None
+
+
+def clean_text(text: str, folders=()) -> str:
+    """Text as it may leave or enter: masked, the project's folders made one token, home paths
+    removed, terminal controls removed. Cleaning twice changes nothing."""
+    text = textclean.safe(text, lines=True)
+    pattern = _folder_pattern(sorted(folders, key=len, reverse=True))
+    if pattern:
+        text = pattern.sub(lambda _: FOLDER_TOKEN, text)
+    return textclean.home(secrets.mask(text))
+
+
+def expand_folder(text: str, folder: str) -> str:
+    """The token turned into the folder this machine runs the project in."""
+    return text.replace(FOLDER_TOKEN, folder) if folder else text
 
 
 def millis(moment: str) -> int:
@@ -78,7 +116,7 @@ def _peer_origins(db) -> dict:
     }
 
 
-def collect(db, project: str, device: Device) -> Collected:
+def collect(db, project: str, device: Device, folders=()) -> Collected:
     """Every item of one project that may leave this machine. Runs inside a read snapshot, so only
     notes whose message is in a folder Tabstop is on for are seen."""
     refs.authorize_all(db)
@@ -125,8 +163,8 @@ def collect(db, project: str, device: Device) -> Collected:
                 "event_ref": row["event_ref"],
                 "position": row["position"],
                 "type": row["type"],
-                "named": clean_text(row["named"]),
-                "text": clean_text(row["text"]),
+                "named": clean_text(row["named"], folders),
+                "text": clean_text(row["text"], folders),
                 "target": row["target"],
                 "target_key": key_of.get(row["target"], ""),
                 "at": row["at"],
@@ -136,7 +174,7 @@ def collect(db, project: str, device: Device) -> Collected:
         out.notes += row["type"] != "rule"
         out.items += _actions(states.get(row["ref"]), key, row, device, origin, out)
     out.items += _forwarded_erases(db, project, device, {item["key"] for item in out.items}, out)
-    out.items += _todos(db, project, device, out)
+    out.items += _todos(db, project, device, out, folders)
     return out
 
 
@@ -190,7 +228,7 @@ def _actions(state, key: str, row, device: Device, origin: dict, out: Collected)
     return found
 
 
-def _todos(db, project: str, device: Device, out: Collected) -> list:
+def _todos(db, project: str, device: Device, out: Collected, folders=()) -> list:
     peers = {
         row["id"]: row["origin_device"]
         for row in db.execute("SELECT id, origin_device FROM peer_todos")
@@ -205,8 +243,8 @@ def _todos(db, project: str, device: Device, out: Collected) -> list:
                 "hlc": [millis(item.touched_at), 0, device.id],
                 "origin": {"device": origin, "tool": "manual", "session": ""},
                 "id": item.id,
-                "text": clean_text(item.text),
-                "who": clean_text(item.who),
+                "text": clean_text(item.text, folders),
+                "who": clean_text(item.who, folders),
                 "added_at": item.added_at,
                 "touched_at": item.touched_at,
                 "done_at": item.done_at,
