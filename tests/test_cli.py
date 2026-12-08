@@ -64,7 +64,7 @@ def tool_path(folder, with_tabstop):
 
 def short_base() -> str | None:
     """A folder whose real path is short, so paths printed in screens stay on one line."""
-    return tempfile.gettempdir()  # the suite's own short root, never a shared /tmp
+    return os.environ.get("TABSTOP_TEST_SANDBOX")  # the run's own short root, not the shared /tmp
 
 
 class CliTest(unittest.TestCase):

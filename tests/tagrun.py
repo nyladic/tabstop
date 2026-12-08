@@ -389,7 +389,10 @@ class Run:
         """Worker number: this script on names, with its own store folder and TMPDIR."""
         folder = Path(f"{self.store}.w{number}")
         mark = self.claim(folder)
-        tmpdir = Path(tempfile.mkdtemp(prefix=f"ts{number}-", dir=self.temp))
+        # a short name, as screens wrap at 80 columns
+        tmpdir = self.temp / f"w{number}"
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        tmpdir.mkdir(mode=0o700)
         report = folder / "report.json"
         env = {**os.environ, "TABSTOP_DB": str(folder / self.store.name), "TMPDIR": str(tmpdir)}
         extra = {}
