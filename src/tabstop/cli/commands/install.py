@@ -540,10 +540,14 @@ def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C9
         said += drop_style(place, settings, retry) if place and not hooks_only else []
         before = settings.get("hooks", {})
         hooks = without_ours(before)
+        # only the file install changed (the local one) gets its empty events back, never a
+        # shared settings.json
+        own = target.name == settings_path(place).name if place else True
+        own_empty = empty.get(place, []) if own else []
         if hooks != before:  # a file with none of Tabstop's hooks keeps its hooks as they are
-            for event in empty.get(place, []):
+            for event in own_empty:
                 hooks.setdefault(event, [])  # an event that was an empty list comes back
-            if hooks or place in empty:
+            if hooks or (own and place in empty):
                 settings["hooks"] = hooks
             else:
                 settings.pop("hooks", None)

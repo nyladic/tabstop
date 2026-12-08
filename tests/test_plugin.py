@@ -265,6 +265,21 @@ class Plugin(CliTest):
         self.assertFalse(once.duplicate("hook", stdin, folder, now=1000.0 + once.WINDOW + 10))
         self.assertEqual(len(list(folder.iterdir())), 1)  # the old ones were pruned, not piled up
 
+    def test_a_claim_with_a_future_time_is_forgotten(self):
+        from tabstop.hooks import once
+
+        folder = self.dir / "claims"
+        stdin = json.dumps({"session_id": "s"})
+        self.assertFalse(once.duplicate("hook", stdin, folder, now=1000.0))
+        (stale,) = list(folder.iterdir())
+        os.utime(stale, (1000.0 + 5000, 1000.0 + 5000))  # the clock stepped back since
+        self.assertFalse(
+            once.duplicate(
+                "stop", json.dumps({"session_id": "t", "prompt_id": "p"}), folder, now=1000.0
+            )
+        )
+        self.assertFalse(stale.exists())
+
     def test_many_copies_at_once_give_exactly_one_answer(self):
         import threading
 

@@ -9,6 +9,7 @@ inodes, folders and paths, problem details, test commands, agent tasks."""
 import hashlib
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -45,9 +46,15 @@ def project_folders(root: str) -> list[str]:
 
 def _folder_pattern(folders) -> re.Pattern | None:
     names = "|".join(re.escape(one.rstrip("/")) for one in folders if len(one.rstrip("/")) > 1)
-    # whole path components only: not inside a longer name before it, and not followed by more of
-    # a name, so /srv/shop2 and /srv/shop.git are other folders than /srv/shop
-    return re.compile(rf"(?<![\w.~$/-])(?:{names})(?![\w-]|\.\w)") if names else None
+    # whole path components only: not inside a longer name before it (but after a file:// is fine),
+    # and not followed by more of a name, so /srv/shop2 and /srv/shop.git are other folders than
+    # /srv/shop. macOS folders match whatever their case, other systems keep case.
+    flags = re.IGNORECASE if sys.platform == "darwin" else 0
+    return (
+        re.compile(rf"(?:(?<![\w.~$/-])|(?<=file://))(?:{names})(?![\w-]|\.\w)", flags)
+        if names
+        else None
+    )
 
 
 def clean_text(text: str, folders=()) -> str:

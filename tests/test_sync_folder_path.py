@@ -63,3 +63,19 @@ class FolderPath(SyncCase):
         self.assertIn(f"the build is in {self.shop_b}/out and {self.shop_b}.", stored)
         self.assertNotIn(TOKEN, stored)
         self.assertNotIn(f"is in {self.shop_a}", stored)
+
+    def test_a_file_url_and_a_darwin_case_difference_are_swapped_too(self):
+        from unittest import mock
+
+        from tabstop.sync import items
+
+        folder = "/srv/shop"
+        self.assertEqual(
+            items.clean_text("see file:///srv/shop/x and (/srv/shop)", [folder]),
+            f"see file://{TOKEN}/x and ({TOKEN})",
+        )
+        self.assertEqual(items.clean_text("a/srv/shop b", [folder]), "a/srv/shop b")
+        with mock.patch("sys.platform", "linux"):
+            self.assertEqual(items.clean_text("/SRV/Shop/x", [folder]), "/SRV/Shop/x")
+        with mock.patch("sys.platform", "darwin"):
+            self.assertEqual(items.clean_text("/SRV/Shop/x", [folder]), f"{TOKEN}/x")

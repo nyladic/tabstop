@@ -365,6 +365,24 @@ class Install(CliTest):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn(self.dir.name, self.run_tabstop("folders").stdout)
 
+    def test_hooks_only_leaves_the_shared_file_alone_when_only_the_local_one_had_hooks(self):
+        local = self.dir / ".claude" / "settings.local.json"
+        shared = self.dir / ".claude" / "settings.json"
+        shared.parent.mkdir()
+        local.write_text(json.dumps({"hooks": {"Stop": []}}))
+        text = '{"model":   "x"}\n'
+        shared.write_text(text)
+        self.run_tabstop("install", str(self.dir), tty=True)
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(shared.read_bytes(), text.encode())
+        old = {"type": "command", "command": "python3 /old/tabstop.py hook # tabstop-hook"}
+        shared.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [old]}]}}))
+        local.write_text(json.dumps({"hooks": {"Stop": []}}))
+        self.run_tabstop("install", str(self.dir), tty=True)
+        self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertNotIn("Stop", json.loads(shared.read_text()).get("hooks", {}))
+
     def test_hooks_only_removes_an_older_tabstops_hook_from_the_shared_settings_too(self):
         shared = self.dir / ".claude" / "settings.json"
         shared.parent.mkdir()

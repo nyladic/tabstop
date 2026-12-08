@@ -71,10 +71,11 @@ def window(command: str) -> int:
 
 
 def forget_old(where: Path, now: float) -> None:
-    """Remove claims past the window, so the folder stays a handful of files."""
+    """Remove claims past the window, or stamped that far ahead of now (the clock stepped back), so
+    the folder stays a handful of files."""
     for entry in os.scandir(where):
         try:
-            if now - entry.stat().st_mtime >= WINDOW:
+            if abs(now - entry.stat().st_mtime) >= WINDOW:
                 os.unlink(entry.path)
         except OSError:
             continue

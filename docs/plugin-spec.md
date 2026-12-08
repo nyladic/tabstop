@@ -44,7 +44,7 @@ When `tabstop` is not on the path of the shell Claude Code uses, the test fails.
 
 ## Decision 2, never twice
 
-A hook takes a claim before it runs, in `src/tabstop/hooks/once.py`. The claim is a file in a `claims` folder beside the store, named by a hash of the event, `session_id`, `prompt_id`, `source`, `agent_id`, the store and the number of the claim's time window, made with O_EXCL so only one process can make it. The process that makes it runs the hook. A process that finds it, or the claim of the window before it that is still fresh, prints nothing and exits 0. A start claim holds 5 seconds, because resume and compact start a session again with the same `session_id` and a person can resume it again a few seconds later, while the copies of one call start within a second or two of each other. A prompt or stop claim holds 60 seconds, since its `prompt_id` never comes twice. The parent process is not part of the key, because Claude Code starts each hook command through a shell of its own, so the plugin's copy and the settings copy need not share a parent. Claims older than 60 seconds are removed before each claim.
+A hook takes a claim before it runs, in `src/tabstop/hooks/once.py`. The claim is a file in a `claims` folder beside the store, named by a hash of the event, `session_id`, `prompt_id`, `source`, `agent_id`, the store and the number of the claim's time window (a stop claim also hashes `last_assistant_message` and `stop_hook_active`, since a reply the Stop hook sent back ends the same turn again), made with O_EXCL so only one process can make it. The process that makes it runs the hook. A process that finds it, or the claim of the window before it that is still fresh, prints nothing and exits 0. A start claim holds 5 seconds, because resume and compact start a session again with the same `session_id` and a person can resume it again a few seconds later, while the copies of one call start within a second or two of each other. A prompt or stop claim holds 60 seconds, since its `prompt_id` never comes twice. The parent process is not part of the key, because Claude Code starts each hook command through a shell of its own, so the plugin's copy and the settings copy need not share a parent. Claims more than 60 seconds old, or stamped more than 60 seconds ahead of now because the clock stepped back, are removed before each claim.
 
 Why this one. It reads no settings file, so it is the same for the plugin, for hooks in settings, for `--plugin-dir`, for a project that disables the plugin, and for managed settings. It needs no state beyond a few small files, and it undoes itself when the plugin is removed, since the settings hooks then run alone and are the only copy to claim. `tabstop install` no longer depends on whether the plugin is on, so removing the plugin never leaves a project without hooks.
 
@@ -56,7 +56,7 @@ A Tabstop older than 0.5.0 takes no claim, so it can run beside a newer copy. Th
 
 ### Case table
 
-Each row is a test in `tests/test_plugin.py`. A claim is named by event, `session_id`, `prompt_id`, `source`, `agent_id` and its time window.
+Each row is a test in `tests/test_plugin.py`. A claim is named by event, `session_id`, `prompt_id`, `source`, `agent_id`, its time window and, for Stop, the last message and `stop_hook_active`.
 
 | Case | Result |
 | --- | --- |
@@ -126,6 +126,8 @@ The version places check, that `plugin.json` follows the package version, is hel
 ## Limits
 
 1. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy the card can show twice. Status warns about it and names `tabstop uninstall --hooks-only FOLDER`. See Older copies.
-2. A Stop hook fired again for the same `prompt_id` within 60 seconds is skipped. It prints nothing, and the next event reads what it would have.
+2. A Stop hook fired again for the same `prompt_id` within 60 seconds with the same `last_assistant_message` and `stop_hook_active` is skipped. It prints nothing, and the next event reads what it would have. A Stop with another final message or flag prints.
 3. The shell test needs `sh`, so the plugin is for Linux and macOS, which is where Tabstop is supported.
 4. The Claude Code side, that it runs the plugin's hooks and merges them as the docs say, is not run in tests, since tests never touch a real `~/.claude`.
+5. A start copy that starts more than 5 seconds after the first also prints, since the start claim holds only 5 seconds. This is accepted, as copies of one call start within a second or two.
+6. A first copy that dies or times out after it took the claim leaves the second silent, so that card is lost once. This is accepted, since the claim must be taken before the handler runs to keep two copies from printing.
