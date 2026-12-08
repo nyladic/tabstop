@@ -179,6 +179,47 @@ entry.run_hook("prompt")
         self.assertEqual(done.returncode, 0)
 
     @new
+    def test_a_broken_debug_echo_cannot_stop_the_log_line(self):
+        guard = self.E.hooks_guard
+        env = {"TABSTOP_DB": str(self.dir / "x.db"), "TABSTOP_DEBUG": "1"}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(guard.emit, "err", side_effect=OSError("broken stderr")),
+        ):
+            try:
+                raise ValueError("x")
+            except ValueError:
+                guard.record_hook_failure("prompt")
+        self.assertRegex((self.dir / "hook-errors.log").read_text(), r" prompt ValueError at ")
+
+    @new
+    def test_hold_takes_the_claim_without_printing(self):
+        from tabstop.hooks import entry
+
+        entry.reopen()
+        out = io.StringIO()
+        dog = self.E.hooks_guard.Watchdog(5, "Stop", "late")
+        with redirect_stdout(out):
+            self.assertIs(dog.hold(), True)
+            self.assertIs(dog.say("x"), False, "the claim is held: the watchdog's say is silent")
+            self.assertIs(dog.hold(), False)
+        self.assertEqual(out.getvalue(), "")
+        entry.reopen()
+
+    @new
+    def test_say_returns_whether_this_call_printed(self):
+        from tabstop.hooks import entry
+
+        entry.reopen()
+        out = io.StringIO()
+        dog = self.E.hooks_guard.Watchdog(5, "Stop", "late")
+        with redirect_stdout(out):
+            self.assertIs(dog.say("one"), True)
+            self.assertIs(dog.say("two"), False, "the claim is taken: nothing printed")
+        self.assertEqual(out.getvalue(), "one\n")
+        entry.reopen()
+
+    @new
     def test_two_watchdogs_print_once(self):
         from tabstop.hooks import entry
 

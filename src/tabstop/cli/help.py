@@ -209,7 +209,7 @@ GUIDE = (
     (
         "For programs",
         [
-            ("--json", "other programs and scripts read it, such as the Connect gateway"),
+            ("--json", "other programs and scripts read it"),
             ("whats-new", "a JSON change feed since a cursor"),
         ],
     ),

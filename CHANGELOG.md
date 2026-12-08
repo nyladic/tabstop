@@ -26,6 +26,9 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 - The release tooling now writes and commits `plugin/.claude-plugin/plugin.json` too, so a release no longer leaves the plugin on the old version. Why: only three files were listed.
 
+- A hook process now ends by `os._exit` after flushing stdout and stderr, instead of shutting the interpreter down. A failed hook, and a flush that fails, are noted in `hook-errors.log`. Why: on macOS with Python 3.11 and 3.12 a hook sometimes crashed at exit (signal 11, nothing printed). A cancelled timer thread waking during interpreter shutdown is the likely cause, not proven. The crash came from the hook's own exit and changed no stored note. The exit masks no signal and starts no timer: a hook stuck after its answer, for example on a full pipe, is ended by Claude Code's hook timeout. The record that a note was delivered is written right after the answer is printed, with no waiting in between. Nothing is recorded when the hook's own time-out sentence was printed instead of the answer, or when the content was dropped before it printed, even if a notice printed in its place. A turn with nothing to deliver is recorded only while the hook still holds the right to answer. A turn with nothing new is recorded, so the cursor moves. A hook unblocks SIGINT and SIGTERM and sets them to their default action on entry, so a signal ends it at once. With `TABSTOP_DEBUG=1`, a broken stderr no longer stops the log line. A process killed between the print and the record repeats that answer on the next turn. A hook run with `TABSTOP_OFF=1` returns without this, and a kill that cannot be caught still ends it at once.
+- `tabstop --help` and the reference no longer name a private product in the `--json` line, and the 0.4.0 notes no longer do either. Why: a user cannot look it up.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -35,7 +38,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 - `.github/workflows/release.yml`, `scripts/release.py` and `scripts/version_sync.py` compute the next version from commit titles and open a release pull request, and merging it tags, releases and tests the tag. Why: the version was chosen and written by hand in several places.
 - `tabstop todo` with add, done, reopen, edit and remove, and a To do section in status. Why: there was no quick place to keep small things for a project from the terminal. It is commands only, with no model call and nothing read from transcripts, because agent-written open items in earlier versions went stale with nothing to close them.
 - `tabstop add [type] "text"` records a now, decided or rule note by command. Why: a fact you knew had no way in unless a session wrote it.
-- `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so Connect sees no to-dos until a later Connect change.
+- `status --json --rich` gains `todo` and `todo_older`. Plain `status --json`, contract 2, is byte for byte the same, so programs that read it see no to-dos until a later change.
 - `tabstop status --progress` and `--problems`.
 
 ### Changed

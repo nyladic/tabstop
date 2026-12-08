@@ -1,0 +1,52 @@
+name: macos-hook-loop
+# Run by hand only. Loops the hook tests and the three hook commands on macOS, to prove that a hook
+# no longer crashes at exit (signal 11 on 3.11 and 3.12). It never runs on a push or a pull request.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    env:
+      PYTHONFAULTHANDLER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The three hook commands, 200 times each
+        run: |
+          set -u
+          export TABSTOP_DB="$RUNNER_TEMP/loop.db"
+          bad=0
+          for i in $(seq 1 200); do
+            for hook in hook prompt stop; do
+              code=0
+              echo '{"cwd":"/tmp","session_id":"s1"}' | python tabstop.py "$hook" > /dev/null 2> "$RUNNER_TEMP/err.txt" || code=$?
+              if [ "$code" -ne 0 ]; then
+                bad=$((bad+1))
+                echo "run $i $hook exit $code"
+                cat "$RUNNER_TEMP/err.txt"
+              fi
+            done
+          done
+          echo "failed runs: $bad"
+          test "$bad" -eq 0
+      - name: The hook tests, 200 times
+        working-directory: tests
+        run: |
+          set -u
+          export TABSTOP_DB="$RUNNER_TEMP/loop-tests.db"
+          for i in $(seq 1 200); do
+            code=0
+            python -m unittest test_proof.Hooks test_hook_imports test_hook_exclusions > "$RUNNER_TEMP/round.txt" 2>&1 || code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "round $i failed with exit $code"
+              cat "$RUNNER_TEMP/round.txt"
+              exit 1
+            fi
+          done

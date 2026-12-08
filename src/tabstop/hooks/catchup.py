@@ -295,16 +295,18 @@ def stop(stdin: str) -> None:
     hard = began + STOP_HARD_SECONDS
     dog = threading.Timer(STOP_HARD_SECONDS, lambda: guard.leave(0))
     dog.daemon = True
-    dog.start()
     try:
-        deadline = began + PROMPT_SECONDS
-        data = jsontext.loads(stdin)
-        db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+        dog.start()
         try:
-            guard.limit_queries(db, hard)
-            read_own(db, data, deadline)
-        finally:
-            db.close()
-    except Exception:
-        guard.record_hook_failure("stop")
-    dog.cancel()
+            deadline = began + PROMPT_SECONDS
+            data = jsontext.loads(stdin)
+            db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
+            try:
+                guard.limit_queries(db, hard)
+                read_own(db, data, deadline)
+            finally:
+                db.close()
+        except Exception:
+            guard.record_hook_failure("stop")
+    finally:
+        dog.cancel()  # on every way out

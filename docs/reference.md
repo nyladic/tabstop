@@ -500,7 +500,7 @@ Then the turn that wrote the note. It reads only notes `status` could show, so n
 
 ### --json
 
-`tabstop --help` lists `--json` and `whats-new` under the heading For programs, because other programs and scripts read them, such as the Connect gateway. They are not another way to view the output.
+`tabstop --help` lists `--json` and `whats-new` under the heading For programs, because other programs and scripts read them. They are not another way to view the output.
 
 `tabstop`, `tabstop status`, `tabstop check`, `tabstop agents`, `tabstop resume`, `tabstop folders`, `tabstop search` and `tabstop show` take `--json`, and stdout is one JSON object, with `"version": 1`, and nothing else (hints and progress go to stderr). It holds the same items as the text, in the same order, so forgotten, erased and ignored items stay out.
 

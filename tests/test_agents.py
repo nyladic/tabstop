@@ -1848,11 +1848,19 @@ class Reading(Agents):
         self.assertIn("agents", list(help.JSON_COMMANDS))
         self.agent(self.main(), steps=[("edit", "a.py")])
         child = (
-            "import io, json, runpy, sys\n"
+            "import io, json, os, runpy, sys\n"
             "sys.argv = ['tabstop.py', 'hook']\n"
             "sys.stdin = io.StringIO(json.dumps({'cwd': '/work/alpha', 'session_id': 'q'}))\n"
+            "real_exit = os._exit\n"
+            "def exiting(code=0):  # a hook ends by os._exit, so the marker is written there\n"
+            "    sys.stdout.flush()\n"
+            "    found = sorted(m for m in sys.modules if 'agent' in m)\n"
+            "    sys.stderr.write('@@' + json.dumps(found))\n"
+            "    sys.stderr.flush()\n"
+            "    real_exit(code)\n"
+            "os._exit = exiting\n"
             "try:\n    runpy.run_path(SCRIPT, run_name='__main__')\nexcept SystemExit:\n    pass\n"
-            "sys.stderr.write('@@' + json.dumps(sorted(m for m in sys.modules if 'agent' in m)))\n"
+            "exiting(0)\n"
         )
         done = subprocess.run(
             [sys.executable, "-c", f"SCRIPT = {str(ROOT / 'tabstop.py')!r}\n{child}"],

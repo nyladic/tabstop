@@ -13,6 +13,9 @@ except ModuleNotFoundError:
 import ast
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from tabstop.cli import emit
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "tabstop"
 WRITER = "cli/emit.py"
@@ -133,6 +136,32 @@ class OnlyEmitWrites(unittest.TestCase):
 
     def test_emit_may_write(self):
         self.assertEqual(scan({WRITER: "import sys\nsys.stdout.write('x')\n"}), [])
+
+
+class Stream:
+    def __init__(self, fails):
+        self.fails = fails
+        self.flushed = 0
+
+    def flush(self):
+        self.flushed += 1
+        if self.fails:
+            raise BrokenPipeError
+
+
+class FlushEach(unittest.TestCase):
+    """The case table of the hook's final flush. Each row: (stdout fails, stderr fails) and the
+    literal count of reported errors, with both streams flushed once in every row."""
+
+    def test_table(self):
+        rows = [(False, False, 0), (True, False, 1), (False, True, 1), (True, True, 2)]
+        for out_fails, err_fails, errors in rows:
+            with self.subTest(out=out_fails, err=err_fails):
+                out, err, reported = Stream(out_fails), Stream(err_fails), []
+                note = reported.append
+                with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+                    emit.flush_each(lambda note=note: note(1))
+                self.assertEqual((out.flushed, err.flushed, len(reported)), (1, 1, errors))
 
 
 if __name__ == "__main__":

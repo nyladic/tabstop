@@ -94,14 +94,14 @@ Three hooks are registered in a project's `.claude/settings.local.json`.
 - `SessionStart` prints the card, a short block (aimed at 2,000 characters) with the project's last state, rules, recent decisions and what changed in git since the last note. It also adds the note instruction and the names of your other installed projects. If the folder is not an installed project, or is ignored, it prints nothing.
 - `UserPromptSubmit` prints the delta. Each session has a delivery cursor, the highest sequence number already shown to it. On each prompt the hook first reads the new lines of this session's own transcript and starts the background reader for the rest, then prints only what is new since the cursor, meaning notes written by other sessions in the same project, new problems, and anything still unread.
 
-  If nothing is new it prints nothing, so a quiet project costs no context, apart from one line while a background read is still running. The cursor (`hooks/delivery.py`) moves only after the text has been written out, so a failed write does not mark anything as delivered.
+  If nothing is new it prints nothing, so a quiet project costs no context, apart from a notice that still has to be shown or one line while a background read is still running. The cursor (`hooks/delivery.py`) moves only after the text has been written out, so a failed write does not mark anything as delivered. It also moves for a turn with nothing to deliver, while the hook still holds the right to answer. Such a turn may still print a notice or the background-read line, and those lines alone never stand in for delivered content.
 - `Stop` reads the finished reply and stores its note lines. It prints nothing.
 
 Hooks run on every prompt, so start-up cost matters. The dispatcher in `hooks/entry.py` imports almost nothing before deciding where to go. A small replacement for `dataclasses` (`core/slim.py`) exists because the standard module pulls in `inspect` and `ast`, which cost some milliseconds on every hook start.
 
 ### The hook rule
 
-A hook is designed to fail without interrupting your session. `hooks/entry.py` starts a backstop timer before importing anything else, and each hook runs its own watchdog of 11 seconds for session start, 3.5 for a prompt and for stop.
+A hook is designed to fail without interrupting your session. `hooks/entry.py` starts a backstop timer before importing anything else, and each hook runs its own watchdog of 11 seconds for session start, 3.5 for a prompt and for stop. A hook process ends in one ordered step (`finish` in `hooks/entry.py`): it flushes stdout and stderr, logs a flush error to `hook-errors.log`, then calls `os._exit`, so the interpreter never shuts down. It masks no signal and starts no timer for this, and it unblocks SIGINT and SIGTERM and sets them to their default action first, so a signal ends the process at once. A hook that hangs after that, for example on a full pipe, is ended by Claude Code's own hook timeout. The delivery record is written right after the answer is printed, with no wait between, and only when this hook printed it (not when the time-out sentence took its place, and not for content that was dropped before it printed; a turn with nothing new is recorded, so its cursor moves); a kill between the print and the record repeats that answer on the next turn.
 
 If a hook is slow, or raises anything at all, a single lock lets only one answer through.
 
@@ -110,7 +110,7 @@ If a hook is slow, or raises anything at all, a single lock lets only one answer
 
 There are five fixed sentences, three for a failure and two for a time-out. Stop prints none of them. The process exits with status 0 either way.
 
-The sentences never contain stored text, paths, counts or exception text. A closed or full pipe is handled the same way, with exit 0 and no traceback. Setting `TABSTOP_OFF=1` turns every hook into a no-op.
+The sentences never contain stored text, paths, counts or exception text. A closed pipe ends with exit 0 and no traceback. A full pipe blocks the final flush, and Claude Code's hook timeout ends the process by signal, not with status 0. Setting `TABSTOP_OFF=1` turns every hook into a no-op.
 
 ## Codex
 
