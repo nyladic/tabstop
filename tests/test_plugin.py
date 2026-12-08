@@ -491,7 +491,8 @@ class Docs(unittest.TestCase):
         self.assertIn(f"claude plugin uninstall {PLUGIN_ID}", self.read("docs/reference.md"))
 
     def test_the_changelog_names_the_plugin_under_the_release_that_ships_it(self):
-        section = self.read("CHANGELOG.md").split("## [0.5.0]", 1)[1].split("\n## [", 1)[0]
+        # the release workflow numbers the Unreleased section, so the plugin is named there
+        section = self.read("CHANGELOG.md").split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("plugin", section)
 
     def test_the_release_commits_every_place_that_names_the_version(self):
@@ -502,12 +503,14 @@ class Docs(unittest.TestCase):
         self.assertIn("plugin/.codex-plugin/plugin.json", release)
         self.assertRegex(workflow, r"git add [^\n]*plugin/\.codex-plugin/plugin\.json")
 
-    def test_the_release_says_0_5_0_in_every_place(self):
-        self.assertEqual(package_version(), "0.5.0")
-        self.assertEqual(load("plugin/.claude-plugin/plugin.json")["version"], "0.5.0")
-        self.assertEqual(load("plugin/.codex-plugin/plugin.json")["version"], "0.5.0")
-        self.assertRegex(self.read("CHANGELOG.md"), r"(?m)^## \[0\.5\.0\] - ")
-        self.assertIn('__version__ = "0.5.0"', self.read("src/tabstop/__init__.py"))
+    def test_every_place_says_the_package_version_and_the_release_workflow_numbers_the_next(self):
+        version = package_version()
+        self.assertEqual(load("plugin/.claude-plugin/plugin.json")["version"], version)
+        self.assertEqual(load("plugin/.codex-plugin/plugin.json")["version"], version)
+        self.assertIn(f'__version__ = "{version}"', self.read("src/tabstop/__init__.py"))
+        changelog = self.read("CHANGELOG.md")
+        self.assertEqual(changelog.count("## [Unreleased]"), 1)
+        self.assertRegex(changelog, rf"(?m)^## \[{re.escape(version)}\] - ")  # the last release
 
     def test_the_spec_names_a_test_that_exists_for_every_check(self):
         spec = self.read("docs/plugin-spec.md")

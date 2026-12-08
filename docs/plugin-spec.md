@@ -113,8 +113,8 @@ Tabstop never runs `claude plugin` to change anything. It runs `claude plugin li
 | Status names hooks beside the plugin | `test_status_names_settings_hooks_that_run_beside_the_plugin` |
 | Every copy of a hook runs | `test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print` |
 | Docs give the real install and uninstall commands | `test_the_documented_install_and_uninstall_commands_are_the_real_ones` |
-| The changelog names the plugin under 0.5.0 | `test_the_changelog_names_the_plugin_under_the_release_that_ships_it` |
-| Every place says 0.5.0 | `test_the_release_says_0_5_0_in_every_place` |
+| The changelog names the plugin under Unreleased, which the release workflow numbers | `test_the_changelog_names_the_plugin_under_the_release_that_ships_it` |
+| Every place says the package version | `test_every_place_says_the_package_version_and_the_release_workflow_numbers_the_next` |
 | The release commits plugin.json | `test_the_release_commits_every_place_that_names_the_version` |
 
 The version places check, that `plugin.json` follows the package version, is held by the planted mismatch case in `tests/test_release_tooling.py`.
