@@ -10,6 +10,8 @@ permissions:
 jobs:
   facts:
     name: intake-facts
+    # Outside pull requests come from forks; the owner's own branches skip the checks for strangers.
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

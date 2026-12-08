@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "tabstop"
-AFTER_COMMAND = re.compile(r"\btabstop [a-z][a-z-]*( --?[a-z-]+)* $")  # a value right after it
+AFTER_COMMAND = re.compile(r"\btabstop [a-z][a-z-]*(?: --?[a-z][a-z-]*)* $")  # a value right after it
 QUOTERS = ("command_path", "quote", "join", "command")  # the calls that make a value safe to copy
 # values that are IDs, counts or fixed words by construction, never a path or a name
 PLAIN = re.compile(
