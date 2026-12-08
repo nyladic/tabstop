@@ -477,14 +477,14 @@ def confirmed_removal(loaded: list) -> bool:
     no. With no hook of Tabstop's anywhere there is nothing to ask."""
     shown = []
     for _, target, settings in loaded:
-        found = [
-            (event, str(one.get("command", "")))
-            for event, groups in settings.get("hooks", {}).items()
-            for group in (groups if isinstance(groups, list) else [])
-            if isinstance(group, dict)
-            for one in (group.get("hooks") if isinstance(group.get("hooks"), list) else [])
-            if isinstance(one, dict) and str(one.get("command", "")).endswith(HOOK_MARKS)
-        ]
+        found = []
+        for event, groups in settings.get("hooks", {}).items():
+            for group in groups if isinstance(groups, list) else []:
+                inner = group.get("hooks") if isinstance(group, dict) else None
+                for one in inner if isinstance(inner, list) else []:
+                    line = str(one.get("command", "")) if isinstance(one, dict) else ""
+                    if line.endswith(HOOK_MARKS):
+                        found.append((event, line))
         if found:
             shown.append(f"{text.printable(text.home_path(str(target)))} holds")
             shown += [f"  {event}  {text.printable(command)}" for event, command in found]
