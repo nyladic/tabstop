@@ -343,6 +343,25 @@ class Folders(Trust):
         self.assertEqual(found[0]["trust"], "not checked")
         self.assertIn("not checked", folders_command.screen([], False, found))
 
+    def test_folders_names_the_codex_plugin_state_like_status(self):
+        from tabstop.cli import plugins
+
+        self.register()
+        on = {"installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": True}]}
+        for label, asked, want in (
+            ("on", plugins.Asked(on), "the Tabstop plugin runs the hooks"),
+            ("unknown", plugins.Asked(None, "codex failed"), "could not check, codex failed"),
+            ("off", plugins.Asked({"installed": []}), "none of ours"),
+        ):
+            plugins.forget()
+            with self.subTest(state=label), mock.patch.object(plugins, "ask", return_value=asked):
+                found = folders_command.codex_homes(self.db)
+                self.assertEqual(found[0]["plugin"], label)
+                shown = " ".join(folders_command.screen([], False, found).split())
+                self.assertIn(want, shown)
+                if label != "off":
+                    self.assertNotIn("none of ours", shown)
+
     def test_no_hooks_of_ours_means_no_trust_to_report(self):
         self.register()
         self.assertIsNone(folders_command.codex_homes(self.db)[0]["trust"])

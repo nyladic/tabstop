@@ -25,7 +25,7 @@ Claude Code hands a hook the same fields under the same event names, so the lowe
 2. `hooks/catchup.py` reads a Codex rollout through the Codex reader when the hook's `transcript_path` is named like one, so the start, prompt and stop hooks catch up as they do for Claude Code.
 3. `cli/plugins.py` asks `codex plugin list --json` (and `claude plugin list --json`), and install writes no hooks when the Tabstop plugin is enabled.
 4. `ingest/codextools.py` makes the same work, test-call, edit and commit records a Claude transcript gives, from `exec_command_end` and `patch_apply_end`, and `store/codex_store.py` stores them for a main thread and, under its own run and agent id, for a sub-agent thread.
-5. `tabstop install --codex` adds the three hooks to `$CODEX_HOME/hooks.json`, and `tabstop uninstall --codex` removes only those, deleting the file when nothing else was in it.
+5. When the Codex plugin is off, `tabstop install --codex` adds the three hooks to `$CODEX_HOME/hooks.json`. When the plugin is on or cannot be asked, it adds none. `tabstop uninstall --codex` `tabstop uninstall --codex` removes only those, deleting the file when nothing else was in it.
 6. `.agents/plugins/marketplace.json` and `plugin/.codex-plugin/plugin.json` make `codex plugin marketplace add nyladic/tabstop` work from the same repository and the same `plugin/` folder.
 
 ## Hook trust
@@ -39,7 +39,7 @@ Question: is there a supported way for `tabstop install --codex`, run by the per
 
 What `tabstop install --codex` does, in `src/tabstop/cli/codex_trust.py`:
 
-1. Install is for a person. It writes `hooks.json` as before and then, as Codex's own `/hooks` does, shows the three hooks with their command lines and asks `[y/N]`. Only `y` or `yes` goes on. With no terminal on its input, no answer or any other answer, nothing is recorded and it prints the one step. Uninstall takes trust back without asking. Tests: `Asks` in `tests/test_codex_trust.py`.
+1. Install is for a person. When the plugin is off it writes `hooks.json` and then, as Codex's own `/hooks` does, shows the three hooks with their command lines and asks `[y/N]`. Only `y` or `yes` goes on. With no terminal on its input, no answer or any other answer, nothing is recorded and it prints the one step. Uninstall takes trust back without asking. Tests: `Asks` in `tests/test_codex_trust.py`.
 2. Starts `codex app-server` with `CODEX_HOME` set to that home, asks `hooks/list`, and keeps only a hook from that home's `hooks.json` whose command is exactly one of the three lines install wrote.
 3. For each of those not yet trusted, sends `config/batchWrite` with `hooks.state."<key>".trusted_hash` set to the `currentHash` Codex itself reported. The hash is never computed by Tabstop, so a change in how Codex hashes cannot make a wrong entry.
 4. Has already written the hooks to `hooks.json`, since running install is the owner's consent to that. The question is only about trust. Prints `trusted in Codex for Tabstop's three hooks only` after a yes. If Codex is not on the path, does not answer in 10 seconds or refuses, it changes nothing and prints `written but not trusted by Codex yet` and the one step `In Codex, run /hooks and trust Tabstop's three hooks.`
@@ -118,7 +118,7 @@ A feature ships with Claude Code and Codex support, or with a platform limit pro
 
 Platform limits, documented with the official page:
 
-1. Codex runs a hook only after the person trusts it, and `codex exec` skips an untrusted hook silently (learn.chatgpt.com/docs/hooks). This is no longer a limit for a person who runs `tabstop install --codex` with Codex on the path, which records the trust (see "Hook trust"). Otherwise the one step is printed and `tabstop folders` says so.
+1. Codex runs a hook only after the person trusts it, and `codex exec` skips an untrusted hook silently (learn.chatgpt.com/docs/hooks). When the plugin is off and a person runs `tabstop install --codex` at a terminal with Codex on the path, it records the trust after a yes (see "Hook trust"). Otherwise the one step is printed and `tabstop folders` says so.
 2. The rollout format is not a stable interface (learn.chatgpt.com/docs/hooks). A record Tabstop does not recognise is skipped. The `item_completed` shape is held by a redacted fixture of a real codex-cli 0.159.1 session, and the older protocol shape by hand-written fixtures.
 3. Codex has no output style, so `--status-style` is not offered for Codex. The start card carries the note instruction.
 4. Plugin hooks are for plugins installed by hand, not Codex's public directory (learn.chatgpt.com/docs/plugins/build).
@@ -136,7 +136,7 @@ Run on 8 December 2026 with codex-cli 0.159.1 and Claude Code 2.1.339, each on a
 | `tabstop check` | `not run since 1 file changed (calc.py)`, then after a run `passed after the last edit` | Before the fix `No edits are recorded` (finding below). After it `passed after the last edit at 07:43` |
 | `tabstop agents` | One main run, `edits 4`, the commit known, `tests older than the last edit`, then `passed` | One Codex run, `edits 5` and `tests passed` once the fix was in, and the toy's uncommitted files listed |
 | Hooks and plugin | `claude plugin marketplace add`, `install`, `list` (version 0.5.0), `uninstall` all worked in a scratch config | `codex plugin marketplace add`, `plugin add`, `plugin list`, `plugin remove`, `marketplace remove` all worked in a scratch home |
-| Hook trust | Not needed | `install --codex` trusted the three hooks, the hooks ran, `folders` said `trusted in Codex`, `uninstall --codex` removed the three entries and `hooks.json`, and Codex's own `projects` entry stayed. With codex off the path, install printed the one step |
+| Hook trust | Not needed | With the plugin off, `install --codex` trusted the three hooks after a yes at a terminal, the hooks ran, `folders` said `trusted in Codex`, `uninstall --codex` removed the three entries and `hooks.json`, and Codex's own `projects` entry stayed. With codex off the path, install printed the one step |
 | Export and import to a second scratch home | 8 notes moved, the start card's note lines equal, only the working tree and the local `Prompts sent by scripts` line differ | 10 notes moved, same result |
 
 Findings, each fixed:

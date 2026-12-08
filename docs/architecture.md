@@ -114,7 +114,7 @@ The sentences never contain stored text, paths, counts or exception text. A clos
 
 ## Codex
 
-Codex CLI runs the same three hooks as Claude Code, and `hooks/codex_input.py` names a Codex session as the store does, from strings alone, before the hooks run unchanged. `tabstop install --codex` registers one Codex home in Tabstop's own database and adds the hooks to its `hooks.json`. The sessions are read from their rollout files on disk.
+Codex CLI runs the same three hooks as Claude Code, and `hooks/codex_input.py` names a Codex session as the store does, from strings alone, before the hooks run unchanged. `tabstop install --codex` registers one Codex home in Tabstop's own database. When the Codex plugin is off, it also adds the hooks to that home's `hooks.json`. The sessions are read from their rollout files on disk.
 
 `ingest/codex.py` does not walk the folder looking for sessions. Codex keeps its own list of sessions in `state_N.sqlite`. Tabstop opens that file read-only through SQLite's authorizer set to deny by default, allowing only six columns of its `threads` table, plus the table names and that table's column list. A rollout file is opened only after that list says the session started in a project you installed.
 

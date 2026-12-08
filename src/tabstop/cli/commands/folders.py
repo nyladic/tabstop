@@ -6,7 +6,7 @@ from pathlib import Path
 from tabstop.cli import codex_trust, coverage, emit
 from tabstop.cli.output import screen_width, show_json, styler
 from tabstop.cli.settings import our_hook_lines, settings_path
-from tabstop.core import jsontext, projects, textclean
+from tabstop.core import projects, textclean
 from tabstop.render import grid, text
 from tabstop.store import connection
 from tabstop.store import scope as store_scope
@@ -78,7 +78,7 @@ def installed(db) -> list[dict]:
                 "folder": row["path"],
                 "plugin": answer.state,
                 "plugin_reason": answer.reason,
-                "settings": files[0] if files else "",
+                "settings": files[0] if files else None,
                 "settings_more": files[1:],
                 "worktrees": sorted(projects.worktrees(row["path"])),
             }
@@ -92,16 +92,6 @@ def everything_on(db) -> bool:
     return bool(row)
 
 
-def has_our_hooks(file: Path) -> bool:
-    """Whether a Codex hooks.json holds a hook Tabstop wrote. A file that is missing, not a file or
-    unreadable holds none, and nothing here changes it."""
-    try:
-        data = jsontext.loads(file.read_text()) if file.is_file() else {}
-    except (ValueError, OSError):
-        return False
-    return isinstance(data, dict) and projects.hooks_have_ours(data.get("hooks"))
-
-
 def codex_homes(db) -> list[dict]:
     """Each Codex home Tabstop reads, with the hooks.json `tabstop install --codex` wrote to it, or
     None when no hook of ours is there."""
@@ -109,10 +99,20 @@ def codex_homes(db) -> list[dict]:
 
     found = []
     for row in codex.consented_homes(db):
-        file = Path(os.path.realpath(row["path"])) / "hooks.json"
-        ours = has_our_hooks(file)
-        trust = codex_trust.state(str(file.parent)) if ours else None
-        found.append({"home": row["path"], "hooks": str(file) if ours else None, "trust": trust})
+        home = os.path.realpath(row["path"])
+        file = Path(home) / "hooks.json"
+        ours = coverage.codex_hooks_have_ours(home)
+        answer = coverage.codex_plugin(home)
+        trust = codex_trust.state(home) if ours else None
+        found.append(
+            {
+                "home": row["path"],
+                "plugin": answer.state,
+                "plugin_reason": answer.reason,
+                "hooks": str(file) if ours else None,
+                "trust": trust,
+            }
+        )
     return found
 
 
@@ -181,10 +181,14 @@ def screen(found: list[dict], everything: bool = False, codex: list[dict] | None
     for number, home in enumerate(codex):
         name = "codex" if not number else ""
         lines += lay.path_row("home", text.tilde(home["home"]), name=name)
+        if home["plugin"] == coverage.ON:
+            lines += lay.row("plugin", "the Tabstop plugin runs the hooks", name="")
+        elif home["plugin"] == coverage.UNKNOWN:
+            lines += lay.row("plugin", f"could not check, {home['plugin_reason']}", name="")
         if home["hooks"]:
             lines += lay.path_row("hooks", text.tilde(home["hooks"]), name="")
             lines += lay.row("trust", trust_said(home["trust"]), name="")
-        else:
+        elif home["plugin"] == coverage.OFF:
             lines += lay.row("hooks", "none of ours", name="")
     trees = sum(len(entry["worktrees"]) for entry in found)
     facts = [f"{len(found)} installed", *([text.counted(trees, "worktree")] if trees else [])]

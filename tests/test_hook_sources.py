@@ -147,6 +147,17 @@ INSTALL_SENTENCES = (
 )
 
 
+class ScreensReadHooksThroughCoverage(unittest.TestCase):
+    def test_no_screen_reads_a_hooks_file_itself(self):
+        # status and folders ask `cli/coverage.py`, which holds the one reader of each file
+        for name in ("cli/commands/folders.py", "cli/commands/status.py"):
+            text = (ROOT / "src" / "tabstop" / name).read_text()
+            with self.subTest(file=name):
+                self.assertNotIn("jsontext", text)
+                self.assertNotRegex(text, r"(?<![_a-z])hooks_have_ours")
+                self.assertNotIn("read_text", text)
+
+
 class DocsStateTheInstallCases(unittest.TestCase):
     def test_readme_and_install_guide_hold_the_same_install_sentences(self):
         for name in ("README.md", "docs/install.md"):
@@ -159,6 +170,60 @@ class DocsStateTheInstallCases(unittest.TestCase):
         for name in ("README.md", "docs/install.md"):
             text = " ".join((ROOT / name).read_text().split())
             self.assertNotIn("`tabstop install --codex` writes the three hooks", text, name)
+
+
+def doc_sentences():
+    """Every sentence of the README, the guides and the newest CHANGELOG section, with its place."""
+    names = ["README.md", *(p.as_posix() for p in sorted(Path("docs").glob("*.md")))]
+    for name in names:
+        if name.endswith("design.md"):
+            continue
+        text = (ROOT / name).read_text()
+        yield from _split(name, text)
+    log = (ROOT / "src/tabstop/CHANGELOG.md").read_text()
+    top = log[: log.index("\n## [", log.index("\n## [") + 1)] if log.count("\n## [") > 1 else log
+    yield from _split("src/tabstop/CHANGELOG.md", top)
+
+
+def _split(name, text):
+    for number, line in enumerate(text.splitlines(), 1):
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z`*])", line):
+            yield name, number, sentence.strip()
+
+
+INSTALL_VERB = re.compile(r"\b(writes?|adds?|trusts?|records?|put|puts|installs)\b", re.I)
+HOOK_WORD = re.compile(r"\b(hooks?|trust)\b", re.I)
+INSTALL_SUBJECT = re.compile(r"(?<!un)install\b(?! (with one|one of))|\bthe plugin\b", re.I)
+CONDITION = re.compile(
+    r"plugin (is |are )?(off|on|not on)|plugin off|plugin on|\bunknown\b|cannot ask|could not ask"
+    r"|cannot be asked|--hooks|plugin is removed|remove the plugin|\bany hooks\b"
+    r"|\bsays? yes\b|you say|\bterminal\b|\bno hooks\b",
+    re.I,
+)
+
+
+class DocsNeverClaimInstallAlwaysWritesHooks(unittest.TestCase):
+    """Install writes hooks only when the plugin is off, and records trust only after a yes at a
+    terminal, so no document may say it always does. A sentence that says what install does with
+    hooks or trust must carry its condition."""
+
+    def test_every_install_sentence_about_hooks_or_trust_has_its_condition(self):
+        bare = []
+        for name, number, sentence in doc_sentences():
+            if "install" not in sentence.lower() and "plugin" not in sentence.lower():
+                continue
+            if not (INSTALL_VERB.search(sentence) and HOOK_WORD.search(sentence)):
+                continue
+            if "`tabstop install" not in sentence and "`install --codex" not in sentence:
+                continue
+            if not CONDITION.search(sentence):
+                bare.append(f"{name}:{number}: {sentence[:110]}")
+        self.assertEqual("\n".join(bare), "")
+
+    def test_the_unknown_scope_is_unknown_not_off(self):
+        text = " ".join((ROOT / "docs/plugin-spec.md").read_text().split())
+        self.assertNotRegex(text, r"no known scope \| Counts as none")
+        self.assertNotRegex(text, r"unknown scope[^.|]*(counts as off|is off|writes the hooks)")
 
 
 class DocsKeepNoDeletedPromise(unittest.TestCase):
