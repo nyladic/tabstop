@@ -2,6 +2,13 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-08
+
+### Fixed
+
+- A hook process now ends by `os._exit` after flushing stdout and stderr, instead of shutting the interpreter down. A failed hook, and a flush that fails, are noted in `hook-errors.log`. Why: on macOS with Python 3.11 and 3.12 a hook sometimes crashed at exit (signal 11, nothing printed). A cancelled timer thread waking during interpreter shutdown is the likely cause, not proven. The crash came from the hook's own exit and changed no stored note. The exit masks no signal and starts no timer: a hook stuck after its answer, for example on a full pipe, is ended by Claude Code's hook timeout. The record that a note was delivered is written right after the answer is printed, with no waiting in between. Nothing is recorded when the hook's own time-out sentence was printed instead of the answer, or when the content was dropped before it printed, even if a notice printed in its place. A turn with nothing to deliver is recorded only while the hook still holds the right to answer. A turn with nothing new is recorded, so the cursor moves. A hook unblocks SIGINT and SIGTERM and sets them to their default action on entry, so a signal ends it at once. With `TABSTOP_DEBUG=1`, a broken stderr no longer stops the log line. A process killed between the print and the record repeats that answer on the next turn. A hook run with `TABSTOP_OFF=1` returns without this, and a kill that cannot be caught still ends it at once.
+- `tabstop --help` and the reference no longer name a private product in the `--json` line, and the 0.4.0 notes no longer do either. Why: a user cannot look it up.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
