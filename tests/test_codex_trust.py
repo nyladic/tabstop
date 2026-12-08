@@ -348,7 +348,10 @@ class Folders(Trust):
         self.assertIsNone(folders_command.codex_homes(self.db)[0]["trust"])
 
 
-@unittest.skipUnless(shutil.which("codex"), "codex is not on the path")
+HOST_PATH = os.environ.get("TABSTOP_TEST_HOST_PATH", os.environ.get("PATH", ""))
+
+
+@unittest.skipUnless(shutil.which("codex", path=HOST_PATH), "codex is not on the path")
 class RealCodex(unittest.TestCase):
     """The real app-server, in a scratch home that is not any real Codex home."""
 
@@ -357,7 +360,7 @@ class RealCodex(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [OTHER]}]}}))
         home = str(tmp)
-        with mock.patch.dict(os.environ, {"CODEX_HOME": home}):
+        with mock.patch.dict(os.environ, {"CODEX_HOME": home, "PATH": HOST_PATH}):
             self.assertEqual(codex_trust.state(home), "")
             from tabstop.cli.commands.codex import write_hooks
 
