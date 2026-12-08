@@ -150,6 +150,15 @@ class PrivacyWords(unittest.TestCase):
             self.assertIn("recent messages to the Claude Code session", text, path)
             self.assertNotIn("so no text of yours goes to one", text, path)
 
+    def test_export_claims_stay_as_narrow_as_what_export_does(self):
+        for path in ("README.md", "docs/privacy.md", "docs/reference.md"):
+            text = " ".join((ROOT / path).read_text().split())
+            self.assertIn("keep secrets out of", text, path)
+        for path in ("README.md", "CHANGELOG.md", "docs/privacy.md", "docs/reference.md"):
+            text = " ".join((ROOT / path).read_text().split())
+            for wide in ("holds no path, user name or secret", "holds no messages, paths or test"):
+                self.assertNotIn(wide, text, path)
+
     def test_messages_are_said_to_be_stored_whole(self):
         for path in ("README.md", "CHANGELOG.md", "docs/reference.md"):
             self.assertIn("Conversation messages are stored whole", (ROOT / path).read_text(), path)
