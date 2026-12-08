@@ -333,6 +333,19 @@ class TagrunIsolation(unittest.TestCase):
         self.assertIn("test_never_ends", out)
         self.assertIn("exited with code", out)
 
+    def test_a_timeout_that_is_not_a_finite_positive_number_is_refused(self):
+        for value in ("nan", "inf", "-inf", "0", "-5", "soon", ""):
+            with self.subTest(value=value):
+                done = subprocess.run(
+                    self.command("quickmod"),
+                    env={**self.env(self.root / "s" / "tabstop.db"), "TAGRUN_TIMEOUT": value},
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                self.assert_refused(done, "TAGRUN_TIMEOUT", repr(value))
+
     def test_cleanup_leaves_a_folder_another_run_marked(self):
         store = self.root / "s" / "tabstop.db"
         done = self.run_tagrun(store, "remarkmod")

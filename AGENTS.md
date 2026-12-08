@@ -20,6 +20,7 @@ TABSTOP_DB=/tmp/tabstop-agent.db python3 tests/tagrun.py all -v test_status test
 ```
 
 Name modules after `all` to run only those, and add `-v` to see each test's name. A change to `tests/tagrun.py` also runs `python3 tests/tagrun_check.py`.
+A worker stuck for 15 minutes without finishing a test is stopped with its stacks printed. `TAGRUN_TIMEOUT` sets the seconds, above 0.
 
 ## Write plain prose
 

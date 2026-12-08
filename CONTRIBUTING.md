@@ -19,6 +19,8 @@ TABSTOP_DB=/tmp/tabstop-test.db python3 tests/tagrun.py all -j auto
 
 A change to `tests/tagrun.py` also runs `python3 tests/tagrun_check.py`, which checks on Linux that runs keep to their own worker folders and that stopping a run stops its workers.
 
+A run whose worker goes 15 minutes without finishing a test fails, and the log shows that worker's stacks. Set `TAGRUN_TIMEOUT` to a number of seconds above 0 to change the limit.
+
 ## Lint and format
 
 ```sh

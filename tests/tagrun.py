@@ -24,6 +24,7 @@ except ModuleNotFoundError:
 import collections
 import contextlib
 import faulthandler
+import math
 import json
 import math
 import os
@@ -73,15 +74,22 @@ SERIAL = {
 # the stacks with faulthandler.dump_traceback_later(exit=True)) and pytest-timeout's thread method.
 # The slowest test is test_readview_equiv's randomized one, 127 seconds alone and over 300 beside
 # nine other workers on a 16 core Linux machine, and a CI runner is slower, so 15 minutes without a
-# test ending is seven times its time alone. TAGRUN_TIMEOUT changes it, 0 turns it off.
+# test ending is seven times its time alone. TAGRUN_TIMEOUT changes it, in seconds, and tagrun
+# refuses a value that is not a finite number above 0, because nan and inf would turn it off quietly.
 STUCK_SECONDS = 900.0
 
 
 def stuck_seconds() -> float:
-    try:
-        return float(os.environ.get("TAGRUN_TIMEOUT", STUCK_SECONDS))
-    except ValueError:
+    text = os.environ.get("TAGRUN_TIMEOUT")
+    if text is None:
         return STUCK_SECONDS
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = math.nan
+    if not (math.isfinite(seconds) and seconds > 0):
+        raise SystemExit(f"tagrun: TAGRUN_TIMEOUT wants a finite number of seconds above 0, not {text!r}")
+    return seconds
 
 
 def arm() -> None:
@@ -208,6 +216,7 @@ def take_options(argv):
 
 
 def main(argv):
+    stuck_seconds()
     jobs, report, argv = take_options(argv)
     if report:
         return worker(argv, Path(report))

@@ -5,8 +5,9 @@ of them in the extended form first, on every Python, so one text reads the same 
 forms 3.11 and later accept are read on 3.10 too. No other module may keep a second reader."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _FRACTION = re.compile(r"(?<=:\d\d)[.,](\d+)")
 # a date as 2026-12-06, 20261206 or 2026-W49-7, then a time with seconds, then the rest (fraction,
 # zone)
@@ -38,3 +39,11 @@ def parse(text: str) -> datetime:
     return datetime.fromisoformat(
         _FRACTION.sub(_six, _extended(text).replace("Z", "+00:00"), count=1)
     )
+
+
+def parse_date(text: str) -> date:
+    """The date in `text`, written only as YYYY-MM-DD, or ValueError. The shape is checked before
+    parsing, because 3.10's date.fromisoformat takes only this form and 3.11 and later take more."""
+    if not _DAY.fullmatch(text):
+        raise ValueError(f"not a YYYY-MM-DD date: {text!r}")
+    return date.fromisoformat(text)

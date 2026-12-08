@@ -113,5 +113,16 @@ class OneDefinitionOfATimeFromTranscriptToBundle(unittest.TestCase):
         for path in source.rglob("*.py"):
             if path.name == "isotime.py":
                 continue
-            found = re.search(r"datetime\.fromisoformat\(|\.strptime\(", path.read_text())
+            found = re.search(
+                r"datetime\.fromisoformat\(|\.strptime\(|\bdate\.fromisoformat\(", path.read_text()
+            )
             self.assertIsNone(found, f"{path} reads a time itself, use core.isotime")
+
+    def test_a_typed_date_is_read_the_same_on_every_python(self):
+        from tabstop.cli.commands.agents import parse_since
+
+        now = datetime(2026, 12, 9, 12, 0).astimezone()
+        for word in ("20261206", "2026-W49-7", "2026-12-6", "2026-12-06T10:00", " 2026-12-06"):
+            with self.subTest(word=word), self.assertRaises(SystemExit):
+                parse_since(word, now)
+        self.assertEqual(parse_since("2026-12-06", now)[1], "2026-12-06")

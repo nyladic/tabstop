@@ -1,6 +1,6 @@
 """`tabstop agents`: what each agent run did, and the recorded evidence behind it."""
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from tabstop.cli import emit
 from tabstop.cli.commands.folders import settle
@@ -14,6 +14,7 @@ from tabstop.cli.output import (
 )
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import agents as core
+from tabstop.core import isotime
 from tabstop.core import projects, snapshots
 from tabstop.core import view as views
 from tabstop.render import agents as render
@@ -47,7 +48,7 @@ def parse_since(word: str | None, now: datetime) -> tuple[datetime, str | None]:
     else:
         assert word is not None  # `None` is a key of `days`, so it took the branch above
         try:
-            found, named = date.fromisoformat(word), word
+            found, named = isotime.parse_date(word), word
         except ValueError:
             fail(
                 f"Tabstop cannot read {text.printable(word)} as a date for --since",
