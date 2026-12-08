@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from tabstop.cli.settings import settings_path
-from tabstop.core.projects import HOOK_MARKS
+from tabstop.core.projects import HOOK_MARKS, stray_git
 from tabstop.render.text import home_path
 from tabstop.store import connection, paths, scope
 
@@ -69,12 +69,24 @@ def refuse_target(folder: str, dev: bool, uninstalling: bool = False) -> str:
     real = os.path.realpath(folder)
     if uninstalling and has_install(Path(real)):
         return ""
+    if stray := stray_git(real):
+        return stray_line(folder, stray)
     temps, relaxed = temporary_roots()
     for candidate in dict.fromkeys((given, real)):
         reason = refuse_candidate(candidate, folder, dev, temps, relaxed, uninstalling)
         if reason:
             return reason
     return ""
+
+
+def stray_line(folder: str, stray: str) -> str:
+    """The one plain line for a folder whose repository is the filesystem root, the home folder or
+    a system temp folder, which is no project."""
+    return (
+        f"{home_path(folder)} sits under a stray repository at {home_path(stray)}, which is too "
+        f"broad to be a project, so Tabstop files nothing for it. Remove that .git, or use a "
+        f"folder with a repository of its own."
+    )
 
 
 def temporary_roots() -> tuple[set[str], set[str]]:

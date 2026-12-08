@@ -60,6 +60,9 @@ def remembered(key: tuple, work):
     return kept[key]
 
 
+SYSTEM_TEMP = ("/tmp", "/var/tmp", "/dev/shm")
+
+
 @lru_cache(maxsize=512)
 def git_root(folder: str) -> str:
     """Find a folder's main repository, so worktrees and subfolders count as one place.
@@ -145,6 +148,27 @@ def is_throwaway(path: str) -> bool:
     )
 
 
+def broad_places() -> frozenset[str]:
+    """Folders no repository may stand for: the filesystem root, the user's home folder and the
+    top-level system temporary folders. Their `.git`, when there is one, is a stray."""
+    return _broad(str(Path.home()), tempfile.gettempdir())
+
+
+@lru_cache(maxsize=8)
+def _broad(home: str, temp: str) -> frozenset[str]:
+    places = {"/", os.path.realpath(home), *(os.path.realpath(one) for one in SYSTEM_TEMP)}
+    temp = os.path.realpath(temp)
+    if os.path.dirname(temp) == "/":  # a top-level system temp, not a scratch folder under a home
+        places.add(temp)
+    return frozenset(places)
+
+
+def stray_git(folder: str) -> str:
+    """The `.git` that makes a broad place the project of `folder`, or '' when it is not one."""
+    root = git_root(os.path.realpath(folder))
+    return os.path.join(root, ".git") if root and root in broad_places() else ""
+
+
 def no_project_place(path: str) -> bool:
     """Name the places that say nothing about what is being worked on."""
     return path in (os.path.realpath(Path.home()), Path(path).anchor) or is_throwaway(path)
@@ -162,6 +186,8 @@ def attribute(cwd: str, current: str = "", facts: "Facts | None" = None, db=None
         return current
     path = facts.realpath(cwd) if facts is not None else os.path.realpath(cwd)
     root = facts.git_root(path) if facts is not None else git_root(path)
+    if root and root in broad_places():  # a stray .git: file nothing under it, as for no project
+        return current
     if root:
         return root
     if current and is_inside(path, current):

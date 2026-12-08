@@ -144,7 +144,11 @@ def status(
     if readctx.read_surface(db, build) is None:
         fail("something changed while this ran", "Nothing was shown. Run it again.")
     from tabstop.cli.settings import stale_hook_warning
+    from tabstop.cli.target import stray_line
+    from tabstop.core.projects import stray_git
 
+    if not as_json and (stray := stray_git(os.getcwd())):
+        emit.line(stray_line(os.getcwd(), stray), file=emit.stderr())
     if not as_json and (warning := stale_hook_warning(os.getcwd())):
         emit.line(warning, file=emit.stderr())  # before the screen, which may end the command
     print_status(outcome)

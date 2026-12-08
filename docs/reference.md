@@ -150,7 +150,7 @@ It writes the output style `tabstop-status` to `<folder>/.claude/output-styles/t
 6. A change in one open session reaches the others in that project on their next prompt.
 7. A note stands until it is replaced, forgotten or erased. Nothing expires with age.
 
-A project is a real folder, which is a git repository's main folder with its worktrees and subfolders, or otherwise the folder itself. Two folders with the same name are two projects, shown with their parent folder to tell them apart. Your home folder, the filesystem root and temporary folders are not projects, and repositories in temporary folders are left out of the list but can still be looked up by name.
+A project is a real folder, which is a git repository's main folder with its worktrees and subfolders, or otherwise the folder itself. Two folders with the same name are two projects, shown with their parent folder to tell them apart. Your home folder, the filesystem root and temporary folders are not projects, and repositories in temporary folders are left out of the list but can still be looked up by name. A repository that is itself the home folder, the filesystem root or a top-level system temp folder, such as a stray `/tmp/.git`, is not a project either: `tabstop install` refuses a folder under it with one line naming the folder and the `.git`, `tabstop status` prints that line, and the hooks stay silent there, so remove that `.git`.
 
 ## Test results
 
