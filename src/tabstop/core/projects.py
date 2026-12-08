@@ -158,7 +158,9 @@ def broad_places() -> frozenset[str]:
 def _broad(home: str, temp: str) -> frozenset[str]:
     places = {"/", os.path.realpath(home), *(os.path.realpath(one) for one in SYSTEM_TEMP)}
     temp = os.path.realpath(temp)
-    if os.path.dirname(temp) == "/":  # a top-level system temp, not a scratch folder under a home
+    # a system temp, top-level or the per-user folder macOS gives (/private/var/folders/xx/yy/T),
+    # not a scratch folder somebody made under a home
+    if os.path.dirname(temp) == "/" or temp.startswith(("/private/var/folders/", "/var/folders/")):
         places.add(temp)
     return frozenset(places)
 
@@ -311,7 +313,8 @@ def project_root(folder: str) -> str:
     This is the only unit a scope holds.
     """
     path = os.path.realpath(folder)
-    return git_root(path) or path
+    root = git_root(path)
+    return path if root in broad_places() else root or path  # a stray repository is no project
 
 
 def listing(folder: str) -> list[str]:

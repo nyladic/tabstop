@@ -46,6 +46,14 @@ class StrayGit(CliTest):
         for place in ("/", "/tmp", "/var/tmp", "/dev/shm"):
             self.assertIn(os.path.realpath(place), projects.broad_places())
 
+    def test_the_per_user_temp_folder_on_macos_is_broad_and_project_root_ignores_a_stray(self):
+        temp = "/private/var/folders/ab/cd/T"
+        with mock.patch("tempfile.gettempdir", return_value=temp):
+            projects._broad.cache_clear()
+            self.assertIn(os.path.realpath(temp), projects.broad_places())
+        projects._broad.cache_clear()
+        self.assertEqual(projects.project_root(str(self.folder)), str(self.folder.resolve()))
+
     def test_install_refuses_a_folder_under_a_stray_repository_in_one_plain_line(self):
         reason = target.refuse_target(str(self.folder), dev=True)
         self.assertIn("stray repository", reason)

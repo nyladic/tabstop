@@ -64,23 +64,20 @@ class FolderPath(SyncCase):
         self.assertNotIn(TOKEN, stored)
         self.assertNotIn(f"is in {self.shop_a}", stored)
 
-    def test_a_file_url_with_any_host_part_is_swapped_and_a_longer_name_is_not(self):
+    def test_a_file_url_with_any_host_part_is_swapped_and_the_host_is_dropped(self):
         from tabstop.sync import items
 
-        folder = "/srv/shop"
+        folder = "/srv/my shop"
         for host in ("", "localhost", "my-laptop.local", "user@box", "127.0.0.1:80"):
-            with self.subTest(host=host):
-                self.assertEqual(
-                    items.clean_text(
-                        f"see file://{host}/srv/shop/x and file://{host}/srv/shop.", [folder]
-                    ),
-                    f"see file://{host}{TOKEN}/x and file://{host}{TOKEN}.",
-                )
-        for other in (
-            "file://localhost/srv/shop2/x",
-            "file://localhost/srv/shop.git",
-            "file://h/a/srv/shop",
-        ):
+            for scheme in ("file", "FILE", "File"):
+                for path in ("/srv/my shop", "/srv/my%20shop"):
+                    with self.subTest(host=host, scheme=scheme, path=path):
+                        got = items.clean_text(f"see {scheme}://{host}{path}/x.", [folder])
+                        self.assertEqual(got, f"see {scheme}://{TOKEN}/x.")
+        self.assertEqual(
+            items.clean_text("file://localhost//srv/my shop/x", [folder]), f"file://{TOKEN}/x"
+        )
+        for other in ("file://localhost/srv/my shop2/x", "file://h/a/srv/my shop"):
             with self.subTest(other=other):
                 self.assertEqual(items.clean_text(other, [folder]), other)
 

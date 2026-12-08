@@ -46,7 +46,13 @@ When `tabstop` is not on the path of the shell Claude Code uses, the test fails.
 
 ## Decision 2, one source of hooks
 
-`tabstop install FOLDER` runs `claude plugin list --json`, and `tabstop install --codex` runs `codex plugin list --json`. When the list shows the Tabstop plugin enabled, install writes no hooks for that tool, takes out any hooks of its own an earlier install wrote, keeps every other key and hook, and says on the screen that the plugin runs the hooks. The project is still turned on in the store, so reading and scope work as before. When the tool is not on the path, fails, is slower than 10 seconds, prints something that is not the expected JSON, or does not list the plugin as enabled, install writes the hooks as it always did. A question that cannot be answered means the hooks are written, so a project is never left without them for want of an answer. Nothing reads a settings file for this, since the plugin can be loaded in ways that leave no entry there.
+One function per tool, in `src/tabstop/cli/coverage.py`, says how a folder is covered: `none`, `plugin`, `settings` or `both`. Install, status and the stray-folder checks all call it, and the list is asked once per run, with a 5 second limit, so nothing is cached longer than one command.
+
+For Claude Code it runs `claude plugin list --json` from the folder, because the answer depends on the project. Only the entry `tabstop@tabstop`, our own marketplace, counts, and only when `enabled` is true and the entry is on for this folder: scope `user` or `managed`, or a project or local entry whose `projectEnabled` is true or whose `projectPath` holds the folder. A plugin added to another project counts as none here, so install writes the hooks. For Codex it runs `codex plugin list --json` and counts the plugin named `tabstop` from the marketplace `tabstop`, enabled. The settings side is whether a settings file (Claude Code: the user's, and the folder's `settings.local.json` and `settings.json`) or `$CODEX_HOME/hooks.json` holds a hook of ours. Nothing else reads a settings file to decide.
+
+When the plugin covers the folder, install writes no hooks for that tool, takes out any hooks of its own an earlier install wrote, keeps every other key and hook, and says on the screen that the plugin runs the hooks. The project is still turned on in the store. When the tool is not on the path, fails, takes more than 5 seconds, prints something that is not the expected JSON, or an entry lacks a known scope, the plugin counts as not covering, so install writes the hooks. A question that cannot be answered never leaves a project without hooks. A tool that answers wrongly can only make two sources meet, which status names.
+
+Status says something in two cases only. Both sources cover a folder: it names each settings file and `tabstop uninstall --hooks-only FOLDER` (Claude Code), or says to run `tabstop install --codex` (Codex). No source covers a project that is on: it says no hooks cover it and names `tabstop install FOLDER`, or `tabstop install --codex` for Codex. With one source it says nothing.
 
 The hooks themselves keep no state and no claim. Every call that reaches a hook prints, so two resumes of one session, calls with no prompt ID, and a Stop again in the same turn all behave as they do without a plugin.
 
@@ -60,7 +66,11 @@ Each row is a test, in `tests/test_plugin.py` unless it says otherwise.
 
 | Case | Result |
 | --- | --- |
-| Install, the plugin listed enabled | No hooks written, the project is on, the screen says the plugin runs them |
+| Install, our plugin listed enabled for this folder | No hooks written, the project is on, the screen says the plugin runs them |
+| A plugin for another project, another marketplace's `tabstop`, or no known scope | Counts as none, hooks written (`tests/test_coverage.py`) |
+| The plugin removed after a plugin install, nothing else covers | Status says no hooks cover the project and names `tabstop install FOLDER` (`tests/test_coverage.py`) |
+| Codex `hooks.json` and the Codex plugin both | Status says to run `tabstop install --codex` (`tests/test_coverage.py`) |
+| The tool slow, missing, failing or unreadable | Counts as none, asked once per run (`tests/test_coverage.py`) |
 | Install, the plugin on, hooks written earlier | Ours taken out, other keys kept, an empty `hooks` not left behind |
 | Install with no `claude` on the path, a plugin disabled, another plugin only, `claude` failing, or output that is not JSON | Hooks written |
 | Uninstall after a plugin install | The project turns off and the file is unchanged |
@@ -108,7 +118,7 @@ The version places check, that `plugin.json` follows the package version, is hel
 ## Limits
 
 1. Only what install writes is held to the guarantee. A Tabstop older than 0.5.0, a plugin added after install, and a plugin loaded by `--plugin-dir` can sit beside settings hooks and the card can show twice. Status warns about the first two and names the fix. See Older copies.
-2. If the plugin is removed after an install that wrote no hooks, the project has none until `tabstop install FOLDER` is run again.
-3. The list command is asked on every install and status, which costs the command's own time, at most 10 seconds when it hangs.
+2. If the plugin is removed after an install that wrote no hooks, the project has none until `tabstop install FOLDER` is run again. `tabstop status` says so, but only when asked in that project, and `folders` does not show the state.
+3. The list command is asked once per install or status, at most 5 seconds when it hangs, and status asks Claude Code when, and only when, the project is on or a settings hook of ours exists.
 4. The shell test needs `sh`, so the plugin is for Linux and macOS, which is where Tabstop is supported.
 5. The Claude Code side, that it runs the plugin's hooks as the docs say, is not run in tests, since tests never touch a real `~/.claude`. The run counts in Prior art were made by hand in a scratch config.

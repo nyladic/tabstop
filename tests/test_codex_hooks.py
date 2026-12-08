@@ -364,10 +364,16 @@ class Install(CodexCase):
         }
 
     def test_install_with_the_codex_plugin_on_writes_no_hooks_and_takes_an_earlier_copy_out(self):
+        plugins.forget()
         codex_command.install_codex()  # no plugin yet: three hooks are written
         self.assertTrue(self.hooks().exists())
+        plugins.forget()
         with mock.patch.object(
-            plugins, "ask", return_value={"installed": [{"name": "tabstop", "enabled": True}]}
+            plugins,
+            "ask",
+            return_value={
+                "installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": True}]
+            },
         ):
             codex_command.install_codex()
         self.assertFalse(self.hooks().exists())  # it held only ours
@@ -376,8 +382,9 @@ class Install(CodexCase):
         for answer in (
             None,
             {"installed": []},
-            {"installed": [{"name": "tabstop", "enabled": False}]},
+            {"installed": [{"name": "tabstop", "marketplaceName": "tabstop", "enabled": False}]},
         ):
+            plugins.forget()
             with (
                 self.subTest(answer=answer),
                 mock.patch.object(plugins, "ask", return_value=answer),

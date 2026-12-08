@@ -44,19 +44,30 @@ def project_folders(root: str) -> list[str]:
     return sorted((one for one in found if len(one) > 1), key=len, reverse=True)
 
 
+def _percent(path: str) -> str:
+    """The path as a file:// link writes it: every byte but a letter, digit, `/`, `-`, `_`, `.`
+    and `~` as %XX."""
+    kept = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/-_.~")
+    return "".join(chr(b) if b in kept else f"%{b:02X}" for b in path.encode("utf-8", "replace"))
+
+
 def _folder_pattern(folders) -> re.Pattern | None:
-    names = "|".join(re.escape(one.rstrip("/")) for one in folders if len(one.rstrip("/")) > 1)
-    # whole path components only: not inside a longer name before it (but after a file:// with or
-    # without a host, as in file://localhost/srv/shop, is fine), and not followed by more of a
+    spelled = {one.rstrip("/") for one in folders if len(one.rstrip("/")) > 1}
+    spelled |= {_percent(one) for one in spelled}  # as a file:// link writes it
+    names = "|".join(re.escape(one) for one in sorted(spelled, key=len, reverse=True))
+    # whole path components only: not inside a longer name before it (but after a file:// link,
+    # whatever its scheme case, host or extra slashes, is fine), and not followed by more of a
     # name, so /srv/shop2 and /srv/shop.git are other folders than /srv/shop. macOS folders match
     # whatever their case, other systems keep case.
     flags = re.IGNORECASE if sys.platform == "darwin" else 0
     after = r"(?![\w-]|\.\w)"
     return (
         re.compile(
-            rf"(?P<uri>file://[^/\s]*)(?:{names}){after}|(?<![\w.~$/-])(?:{names}){after}", flags
+            rf"(?P<uri>(?i:file)://)[^/\s]*/*?(?:{names}){after}"
+            rf"|(?<![\w.~$/-])(?:{names}){after}",
+            flags,
         )
-        if names
+        if spelled
         else None
     )
 

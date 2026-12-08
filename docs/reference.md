@@ -81,7 +81,7 @@ tabstop install ~/path/to/project                        # in your own terminal
 
 Then restart Claude Code.
 
-You can also add the Claude Code plugin with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, as [install.md](install.md#as-a-claude-code-plugin) says. With the plugin on, `tabstop install <folder>` asks `claude plugin list --json` and writes no settings hooks, so the plugin is the one source and this version never prints twice. If the plugin is added later, or a copy older than 0.5.0 left hooks in a settings file, `tabstop status` names the file and `tabstop uninstall --hooks-only FOLDER`. Without the `tabstop` command a session start prints one line saying how to fix that.
+You can also add the Claude Code plugin with `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop`, as [install.md](install.md#as-a-claude-code-plugin) says. With the plugin on, `tabstop install <folder>` asks `claude plugin list --json` and writes no settings hooks, so the plugin is the one source and this version never prints twice. If the plugin is added later, or a copy older than 0.5.0 left hooks in a settings file, `tabstop status` names the file and `tabstop uninstall --hooks-only FOLDER`. Status also says when a project that is on has no hooks, and names `tabstop install FOLDER`. Without the `tabstop` command a session start prints one line saying how to fix that.
 
 Turn it on for one project folder with `tabstop install --here` or `tabstop install <folder>`. It takes one folder at a time, and it refuses your home folder, system folders and temporary folders (a temporary folder is allowed only when `TABSTOP_DB` names another store, for tests and development).
 

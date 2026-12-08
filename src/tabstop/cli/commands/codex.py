@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from tabstop.cli import codex_trust, emit, plugins
+from tabstop.cli import codex_trust, coverage, emit
 from tabstop.cli.output import screen_width, styler
 from tabstop.cli.settings import read_settings, without_ours, write_settings
 from tabstop.core import textclean
@@ -129,7 +129,7 @@ def install_codex(folder_too: bool = False) -> None:
     from tabstop.ingest import codex
 
     home = codex.default_home()
-    by_plugin = plugins.codex_plugin_on()  # the plugin is the one source of hooks when it is on
+    by_plugin = coverage.codex_plugin_covers()  # when on, the plugin is the one source
     db = connection.connect()
     try:
         file = write_hooks(

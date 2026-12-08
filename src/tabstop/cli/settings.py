@@ -181,11 +181,13 @@ def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path
 def stale_hook_warning(folder: str | None) -> str:
     """Name each settings file that holds hooks beside the plugin, or another Tabstop's hooks, and
     the one command that removes them, or give an empty string when there are none."""
-    from tabstop.cli import plugins
+    from tabstop.cli import coverage
     from tabstop.cli.commands.install import command_path
 
     lines = []
-    for path in stale_hook_files(folder, plugins.claude_plugin_on()):
+    if not stale_hook_files(folder, True):
+        return ""  # no settings hook of ours, so the plugin is not asked
+    for path in stale_hook_files(folder, coverage.claude_plugin_covers(folder or "")):
         shown = render_text.printable(render_text.home_path(str(path)))
         if path == settings_path(None):
             fix = "tabstop uninstall --global"

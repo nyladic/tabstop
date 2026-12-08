@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from tabstop.cli import emit, plugins, style
+from tabstop.cli import coverage, emit, style
 from tabstop.cli.commands import folders as folders_module
 from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands.folders import installed
@@ -165,7 +165,7 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
     hooks = without_ours(settings.get("hooks", {}))
-    by_plugin = plugins.claude_plugin_on()  # the plugin is the one source of hooks when it is on
+    by_plugin = coverage.claude_plugin_covers(folder or "")  # when on, the one source
     for event, command, seconds in (
         ("SessionStart", "hook", 15),
         ("UserPromptSubmit", "prompt", 5),
