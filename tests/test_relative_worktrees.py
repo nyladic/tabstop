@@ -1,6 +1,11 @@
 """A git worktree pointer may be relative (git 2.48 `worktree.useRelativePaths`): it names its
 target from the folder of the file that holds it, never from the process's folder."""
 
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+
 import os
 import tempfile
 import unittest

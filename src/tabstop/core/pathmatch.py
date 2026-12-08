@@ -131,11 +131,19 @@ def links_into(seen: str, folders: list[str]) -> set[str]:
 
 
 def swap(
-    text: str, folders, replace: str, fold: bool = False, resolve: bool = False, quoted: bool = True
+    text: str,
+    folders,
+    replace: str,
+    fold: bool = False,
+    resolve: bool = False,
+    quoted: bool = True,
+    spaced: bool = True,
 ) -> str:
     """`text` with every spelling of each folder written as `replace`. A `file://` link keeps its
     scheme and loses its host. `fold` ignores case; `resolve` also takes links that lead in. With
-    `quoted` false a path just after a single quote is left to the caller, who keeps the quote."""
+    `quoted` false a path just after a single quote is left to the caller, who keeps the quote, and
+    with `spaced` false a folder followed by a space and a capital word is left to the caller too,
+    since it may be the start of an account name that holds spaces."""
     ordered = sorted(
         {one.rstrip("/") for one in folders if len(one.rstrip("/")) > 1}, key=len, reverse=True
     )
@@ -145,8 +153,9 @@ def swap(
     if resolve:
         ordered = sorted({*ordered, *links_into(seen, ordered)}, key=len, reverse=True)
     names = "|".join(_names(one) for one in ordered)
+    after = AFTER if spaced else AFTER[:-1] + r"|[ ][A-Z\u00c0-\u00de])"
     pattern = re.compile(
-        rf"(?P<url>(?i:file)://[^/\s]*)(?:{names}){AFTER}|{START}(?:{names}){AFTER}",
+        rf"(?P<url>(?i:file)://[^/\s]*)(?:{names}){after}|{START}(?:{names}){after}",
         re.IGNORECASE if fold else 0,
     )
     out, last = [], 0

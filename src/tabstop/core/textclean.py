@@ -154,7 +154,7 @@ def home(text: str) -> str:
     account's under /home or /Users, and a Windows account's under Users, so no user name
     shows. A path in single quotes keeps its tilde outside them, so a command that holds one
     still runs, as in ~/'my notes/x'."""
-    text = pathmatch.swap(text, home_folders(), "~", quoted=False)
+    text = pathmatch.swap(text, home_folders(), "~", quoted=False, spaced=False)
     if "users" in text.lower():
         text = WINDOWS_HOME.sub("~", text)
     if "~" in text:

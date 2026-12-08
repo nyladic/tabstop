@@ -179,6 +179,15 @@ def install_codex(folder_too: bool = False, force_hooks: bool = False) -> None:
     )
 
 
+def trust_may_remain(home: str) -> bool:
+    """Whether the home's config.toml holds trust entries, which Codex alone could not be asked to
+    take back."""
+    try:
+        return "hooks.state" in (Path(home) / "config.toml").read_text(errors="replace")
+    except OSError:
+        return False
+
+
 def uninstall_codex() -> None:
     """Withdraw consent for the Codex home. What was stored stays; turning it on restores it."""
     from tabstop.ingest import codex
@@ -215,7 +224,7 @@ def uninstall_codex() -> None:
                     "Codex was not asked, so trust may stay in config.toml. Remove it in /hooks",
                 )
             ]
-            if left is None
+            if left is None and trust_may_remain(os.path.realpath(home))
             else []
         ),
         ("kept", f"your notes stay in {text.tilde(str(paths.default_db_path().parent))}"),

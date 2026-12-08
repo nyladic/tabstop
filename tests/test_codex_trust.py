@@ -375,6 +375,7 @@ class Folders(Trust):
 
     def test_uninstall_says_when_trust_could_not_be_taken_back(self):
         codex_command.install_codex()
+        (self.home / "config.toml").write_text('[hooks.state."k"]\ntrusted_hash = "x"\n')
         self.said.clear()
         for left, shown in ((None, True), (0, False)):
             with (
