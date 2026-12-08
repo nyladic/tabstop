@@ -27,7 +27,7 @@ class Codex(unittest.TestCase):
 
     def test_the_readme_says_codex_hooks_need_a_trust_review(self):
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("run `/hooks` in Codex to trust the hooks", readme)
+        self.assertIn("also trusts Tabstop's three hooks in Codex", readme)
         self.assertIn("Codex skips hooks you have not trusted", readme)
         reference = (ROOT / "docs" / "reference.md").read_text()
         self.assertIn(
@@ -207,11 +207,11 @@ class Readme(unittest.TestCase):
 class SourceArchive(unittest.TestCase):
     def test_every_test_fixture_goes_in_the_source_archive(self):
         manifest = (ROOT / "MANIFEST.in").read_text()
-        self.assertIn("recursive-include tests/fixtures *.json *.db", manifest)
+        self.assertIn("recursive-include tests/fixtures *.json *.jsonl *.db", manifest)
         for path in (ROOT / "tests" / "fixtures").rglob("*"):
             if path.is_file():
                 with self.subTest(fixture=path.name):
-                    self.assertIn(path.suffix, (".json", ".db"))
+                    self.assertIn(path.suffix, (".json", ".jsonl", ".db"))
 
 
 class Examples(unittest.TestCase):

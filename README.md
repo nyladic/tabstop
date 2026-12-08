@@ -11,6 +11,10 @@ Press Tab, see where you stopped.
 
 Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
 
+```sh
+uv tool install git+https://github.com/nyladic/tabstop
+```
+
 ![The tabstop command listing three demo projects, what stopped in each, and what needs you](docs/demo.gif)
 
 ## Install
@@ -21,11 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run this next. It needs the command above.
-
-```sh
-claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop
-```
+To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above.
 
 ## First run
 
@@ -77,7 +77,7 @@ Move a project in one encrypted file, with no network. Run `pip install 'tabstop
 ## Status and limits
 
 1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. `tabstop install --codex` also trusts Tabstop's three hooks in Codex, which skips hooks you have not trusted. Codex's rollout format is not a stable interface, so an update can break its reading.
+2. `tabstop install --codex` also trusts Tabstop's three hooks in Codex, after it shows them and you say yes at your terminal. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
 3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
 4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
 

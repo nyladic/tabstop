@@ -564,12 +564,14 @@ SOURCES = {
         "COMMIT",
         "git subjects, branches and authors, and clipboard tools. install.py only compares git's "
         "stderr and exit code to decide tracking and never prints them. update.py shows what the "
-        "package manager said, through printable",
+        "package manager said, through printable. codex_trust.py reads the JSON answers of `codex "
+        "app-server` and only compares hook keys, hashes and trust statuses, printing none of it",
         frozenset(
             {
                 "ask/ask.py",
                 "cli/commands/init.py",
                 "cli/commands/install.py",
+                "cli/codex_trust.py",
                 "cli/commands/update.py",
                 "core/agentgit.py",
                 "core/gitrun.py",

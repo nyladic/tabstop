@@ -58,7 +58,7 @@ def talk(home: str, calls: list[tuple[str, dict]]) -> list[dict]:
             cwd=home if os.path.isdir(home) else None,
         )
     except OSError as problem:
-        raise Unavailable(str(problem)) from problem
+        raise Unavailable("codex could not be started") from problem
     try:
         return exchange(process, calls)
     finally:
@@ -145,6 +145,15 @@ def mine(hooks: list[dict], exact: bool) -> list[dict]:
         for hook in hooks
         if (hook.get("command") in lines if exact else str(hook.get("command")).endswith(HOOK_MARK))
     ]
+
+
+def waiting(home: str) -> list[dict] | None:
+    """Tabstop's own hooks in this home that Codex does not trust yet, as Codex lists them. [] when
+    all are trusted or none is listed, and None when Codex cannot be asked."""
+    try:
+        return [h for h in mine(listed(home), exact=True) if h.get("trustStatus") != "trusted"]
+    except Unavailable:
+        return None
 
 
 def quoted(key: str) -> str:

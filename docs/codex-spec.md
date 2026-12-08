@@ -39,11 +39,12 @@ Question: is there a supported way for `tabstop install --codex`, run by the per
 
 What `tabstop install --codex` does, in `src/tabstop/cli/codex_trust.py`:
 
-1. Writes `hooks.json` as before, then starts `codex app-server` with `CODEX_HOME` set to that home, asks `hooks/list`, and keeps only a hook from that home's `hooks.json` whose command is exactly one of the three lines install wrote.
-2. For each of those not yet trusted, sends `config/batchWrite` with `hooks.state."<key>".trusted_hash` set to the `currentHash` Codex itself reported. The hash is never computed by Tabstop, so a change in how Codex hashes cannot make a wrong entry.
-3. Prints `trusted in Codex for Tabstop's three hooks only`. If Codex is not on the path, does not answer in 10 seconds or refuses, it changes nothing and prints `not trusted by Codex yet` and the one step `In Codex, run /hooks and trust Tabstop's three hooks.`
-4. `tabstop uninstall --codex` lists the hooks first, removes the `hooks.state` table of each hook with Tabstop's mark by a `replace` with null, removes `config.toml` only if that left it empty, then removes the hooks from `hooks.json`.
-5. `tabstop folders`, and its `--json` `trust` key, show `trusted`, `not trusted yet` (also for a hook changed since) or `not checked`, so a skipped hook is never silent. This is a slower start, about 0.2 seconds, so it is not on the status screen.
+1. Install is for a person. It writes `hooks.json` as before and then, as Codex's own `/hooks` does, shows the three hooks with their command lines and asks `[y/N]`. Only `y` or `yes` goes on. With no terminal on its input, no answer or any other answer, nothing is recorded and it prints the one step. Uninstall takes trust back without asking. Tests: `Asks` in `tests/test_codex_trust.py`.
+2. Starts `codex app-server` with `CODEX_HOME` set to that home, asks `hooks/list`, and keeps only a hook from that home's `hooks.json` whose command is exactly one of the three lines install wrote.
+3. For each of those not yet trusted, sends `config/batchWrite` with `hooks.state."<key>".trusted_hash` set to the `currentHash` Codex itself reported. The hash is never computed by Tabstop, so a change in how Codex hashes cannot make a wrong entry.
+4. Prints `trusted in Codex for Tabstop's three hooks only`. If Codex is not on the path, does not answer in 10 seconds or refuses, it changes nothing and prints `not trusted by Codex yet` and the one step `In Codex, run /hooks and trust Tabstop's three hooks.`
+5. `tabstop uninstall --codex` lists the hooks first, removes the `hooks.state` table of each hook with Tabstop's mark by a `replace` with null, removes `config.toml` only if that left it empty, then removes the hooks from `hooks.json`.
+6. `tabstop folders`, and its `--json` `trust` key, show `trusted`, `not trusted yet` (also for a hook changed since) or `not checked`, so a skipped hook is never silent. This is a slower start, about 0.2 seconds, so it is not on the status screen.
 
 Tests: `tests/test_codex_trust.py`, with a stand-in app-server in the protocol's shape (`tests/codexappfake.py`) and one test on the real codex in a scratch home when it is on the path.
 
@@ -131,14 +132,14 @@ Run on 8 December 2026 with codex-cli 0.159.1 and Claude Code 2.1.339, each on a
 | Stop catch-up | Notes written with `tabstop now:` and `tabstop decided:` were stored and showed in the next card and in `status` | Same, notes from the final message were stored and shown in the next card |
 | `tabstop status` | `stopped today`, `changes 1 file not committed`, the now note, Decided, Needs you | Same shape, with `30 messages from Codex sessions` |
 | `tabstop check` | `not run since 1 file changed (calc.py)`, then after a run `passed after the last edit` | Before the fix `No edits are recorded` (finding below). After it `passed after the last edit at 07:43` |
-| `tabstop agents` | One main run, `edits 4`, the commit `2c4736a` known, `tests older than the last edit`, then `passed` | One Codex run, `edits 5` and `tests passed` once the fix was in, and the toy's uncommitted files listed |
+| `tabstop agents` | One main run, `edits 4`, the commit known, `tests older than the last edit`, then `passed` | One Codex run, `edits 5` and `tests passed` once the fix was in, and the toy's uncommitted files listed |
 | Hooks and plugin | `claude plugin marketplace add`, `install`, `list` (version 0.5.0), `uninstall` all worked in a scratch config | `codex plugin marketplace add`, `plugin add`, `plugin list`, `plugin remove`, `marketplace remove` all worked in a scratch home |
 | Hook trust | Not needed | `install --codex` trusted the three hooks, the hooks ran, `folders` said `trusted in Codex`, `uninstall --codex` removed the three entries and `hooks.json`, and Codex's own `projects` entry stayed. With codex off the path, install printed the one step |
 | Export and import to a second scratch home | 8 notes moved, the start card's note lines equal, only the working tree and the local `Prompts sent by scripts` line differ | 10 notes moved, same result |
 
 Findings, each fixed:
 
-1. Codex 0.159.1 writes `item_completed` records with a `CommandExecution` or `FileChange` item, not the protocol's `exec_command_end` and `patch_apply_end`, and the folder is a `file:` URI. Tabstop read neither, so `check` said `No edits are recorded` and `agents` had no edits or tests. `ingest/codextools.py` now reads both shapes, with a redacted fixture of the real rollout in `tests/fixtures/codex-0.159.1-rollout.jsonl`, and a `file:` URI is read as a folder.
+1. The codex-cli 0.159.1 writes `item_completed` records with a `CommandExecution` or `FileChange` item, not the protocol's `exec_command_end` and `patch_apply_end`, and the folder is a `file:` URI. Tabstop read neither, so `check` said `No edits are recorded` and `agents` had no edits or tests. `ingest/codextools.py` now reads both shapes, with a redacted fixture of the real rollout in `tests/fixtures/codex-0.159.1-rollout.jsonl`, and a `file:` URI is read as a folder.
 2. `scripts/prove-continuity.sh` asked for a start card twice with one session id, which a hook now answers once, so it saw nothing. It now uses a new session id for each ask.
 3. A stray edit in an old commit changed the `check` error test to a sentence the program never prints. The test says what the program says again.
 

@@ -1,6 +1,7 @@
 """Turn reading of Codex sessions on or off."""
 
 import os
+import sys
 from pathlib import Path
 
 from tabstop.cli import codex_trust, emit
@@ -67,6 +68,45 @@ def remove_hooks(home: str) -> bool:
     return True
 
 
+def terminal() -> bool:
+    """Whether a person is at a terminal, the only place trust is asked."""
+    return sys.stdin.isatty()
+
+
+def event_of(hook: dict) -> str:
+    """The event a listed hook runs on, as Codex names it in the hook's key."""
+    parts = str(hook.get("key") or "").rsplit(":", 3)
+    return parts[1] if len(parts) == 4 else "hook"
+
+
+def consent(hooks: list[dict]) -> bool:
+    """Show the hooks to be trusted with their command lines, as Codex's own /hooks does, and ask.
+    Only a y or yes answers it, and no answer is a no."""
+    emit.line("Codex runs a hook only after you trust it. These are the hooks to trust.")
+    for hook in hooks:
+        emit.line(f"  {event_of(hook)}  {text.printable(str(hook.get('command')))}")
+    try:
+        answer = emit.ask("Trust these hooks in Codex? [y/N] ")
+    except EOFError:
+        emit.line()
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+
+def trusted_after_asking(home: str) -> bool:
+    """Whether Tabstop's hooks are trusted in Codex once install is done. Trust is recorded only
+    after a person at a terminal has seen the hooks and said yes, so an agent can never trust them
+    silently. Without a terminal, or with no answer, nothing is recorded."""
+    due = codex_trust.waiting(home)
+    if due is None:
+        return False
+    if not due:
+        return codex_trust.state(home) == codex_trust.TRUSTED
+    if not terminal() or not consent(due):
+        return False
+    return codex_trust.trust(home) == codex_trust.TRUSTED
+
+
 def install_codex(folder_too: bool = False) -> None:
     """Turn on reading of Codex CLI sessions for one Codex home.
 
@@ -86,9 +126,9 @@ def install_codex(folder_too: bool = False) -> None:
     finally:
         db.close()
     shown = text.printable(text.tilde(str(file)))
-    # Codex runs a hook only once trusted. Install is your own command at your own terminal, so
-    # it records that trust for Tabstop's three hooks, as /hooks would, and for no other hook.
-    trusted = codex_trust.trust(home) == codex_trust.TRUSTED
+    # Codex runs a hook only once trusted. Install shows Tabstop's three hooks and asks, as /hooks
+    # does, and records trust for those and no other hook only when the person says yes.
+    trusted = trusted_after_asking(home)
     items = [
         ("home", text.printable(text.tilde(home))),
         ("reads", "Codex's session list and, from your chosen projects, their sessions"),
