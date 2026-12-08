@@ -14,8 +14,7 @@ from tabstop.cli.output import (
 )
 from tabstop.cli.snapshot import here_project, in_snapshot
 from tabstop.core import agents as core
-from tabstop.core import isotime
-from tabstop.core import projects, snapshots
+from tabstop.core import isotime, projects, snapshots
 from tabstop.core import view as views
 from tabstop.render import agents as render
 from tabstop.render import text
