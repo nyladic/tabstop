@@ -5,7 +5,6 @@ the file.
 Scope: sessions, messages (you, ai, script), turns and tabstop[...] notes, and, for a main thread,
 the test runs and file changes its rollout records (ingest/codextools.py)."""
 
-import hashlib
 import os
 import sqlite3
 import time
@@ -23,6 +22,7 @@ from tabstop.store import (
     paths,
     reader,
     runcodex,
+    runs,
     sources,
     states,
     transactions,
@@ -105,22 +105,16 @@ def prepare_batch(
         carried = carried_state(adm, row, code, start, detail, originator)
         scan = codex.scan_codex(file, start, opened.st_size, carried, deadline, sources.BATCH_BYTES)
         more = scan.more and scan.settled > start
-        if scan.draining:
-            # the cursor is inside a record: keep the digest of the verified part, take no stamp,
-            # and never hash against the deadline
-            head = (digest if digest else hashlib.sha1()).hexdigest()
-            seen, more, verified_to = (0, 0), False, start
-        else:
-            hashed = sources.prefix_digest(
-                file,
-                scan.settled,
-                digest.copy() if digest else None,
-                start if digest else 0,
-                deadline,
-            )
-            state["digest"], state["at"] = hashed, (opened.st_ino, scan.settled)
-            head, verified_to = hashed.hexdigest(), scan.settled
-            seen = (0, 0) if more else stamp
+        hashed = sources.prefix_digest(
+            file,
+            scan.settled,
+            digest.copy() if digest else None,
+            start if digest else 0,
+            deadline,
+        )
+        state["digest"], state["at"] = hashed, (opened.st_ino, scan.settled)
+        head, verified_to = hashed.hexdigest(), scan.settled
+        seen = (0, 0) if more else stamp
         return Prepared(
             adm,
             row,
@@ -144,18 +138,10 @@ def resume_point(db, file, opened, row, code, state, adm, deadline):
     if not (row and code and row["read_to"] > 0):
         return 0, None, False
     if code["draining"]:
-        # the cursor is inside a record, so the byte before it is not a newline
-        rewritten = (
-            row["inode"] != opened.st_ino
-            or opened.st_size < row["read_to"]
-            or (
-                bool(row["sample_head"])
-                and sources.samples_of(file, row["read_to"])
-                != (row["sample_head"], row["sample_tail"])
-            )
-        )
-    else:
-        rewritten = sources.sample_rewritten(row, file, opened)
+        # an older Tabstop left the cursor inside a record it was skipping. Records are read whole
+        # now, so the file is read again from its first byte, which stores each item once.
+        return 0, None, True
+    rewritten = sources.sample_rewritten(row, file, opened)
     if rewritten:
         return 0, None, True
     kept = state.get("digest")
@@ -174,7 +160,6 @@ def carried_state(adm, row, code, start, detail, originator) -> codex.CodexState
     if start:
         return codex.CodexState(
             code["fmt"],
-            bool(code["draining"]),
             row["current_cwd"],
             bool(code["here_valid"]),
             row["turn"],
@@ -183,7 +168,7 @@ def carried_state(adm, row, code, start, detail, originator) -> codex.CodexState
             session8,
         )
     here, root = locate(detail, "")
-    return codex.CodexState("", False, here, True, 0, root, scripted, session8)
+    return codex.CodexState("", here, True, 0, root, scripted, session8)
 
 
 def still_admitted(db: sqlite3.Connection, adm: codex.Admission, fresh: dict | None = None) -> bool:
@@ -221,9 +206,7 @@ def commit(
     generation, or the admission of the session itself.
     """
     now = now or datetime.now(timezone.utc)
-    scan = prepared.scan
-    # a draining batch must be able to commit its progress
-    transactions.begin(db, None if scan is not None and scan.draining else deadline)
+    transactions.begin(db, deadline)
     try:
         if store_moved(db, prepared):
             db.execute("ROLLBACK")
@@ -301,12 +284,7 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
         wipe(db, adm.session)
     stamp = sources.Stamp(db, len(scan.events))
     for number, event in enumerate(scan.events):
-        if (
-            deadline is not None
-            and not scan.draining  # a draining batch commits fully
-            and number % 256 == 255
-            and time.monotonic() > deadline
-        ):
+        if deadline is not None and number % 256 == 255 and time.monotonic() > deadline:
             raise OutOfTime
         role = codex.role_of(event.who, event.how)
         if codex.fingerprint(adm.home_id, adm.id, role, event.text) in fingerprints:
@@ -321,21 +299,35 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
 
 
 def store_tools(db: sqlite3.Connection, adm: codex.Admission, scan) -> None:
-    """Store the file changes and test runs a batch found, as the Claude reader does. A subagent
-    thread's are not kept, as its messages are not."""
-    if not (scan.work or scan.calls or scan.results):
+    """Store the file changes, commits and test runs a batch found, as the Claude reader does. A
+    subagent thread's go to its own run under its agent id, and its conversation and its project
+    changes are not kept, as for a Claude Code subagent."""
+    if not (scan.work or scan.calls or scan.results or scan.runs.edits or scan.runs.commit_calls):
         return
     erased, ignored, scope = (
         states.erased_refs(db),
         store_scope.ignored_paths(db),
         Scope(store_scope.scope_folders(db)),
     )
-    stamp = sources.Stamp(db, len(scan.work))
-    for work in scan.work:
+    stamp = sources.Stamp(db, 0 if adm.subagent else len(scan.work))
+    for work in [] if adm.subagent else scan.work:
         ingest.store_work(db, adm.session, work, ignored, scope, stamp, erased)
     if scan.calls or scan.results:
-        paths.testruns_module().keep(db, adm.session, adm.path, scan, erased, ignored, scope, stamp)
+        paths.testruns_module().keep(
+            db,
+            adm.session,
+            adm.path,
+            scan,
+            erased,
+            ignored,
+            scope,
+            None if adm.subagent else stamp,
+            agent=adm.id if adm.subagent else "",
+        )
     stamp.flush()
+    if db.execute("SELECT 1 FROM agent_runs WHERE run_id = ?", (f"codex:{adm.id}",)).fetchone():
+        runs.keep_edits(db, f"codex:{adm.id}", scan.runs, erased, ignored, scope)
+        runs.keep_commits(db, f"codex:{adm.id}", scan.runs, erased)
 
 
 def store_scan(
@@ -347,9 +339,8 @@ def store_scan(
     code = db.execute("SELECT * FROM codex_sources WHERE path = ?", (adm.path,)).fetchone()
     fresh = prepared.rewritten or not (prepared.row and code)
     real = 0 if adm.subagent else store_events(db, prepared, deadline)
-    if not adm.subagent:
-        store_tools(db, adm, scan)
     runcodex.keep_codex(db, adm, scan, fresh, store_scope.ignored_paths(db))
+    store_tools(db, adm, scan)
     old = (
         (0, 0, 0, 0)
         if fresh
@@ -388,11 +379,11 @@ def store_scan(
         (
             adm.path,
             scan.fmt,
-            int(scan.draining),
+            0,
             int(scan.here_valid),
             old[0] + real,
             old[1] + scan.injected,
-            old[2] + scan.skipped_oversized,
+            old[2],
             int(bool(old[3] or scan.partial)),
         ),
     )
@@ -476,8 +467,7 @@ def read_strict(
 def note_progress(state: dict, prepared: Prepared) -> None:
     """Remember where a committed batch ended, for the next batch of the same read."""
     state["at"] = (prepared.inode, prepared.scan.settled if prepared.scan else 0)
-    if prepared.scan is None or prepared.scan.draining:
-        # no digest was taken to this cursor, so none may be kept for it
+    if prepared.scan is None:
         state.pop("digest", None)
 
 

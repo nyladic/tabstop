@@ -1267,7 +1267,7 @@ class FoldersMore(InstallKit):
 
     def test_json_on_an_empty_store(self):
         self.no_global()
-        self.assertEqual(self.data("folders"), {"version": 1, "everything": False, "folders": []})
+        self.assertEqual(self.data("folders"), {"version": 1, "everything": False, "folders": [], "codex": []})
 
     def test_a_long_path_is_never_wrapped(self):
         folder = self.folder("a-project-folder-with-a-rather-long-name-for-sixty-columns")

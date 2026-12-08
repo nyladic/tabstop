@@ -268,7 +268,6 @@ class CodexActive(base.Codex):
         self.codex_world([cf.task_started(), cf.token_count(4200), cf.task_complete(90_000)])
         found = self.sub()
         self.assertEqual((found["duration_ms"], found["active_ms"]), (90_000, None))
-        # the list shows only "edits  not read for Codex" for it (render/agents.py run_facts)
         self.assertRegex(detail_ran(self.agents(found["id"]).stdout), r"ran\s*.*1 min")
 
 

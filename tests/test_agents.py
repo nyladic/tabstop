@@ -505,7 +505,7 @@ class Codex(Agents):
         self.assertEqual(len(found), 1)
         return found[0]
 
-    def test_a_codex_subagent_is_listed_with_its_unknowns_visible(self):
+    def test_a_codex_subagent_is_listed_with_its_edits_commits_and_tests_known(self):
         self.codex_world([cf.task_started(), cf.token_count(4200), cf.task_complete(90_000)])
         run = self.sub()
         self.assertEqual((run["state"], run["type"]), ("done", "codex/internal_contract"))
@@ -514,9 +514,10 @@ class Codex(Agents):
         self.assertEqual(run["duration_ms"], 90_000)
         self.assertEqual(run["tokens"], {"known": True, "total": 4200, "source": "codex"})
         for part in ("edits", "changes", "tests"):
-            self.assertFalse(run[part]["known"], part)
-        self.assertIn("not read for Codex", "\n".join(self.lines()))
-        self.assertIn("Not read for Codex.", self.agents(run["id"]).stdout)
+            self.assertTrue(run[part]["known"], part)
+        self.assertEqual(run["recorded_commits"], [])
+        self.assertNotIn("not read for Codex", "\n".join(self.lines()).lower())
+        self.assertNotIn("Not read for Codex.", self.agents(run["id"]).stdout)
 
     def test_an_aborted_codex_subagent_is_stopped_not_failed(self):
         self.codex_world([cf.task_started(), cf.turn_aborted(5_000)])
@@ -1696,9 +1697,6 @@ class Json(Codex):
                     self.assertTrue(all(part[k] is not None for k in explained), (where, name))
             else:
                 self.assertTrue(all(part[k] is None for k in explained), (where, name))
-        if found["tool"] == "codex":
-            self.assertFalse(found["edits"]["known"])
-            self.assertIsNone(found["recorded_commits"])
         for commit in found["changes"]["later_commits"] or []:
             self.assertEqual(set(commit), {"sha", "files"})
             self.assertIs(type(commit["sha"]), str)

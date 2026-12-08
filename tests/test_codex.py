@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tracemalloc
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -975,10 +974,9 @@ class Lines(CodexCase):
     def setUp(self):
         super().setUp()
         self.cap = 64 * 1024
-        for name, value in (("CAP", self.cap), ("CHUNK", 16 * 1024)):
-            patch = mock.patch.object(codex, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(codex, "CHUNK", 16 * 1024)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.file = self.tmp / "r.jsonl"
 
     def write(self, *parts):
@@ -990,41 +988,29 @@ class Lines(CodexCase):
     def texts_of(self, result):
         return [e.text for e in result.events]
 
-    def test_oversized_50mb_memory(self):
-        with mock.patch.object(codex, "CAP", 4 << 20), mock.patch.object(codex, "CHUNK", 1 << 20):
-            self.write(
-                self.big(50 << 20), cf.context("/w"), cf.user_item("after the monster", "u1")
-            )
-            tracemalloc.start()
-            result = scan(self.file)
-            peak = tracemalloc.get_traced_memory()[1]
-            tracemalloc.stop()
-        self.assertLess(peak, 3 * (4 << 20))
+    def test_a_20mb_record_is_read_whole_as_claude_code_reads_a_line(self):
+        self.write(self.big(20 << 20), cf.context("/w"), cf.user_item("after the monster", "u1"))
+        result = scan(self.file)
         self.assertEqual(self.texts_of(result), ["after the monster"])
-        self.assertEqual(result.skipped_oversized, 1)
         self.assertEqual(result.settled, self.file.stat().st_size)
 
-    def test_oversized_context_discriminator_beyond_cap(self):
+    def test_a_big_turn_context_still_moves_the_folder(self):
         padded = cf.line("turn_context", {"pad": "p" * (5 * self.cap), "cwd": "/elsewhere"})
         self.write(
             cf.user_item("before", "u0"),
             padded,
-            cf.user_item("not stored", "u1"),
-            cf.context("/w"),
-            cf.user_item("restored", "u2"),
-        )
-        self.assertEqual(self.texts_of(scan(self.file)), ["before", "restored"])
-
-    def test_oversized_non_context_also_invalidates(self):
-        self.write(
-            self.big(5 * self.cap),
-            cf.user_item("not stored", "u1"),
+            cf.user_item("in elsewhere", "u1"),
             cf.context("/w"),
             cf.user_item("restored", "u2"),
         )
         result = scan(self.file)
-        self.assertEqual(self.texts_of(result), ["restored"])
-        self.assertEqual(result.skipped_oversized, 1)
+        self.assertEqual(self.texts_of(result), ["before", "in elsewhere", "restored"])
+        self.assertEqual([e.cwd for e in result.events][1:], ["/elsewhere", "/w"])
+
+    def test_a_big_record_that_is_not_a_context_leaves_the_folder_open(self):
+        self.write(self.big(5 * self.cap), cf.user_item("kept", "u1"))
+        result = scan(self.file, state=codex.CodexState(here="/w", here_valid=True))
+        self.assertEqual(self.texts_of(result), ["kept"])
 
     def test_oversized_partial_at_eof_pending(self):
         first = cf.user_item("whole", "u0")
@@ -1032,45 +1018,28 @@ class Lines(CodexCase):
         result = scan(self.file)
         self.assertEqual(self.texts_of(result), ["whole"])
         self.assertEqual(result.settled, len(first))
-        self.assertFalse(result.draining)
 
-    def test_oversized_drain_resumes(self):
-        tail = cf.line(
-            "event_msg", {"type": "user_message", "message": "TAILMARK", "text_elements": []}
-        )
-        monster = (
-            b"y" * (6 * self.cap) + tail[:-1]
-        )  # one record: padding then something that looks like a record
-        self.write(cf.user_item("one", "u1"), monster)
-        first = len(cf.user_item("one", "u1"))
-        ticks = iter(range(1000))
-        with mock.patch.object(codex.time, "monotonic", lambda: next(ticks)):
-            partial = scan(self.file, deadline=first // 1 + 3 if False else 5)
-        self.assertTrue(partial.draining)
-        self.assertFalse(partial.here_valid)
-        self.assertLess(partial.settled, first + len(monster))
-        self.assertGreater(partial.settled, first)
-        state = partial.state()
-        # the newline and the rest arrive after the batch's bound
+    def test_a_big_record_with_no_newline_yet_waits_and_is_then_read_whole(self):
+        first = cf.user_item("one", "u1")
+        big = self.big(6 * self.cap)
+        self.write(first, big[:-1])
+        waiting = scan(self.file)
+        self.assertEqual((self.texts_of(waiting), waiting.settled), (["one"], len(first)))
         with open(self.file, "ab") as out:
-            out.write(b"\n" + cf.context("/w") + cf.user_item("after drain", "u2"))
-        batches = 0
-        while True:
-            batches += 1
-            ticks = iter(range(0, 10**6, 1))
-            with mock.patch.object(codex.time, "monotonic", lambda ticks=ticks: next(ticks)):
-                result = scan(self.file, partial.settled, None, state, deadline=4)
-            self.assertNotIn("TAILMARK", self.texts_of(result))
-            if not result.draining:
-                break
-            partial, state = result, result.state()
-            self.assertGreater(batches, 0)
-            self.assertLess(batches, 200)
-        self.assertEqual(self.texts_of(result), ["after drain"])
-        self.assertEqual(result.settled, self.file.stat().st_size)
-        self.assertEqual(
-            result.skipped_oversized, 0, "counted once, when the record was first found too big"
-        )
+            out.write(b"\n" + cf.context("/w") + cf.user_item("after", "u2"))
+        done = scan(self.file, waiting.settled, None, waiting.state())
+        self.assertEqual(self.texts_of(done), ["after"])
+        self.assertEqual(done.settled, self.file.stat().st_size)
+
+    def test_a_record_the_deadline_cuts_short_raises_and_is_read_again_whole(self):
+        self.write(cf.user_item("one", "u1"), self.big(6 * self.cap))
+        ticks = iter(range(10**6))
+        with (
+            mock.patch.object(codex.time, "monotonic", lambda: next(ticks)),
+            self.assertRaises(codex.OutOfTime),
+        ):
+            scan(self.file, deadline=2)
+        self.assertEqual(self.texts_of(scan(self.file)), ["one"])
 
     def test_oversized_batch_upper_bound(self):
         lines = [cf.user_item(f"m{i}", f"u{i}") for i in range(10)]
@@ -1407,39 +1376,6 @@ class Idempotent(CodexCase):
         self.assertEqual(
             (dump(self.db)["events"], dump(self.db)["notes"], tuple(self.counters(path))),
             (before[0]["events"], before[0]["notes"], before[1]),
-        )
-
-    def test_rewrite_after_drain_equals_fresh_ingest(self):
-        with mock.patch.object(codex, "CAP", 2048), mock.patch.object(codex, "CHUNK", 512):
-            path = cf.session(
-                self.home,
-                1,
-                self.cwd,
-                [cf.context(self.cwd), cf.user_item("kept", "u1"), b"z" * 9000],
-            )
-            self.read()
-            self.assertEqual(self.counters(path)["draining"], 1)
-            new = (
-                cf.meta(cf.uid(1), self.cwd)
-                + cf.context(self.cwd)
-                + cf.user_item("after the rewrite", "u7")
-                + cf.agent_item("answer", "a7")
-            )
-            path.write_bytes(new)
-            self.read()
-            mine = (dump(self.db)["events"], tuple(self.counters(path))[1:])
-        fresh_dir = self.tmp / "fresh"
-        fresh_dir.mkdir()
-        other = connection.connect(fresh_dir / "f.db")
-        self.addCleanup(other.close)
-        codex.register_home(other, str(self.home))
-        other.execute("UPDATE codex_homes SET home_id = ?", (self.home_id,))
-        other.execute("DELETE FROM read_scope")
-        scope.add_scope(other, None)
-        codex_store.read_all(other)
-        self.assertEqual(dump(other)["events"], mine[0])
-        self.assertEqual(
-            tuple(other.execute("SELECT * FROM codex_sources").fetchone())[1:], mine[1]
         )
 
 
@@ -1931,39 +1867,6 @@ class CodexRevocationFixes(CodexCase):
         self.assertEqual(spy.under(custom), [])
         self.assertTrue(self.texts(), "a refused rebuild keeps what was stored")
 
-    def test_deadline_mid_drain_commits_progress_and_resumes(self):
-        with mock.patch.object(codex, "CAP", 2048), mock.patch.object(codex, "CHUNK", 512):
-            path = cf.session(
-                self.home,
-                1,
-                self.cwd,
-                [cf.context(self.cwd), cf.user_item("kept", "u1"), b"z" * 9000],
-            )
-            ticks = iter(float(n) for n in range(10**6))
-            with mock.patch.object(time, "monotonic", lambda: next(ticks)):
-                done, _ = codex_store.read_batch(
-                    self.db, codex.admission_for(self.db, path), NOW, 2.5, {}
-                )
-            first = self.source(path)
-            self.assertTrue(done, "a deadline inside a drain still commits")
-            self.assertEqual(self.counters(path)["draining"], 1)
-            self.assertEqual(
-                first["seen_size"], 0, "a draining read is not stamped as the whole file"
-            )
-            size = path.stat().st_size
-            self.assertLess(first["read_to"], size)
-            self.reopen()
-            codex_store.read_batch(self.db, codex.admission_for(self.db, path), NOW, None, {})
-            self.assertGreater(
-                self.source(path)["read_to"],
-                first["read_to"],
-                "the unchanged file resumes and progresses",
-            )
-            self.assertEqual(self.source(path)["read_to"], size)
-            cf.append(path, b"\n", cf.context(self.cwd), cf.user_item("after", "u2"))
-            self.read()
-            self.assertEqual(self.texts(), ["kept", "after"])
-
     def test_rejection_after_valid_content_is_a_rewrite_to_an_invalid_file(self):
         path = cf.standard(self.home, 1, self.cwd)
         self.read()
@@ -2025,8 +1928,8 @@ class CodexDrainFixes(CodexCase):
             store_reader.rebuild(self.db, self.tmp / "transcripts")
         self.assertEqual(self.texts(), before)
 
-    def test_drain_with_the_same_state_leaves_no_stale_digest(self):
-        with mock.patch.object(codex, "CAP", 2048), mock.patch.object(codex, "CHUNK", 512):
+    def test_a_tail_that_waits_for_its_newline_leaves_no_stale_digest(self):
+        with mock.patch.object(codex, "CHUNK", 512):
             path = cf.session(
                 self.home, 1, self.cwd, [cf.context(self.cwd), cf.user_item("one", "u1")]
             )
@@ -2035,7 +1938,7 @@ class CodexDrainFixes(CodexCase):
             codex_store.read_batch(self.db, adm, NOW, None, state)
             cf.append(path, b"z" * 9000)
             codex_store.read_batch(self.db, adm, NOW, None, state)
-            self.assertEqual(self.counters(path)["draining"], 1)
+            self.assertEqual(self.texts(), ["one"])
             cf.append(path, b"\n", cf.context(self.cwd), cf.user_item("two", "u2"))
             codex_store.read_batch(self.db, adm, NOW, None, state)
             self.assertEqual(self.texts(), ["one", "two"])
@@ -2044,28 +1947,6 @@ class CodexDrainFixes(CodexCase):
                 self.read()  # a restart: nothing cached
             self.assertEqual(wiped.call_count, 0, "the appended line was taken for a rewrite")
             self.assertEqual(self.texts(), ["one", "two", "three"])
-
-    def test_drain_deadline_commits_every_event_before_it(self):
-        with mock.patch.object(codex, "CAP", 2048), mock.patch.object(codex, "CHUNK", 512):
-            records = [cf.context(self.cwd)] + [cf.user_item(f"m{i}", f"u{i}") for i in range(300)]
-            path = cf.session(self.home, 1, self.cwd, [*records, b"z" * 9000])
-            junk = path.stat().st_size - 9000
-            expired, real = [False], codex.read_line
-
-            def watching(file, start, upto, cap=None, deadline=None):
-                expired[0] = expired[0] or start >= junk
-                return real(file, start, upto, cap, deadline)
-
-            with (
-                mock.patch.object(codex, "read_line", watching),
-                mock.patch.object(time, "monotonic", lambda: 1000.0 if expired[0] else 0.0),
-            ):
-                done, _ = codex_store.read_batch(
-                    self.db, codex.admission_for(self.db, path), NOW, 500.0, {}
-                )
-        self.assertTrue(done)
-        self.assertEqual(self.counters(path)["draining"], 1)
-        self.assertEqual(len(self.texts()), 300)
 
 
 class Cli(CliTest):

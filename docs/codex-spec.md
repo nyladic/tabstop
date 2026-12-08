@@ -24,7 +24,7 @@ Claude Code hands a hook the same fields under the same event names, so the lowe
 1. `hooks/codex_input.py` names a Codex session as the store does, `codex:<home id>:<thread id>`, from the rollout's path and the consented homes, with no look at the disk. A home nobody turned on is left alone and read by nothing.
 2. `hooks/catchup.py` reads a Codex rollout through the Codex reader when the hook's `transcript_path` is named like one, so the start, prompt and stop hooks catch up as they do for Claude Code.
 3. `hooks/once.py` uses `turn_id` when there is no `prompt_id`.
-4. `ingest/codextools.py` makes the same work and test-call records a Claude transcript gives, from `exec_command_end` and `patch_apply_end`, and `store/codex_store.py` stores them for a main thread.
+4. `ingest/codextools.py` makes the same work, test-call, edit and commit records a Claude transcript gives, from `exec_command_end` and `patch_apply_end`, and `store/codex_store.py` stores them for a main thread and, under its own run and agent id, for a sub-agent thread.
 5. `tabstop install --codex` adds the three hooks to `$CODEX_HOME/hooks.json`, and `tabstop uninstall --codex` removes only those, deleting the file when nothing else was in it.
 6. `.agents/plugins/marketplace.json` and `plugin/.codex-plugin/plugin.json` make `codex plugin marketplace add nyladic/tabstop` work from the same repository and the same `plugin/` folder.
 
@@ -53,6 +53,17 @@ Each row is a test in `tests/test_codex_hooks.py`.
 | Successful patch, a file inside and one outside the project | One change with a relative path, one outside change with no path, no content stored |
 | Patch that failed, was declined or has an unknown change type | Nothing |
 | Reading again, or a rewritten file | Each run and change once |
+| Failed or declined patch | One failed edit of the run, no change, no work row |
+| `git commit` with exit 0 and a `[branch sha]` line | The sha recorded on the run, once |
+| `git status`, `echo git commit`, exit 1, no sha, `user_shell`, declined | No commit |
+| A shell command that writes a file | No edit |
+| Sub-agent thread with a patch, a test run and a commit | Its own edits, tests under its agent id and commit, no work row, no conversation |
+| Sub-agent whose parent ran outside the chosen projects | Nothing |
+| Record over 4 MB (a test run, a patch) | Read whole, the next record kept |
+| Big record with no newline yet | Waits, read when its newline arrives |
+| Cursor an older Tabstop left inside a skipped record | Read again from the first byte |
+| `folders` with a Codex home on | The home and its `hooks.json` (null when none of ours) |
+| Install and uninstall with `AGENTS.md` present | Never written or changed |
 | Project left out or home not on | Nothing |
 | Edit then pass then edit | `check` says unrun, ok, then stale |
 | Command output | Not stored beyond the failing names |
@@ -63,13 +74,31 @@ Each row is a test in `tests/test_codex_hooks.py`.
 | A hooks.json that is not JSON | Left alone and nothing turned on |
 | Codex marketplace and manifest | One entry for `./plugin`, same name, version and hooks file as the Claude ones |
 
+## Parity with Claude Code
+
+A feature ships with Claude Code and Codex support, or with a platform limit proven by official docs. For each Codex item, where the Claude Code side does it (all paths under `src/tabstop/`), and the test.
+
+| Item | Claude Code does it at | Codex | Test |
+| --- | --- | --- | --- |
+| Per-run edits, changes, tests in `agents` and its JSON | `store/runs.py` keep_edits (313), `core/agents.py` edit_part and test_part | Full, same tables and keys with `known` true | `AgentsView` in `tests/test_codex_parity.py` |
+| Commits | `ingest/runscan.py` is_commit (162), COMMITTED (17), `store/runs.py` keep_commits (350) | Full, same functions | `Commits` |
+| Edits made through a shell | None, FILE_TOOLS is Edit, Write and NotebookEdit (`ingest/runscan.py` 14) | Equal, a shell command is no edit for either | `ShellEdits` |
+| Sub-agent threads | `store/sources.py` keep_subagent_batch (131) and `store/runs.py` keep_child (257) | Full, own run, agent id, no conversation, no work rows | `Subagents` |
+| Records over 4 MB | `ingest/transcript.py` next_line (192) reads a line of any size | Full, `ingest/codex.py` read_line reads a record whole | `BigRecords` |
+| `tabstop folders` lists the file install wrote | `cli/commands/folders.py` installed | Full, `codex` key and rows | `Folders` |
+| A block in CLAUDE.md or AGENTS.md | None, no code in Tabstop writes CLAUDE.md | Equal, nothing writes AGENTS.md either | `AgentsFile` |
+
+Platform limits, documented with the official page:
+
+1. Codex runs a hook only after the person trusts it with `/hooks`, and `codex exec` skips an untrusted hook silently (learn.chatgpt.com/docs/hooks).
+2. The rollout format is not a stable interface (learn.chatgpt.com/docs/hooks). A record Tabstop does not recognise is skipped, and the fixtures are written by hand from the documented protocol.
+3. Codex has no output style, so `--status-style` is not offered for Codex. The start card carries the note instruction.
+4. Plugin hooks are for plugins installed by hand, not Codex's public directory (learn.chatgpt.com/docs/plugins/build).
+
 ## Limits
 
-1. Codex runs a hook only after the person trusts it. Tabstop cannot do that for them, and `codex exec` skips an untrusted hook with no message.
-2. Test runs and patch edits come from the rollout, which Codex does not promise to keep stable. A record Tabstop does not recognise is skipped, and the test fixtures are written by hand from the documented protocol and not from a live session, since a model call needs a login this work never used.
-3. A rollout record over 4 MB is passed whole, so a test run with that much output is not read. Files a shell command changed, commits made in Codex, and runs of sub-agent threads are not read. The per-run `tabstop agents` view and its JSON keep edits, commits and tests unknown for a Codex run, since the JSON contract names them unknown and Connect reads that.
-4. Codex has no output style, so `--status-style` is not offered for Codex. The start card carries the note instruction, and Tabstop writes no standing instruction into AGENTS.md.
-5. Codex's docs say plugin hooks are for plugins installed by hand, and not for its public directory. Both the plugin and `tabstop install --codex` are by hand.
-6. The hooks file goes to the home Tabstop reads, which is `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`. Codex reads the one `$CODEX_HOME` names.
-7. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy a Codex card can show twice. After updating, run `tabstop install --codex` again, which replaces the old path in `hooks.json` with the new copy.
-8. `tabstop folders` lists Claude Code settings files only and does not list a Codex `hooks.json`. `tabstop uninstall --codex` is the way to remove it.
+1. See the platform limits above.
+2. A rollout record is read whole, so a single record of hundreds of megabytes is held in memory for a moment, as for a Claude Code transcript line.
+3. The hooks file goes to the home Tabstop reads, which is `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`. Codex reads the one `$CODEX_HOME` names.
+4. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy a Codex card can show twice. After updating, run `tabstop install --codex` again, which replaces the old path in `hooks.json` with the new copy.
+5. `tabstop check` does not see sub-agent edits, for Claude Code and Codex alike.

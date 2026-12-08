@@ -270,6 +270,8 @@ folders[].folder path
 folders[].settings path
 folders[].settings_more[] path
 folders[].worktrees[] path
+codex[].home path
+codex[].hooks path?
 """,
     "search": """
 version count

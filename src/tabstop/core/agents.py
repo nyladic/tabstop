@@ -234,7 +234,6 @@ def entry_of(db, row, ids, by_id, kids, now, edits) -> dict:
     state, reason, estimate = judge(row, now)
     active = active_of(row)
     ended, length, span = _span(row, state, active)
-    codex = row["tool"] == "codex"
     mine = edits.get(row["run_id"], [])
     parent = by_id.get(row["parent_run"])
     found = {
@@ -263,22 +262,16 @@ def entry_of(db, row, ids, by_id, kids, now, edits) -> dict:
         "duration_ms": length,
         "active_ms": active,
         "span_ms": span,
-        "edits": unknown_part("count", "pending", "failed", "files", "outside")
-        if codex
-        else edit_part(mine),
-        "changes": unknown_part("reason", "uncommitted", "later_commits", "files_touched")
-        if codex
-        else {
+        "edits": edit_part(mine),
+        "changes": {
             "known": True,
             "reason": None,
             "uncommitted": [],
             "later_commits": [],
             "files_touched": 0,
         },
-        "recorded_commits": None if codex else [],
-        "tests": unknown_part("state", "passed_at", "run_at", "docs_edits")
-        if codex
-        else test_part(db, row, mine),
+        "recorded_commits": [],
+        "tests": test_part(db, row, mine),
         "tokens": _tokens(row),
     }
     return found
@@ -295,7 +288,7 @@ def git_facts(db, rows: list, entries: dict, edits: dict, now: datetime) -> None
     edit times decide which later commits count."""
     groups: dict[str, list] = {}
     for row in rows:
-        if row["tool"] != "codex" and (own_edits(edits, row) or recorded(db, row)):
+        if own_edits(edits, row) or recorded(db, row):
             groups.setdefault(row["worktree"], []).append(row)
     for worktree, members in groups.items():
         times = [parse_time(r["at"]) for m in members for r in own_edits(edits, m)]

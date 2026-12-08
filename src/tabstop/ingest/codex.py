@@ -20,7 +20,7 @@ from pathlib import Path
 
 from tabstop.core import jsontext, textclean
 from tabstop.core.projects import EVERYTHING, event_in_scope, locate
-from tabstop.ingest import codextools
+from tabstop.ingest import codextools, runscan
 from tabstop.ingest.transcript import Event, OutOfTime, is_automated, without_footer
 
 ROLLOUT = re.compile(
@@ -29,8 +29,7 @@ ROLLOUT = re.compile(
 STATE_DB = re.compile(r"state_(\d+)\.sqlite")
 INJECTED = ("<environment_context", "<user_instructions", "<turn_aborted", "# AGENTS.md")
 COLUMNS = ("id", "rollout_path", "cwd", "originator", "source", "archived")
-CAP = 4 << 20  # the longest record the scanner holds; a longer one is drained without being kept
-CHUNK = 1 << 20
+CHUNK = 1 << 20  # a record is read in pieces this long, so a huge one cannot pass the deadline
 FIRST = 1 << 20  # the first record is at most this long, newline included
 AUTH_LOG = None  # a test sets a list to see every request the authorizer answers
 
@@ -445,52 +444,24 @@ def first_record(file, adm: Admission) -> tuple[str, str, str]:
     return "ok", payload["cwd"], originator
 
 
-def read_line(
-    file, start: int, upto: int, cap: int | None = None, deadline: float | None = None
-) -> tuple[str, bytes, int]:
-    """Read one record from `start`, never past `upto`.
-
-    ('ok', bytes, end); ('oversized', b'', end) when it is longer than `cap` (only `cap` bytes are
-    ever held); ('draining', b'', position) when an oversized record has no newline before `upto` or
-    the deadline; ('pending', b'', start) when a record within the cap has no newline before `upto`
-    yet.
-    """
-    cap = CAP if cap is None else cap
+def read_line(file, start: int, upto: int, deadline: float | None = None) -> tuple[str, bytes, int]:
+    """Read one whole record from `start`, never past `upto`, whatever its size, as Claude Code's
+    reader does. ('ok', bytes, end), or ('pending', b'', start) when it has no newline before `upto`
+    yet. A record longer than the deadline allows raises OutOfTime, and the batch is read again
+    from the record's start."""
     file.seek(start)
-    parts, held, position, over = [], 0, start, False
+    parts, position = [], start
     while position < upto:
         chunk = file.readline(min(CHUNK, upto - position))
         if not chunk:
             break
         position += len(chunk)
-        if not over:
-            parts.append(chunk)
-            held += len(chunk)
-            if held > cap:
-                over, parts = True, []
+        parts.append(chunk)
         if chunk.endswith(b"\n"):
-            return ("oversized", b"", position) if over else ("ok", b"".join(parts), position)
-        if over and deadline is not None and time.monotonic() > deadline:
-            return "draining", b"", position
-    return ("draining", b"", position) if over else ("pending", b"", start)
-
-
-def drain(file, position: int, upto: int, deadline: float | None) -> tuple[int, bool]:
-    """Discard the rest of an oversized record.
-
-    Returns where it got to and whether it found the newline.
-    """
-    file.seek(position)
-    while position < upto:
-        chunk = file.readline(min(CHUNK, upto - position))
-        if not chunk:
-            break
-        position += len(chunk)
-        if chunk.endswith(b"\n"):
-            return position, True
+            return "ok", b"".join(parts), position
         if deadline is not None and time.monotonic() > deadline:
-            return position, False
-    return position, False
+            raise OutOfTime
+    return "pending", b"", start
 
 
 @dataclass
@@ -498,7 +469,6 @@ class CodexState:
     """What a scan carries from one batch to the next."""
 
     fmt: str = ""  # '' until the first message line, then 'items' or 'plain' for good
-    draining: bool = False
     here: str = ""
     here_valid: bool = False
     turn: int = 0
@@ -567,7 +537,6 @@ class CodexScan:
 
     settled: int = 0
     fmt: str = ""
-    draining: bool = False
     here: str = ""
     here_valid: bool = False
     turn: int = 0
@@ -579,8 +548,8 @@ class CodexScan:
     calls: list = field(default_factory=list)  # test commands run
     results: list = field(default_factory=list)  # what they answered
     unplaced: list = field(default_factory=list)
+    runs: runscan.RunFacts = field(default_factory=runscan.RunFacts)  # edits and commits per call
     injected: int = 0
-    skipped_oversized: int = 0
     partial: bool = False
     more: bool = False
     facts: CodexFacts = field(default_factory=CodexFacts)
@@ -588,7 +557,6 @@ class CodexScan:
     def state(self) -> CodexState:
         return CodexState(
             self.fmt,
-            self.draining,
             self.here,
             self.here_valid,
             self.turn,
@@ -690,13 +658,12 @@ def scan_codex(
 ) -> CodexScan:
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
-    file. A doubtful folder, or any oversized record, shuts `here` until the next valid
-    turn_context, and nothing is kept while it is shut.
+    file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
+    while it is shut. A record of any size is read whole.
     """
     scan = CodexScan(
         start,
         state.fmt,
-        state.draining,
         state.here,
         state.here_valid,
         state.turn,
@@ -705,12 +672,6 @@ def scan_codex(
         state.session8,
     )
     offset, lines = start, 0
-    if scan.draining:
-        offset, done = drain(file, offset, upto, deadline)
-        scan.settled, scan.here_valid = offset, False
-        if not done:
-            return scan
-        scan.draining = False
     while offset < upto:
         if limit and offset - start >= limit:
             scan.more = True
@@ -718,17 +679,9 @@ def scan_codex(
         lines += 1
         if deadline is not None and lines % 64 == 0 and time.monotonic() > deadline:
             raise OutOfTime
-        kind, data, end = read_line(file, offset, upto, CAP, deadline)
+        kind, data, end = read_line(file, offset, upto, deadline)
         if kind == "pending":
             break
-        if kind in ("draining", "oversized"):
-            scan.skipped_oversized += 1
-            scan.here_valid = False
-            scan.draining = kind == "draining"
-            scan.settled = offset = end
-            if scan.draining:
-                break
-            continue
         line_start, offset = offset, end
         scan.settled = end
         try:

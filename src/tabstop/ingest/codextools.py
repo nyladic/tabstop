@@ -14,7 +14,7 @@ alike.
 import os
 import shlex
 
-from tabstop.ingest import transcript
+from tabstop.ingest import runscan, transcript
 
 SHELLS = ("sh", "bash", "zsh", "dash")
 # Commands the agent itself ran. A person's own `!` command and input typed to a process already
@@ -62,6 +62,8 @@ def keep_command(scan, payload: dict, at: str, line_start: int, where) -> None:
         return
     output = payload.get("aggregated_output")
     ref = f"cx:{scan.session8}:{call}"
+    if code == 0 and runscan.is_commit(command):
+        keep_commit(scan, call, ref, output, at)
     blocks = [
         {"type": "tool_use", "name": "Bash", "id": ref, "input": {"command": command}},
         {
@@ -74,19 +76,29 @@ def keep_command(scan, payload: dict, at: str, line_start: int, where) -> None:
     transcript.test_blocks(scan, blocks, f"cx:{call}", at, folder, set(), line_start, None, where)
 
 
+def keep_commit(scan, call: str, ref: str, output, at: str) -> None:
+    """Keep the sha a successful `git commit` printed, as Claude's reader does for a Bash call: the
+    `[branch sha]` line of its output. A commit that printed none is not recorded."""
+    found = runscan.COMMITTED.search(output) if isinstance(output, str) else None
+    if found:
+        scan.runs.commit_calls[call] = (ref, at)
+        scan.runs.commits[call] = found[1]
+        scan.runs.outcomes[call] = False
+
+
 def keep_patch(scan, payload: dict, at: str, line_start: int) -> None:
-    """Keep each file a successful patch changed, as one change of the project the patch ran in."""
+    """Keep each file a patch changed, as one change of the project the patch ran in. A patch that
+    did not succeed changed nothing, and is kept as a failed edit of the run, as Claude's is."""
     call, changes = payload.get("call_id"), payload.get("changes")
     if not (
         isinstance(call, str)
         and call
         and isinstance(changes, dict)
-        and payload.get("success") is True
-        and payload.get("status") in (None, "completed")
         and scan.here_valid
         and scan.root
     ):
         return
+    done = payload.get("success") is True and payload.get("status") in (None, "completed")
     for number, name in enumerate(sorted(changes)):
         change = changes[name]
         if not (
@@ -98,18 +110,18 @@ def keep_patch(scan, payload: dict, at: str, line_start: int) -> None:
             continue
         inside = os.path.relpath(os.path.normpath(name), scan.root)
         outside = inside == ".." or inside.startswith(".." + os.sep) or os.path.isabs(inside)
-        scan.work.append(
-            transcript.Work(
-                f"cx:{scan.session8}:{call}:{number}",
-                scan.turn,
-                scan.here,
-                scan.root,
-                at,
-                line_start,
-                "" if outside else inside.replace(os.sep, "/"),
-                int(outside),
-            )
+        path = "" if outside else inside.replace(os.sep, "/")
+        ref = f"cx:{scan.session8}:{call}:{number}"
+        scan.runs.outcomes[ref] = not done
+        scan.runs.edits.append(
+            runscan.EditCall(ref, ref, at, line_start, scan.here, path, int(outside))
         )
+        if done:
+            scan.work.append(
+                transcript.Work(
+                    ref, scan.turn, scan.here, scan.root, at, line_start, path, int(outside)
+                )
+            )
 
 
 def keep(scan, entry: dict, payload, at: str, line_start: int, where) -> None:
