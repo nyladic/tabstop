@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tabstop.core import jsontext, projects
 from tabstop.core.safeopen import open_regular
+from tabstop.hooks import codex_input
 from tabstop.hooks.catchup import PROMPT_SECONDS, backlog_line, read_own
 from tabstop.hooks.delivery import acknowledge
 from tabstop.hooks.guard import (
@@ -211,6 +212,7 @@ def prompt_context(
 
     deadline = deadline if deadline is not None else time.monotonic() + PROMPT_SECONDS
     request: dict = {}
+    codex_input.adapt(db, data)
     notice = read_own(db, data, deadline, request, skip_tail=True)
     started = reader.start(SELF)
     if hard is not None:

@@ -137,8 +137,8 @@ def codex_line(db: sqlite3.Connection, project: str) -> str:
     if not found:
         return ""
     return (
-        f"{counted(found, 'message')} from Codex sessions. Tests and file changes come from "
-        "Claude sessions only."
+        f"{counted(found, 'message')} from Codex sessions. Their test runs and apply_patch edits "
+        "count, and edits a shell command made do not."
     )
 
 

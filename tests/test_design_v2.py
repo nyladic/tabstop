@@ -845,13 +845,7 @@ class Codex(InstallKit):
             line(
                 None,
                 "hooks",
-                "none, so sessions are read when you run a tabstop command",
-                named=False,
-            ),
-            line(
-                None,
-                "not read",
-                "tests and file changes, which come from Claude Code sessions only",
+                "~/.codex/hooks.json, run /hooks in Codex to trust them",
                 named=False,
             ),
             line(None, "next", "choose projects with tabstop install <folder>", named=False),
@@ -910,6 +904,7 @@ class Codex(InstallKit):
         self.run_tabstop("install", "--codex", tty=True)
         lines = [
             line(None, "home", "~/.codex", named=False),
+            line(None, "hooks", "removed from hooks.json, other hooks kept", named=False),
             line(None, "kept", "your notes stay in ~", named=False),
         ]
         self.assertEqual(

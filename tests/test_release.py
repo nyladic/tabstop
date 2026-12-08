@@ -25,11 +25,14 @@ class Codex(unittest.TestCase):
             with self.subTest(doc=name):
                 self.assertNotRegex(text, NO_HOOKS)
 
-    def test_the_readme_says_tabstop_installs_no_codex_hooks_yet(self):
+    def test_the_readme_says_codex_hooks_need_a_trust_review(self):
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("Tabstop installs no Codex hooks yet", readme)
+        self.assertIn("run `/hooks` in Codex to trust the hooks", readme)
+        self.assertIn("Codex skips hooks you have not trusted", readme)
         reference = (ROOT / "docs" / "reference.md").read_text()
-        self.assertIn("| Start-up card | yes, through hooks | not yet", reference)
+        self.assertIn(
+            "| Start-up card | yes, through hooks | yes, through hooks you trust", reference
+        )
 
 
 class Readme(unittest.TestCase):

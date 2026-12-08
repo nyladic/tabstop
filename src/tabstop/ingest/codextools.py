@@ -1,0 +1,123 @@
+"""Test runs and file changes in a Codex rollout, from the two records Codex writes when a command
+or a patch ends.
+
+Codex writes `event_msg` records of type `exec_command_end` (call_id, command as an argument list,
+cwd, aggregated_output, exit_code, status, source) and `patch_apply_end` (call_id, success, status,
+changes by absolute path), the events its protocol defines (codex-rs/protocol, ExecCommandEndEvent
+and PatchApplyEndEvent). Codex's docs call the rollout format not a stable interface, so every
+field is checked and a record that does not look right is skipped, never guessed at: a run with no
+exit code is not stored, and a patch that did not succeed changed nothing. The same Work, TestCall
+and TestResult a Claude transcript gives are made, so the proof, `check` and the card read both
+alike.
+"""
+
+import os
+import shlex
+
+from tabstop.ingest import transcript
+
+SHELLS = ("sh", "bash", "zsh", "dash")
+# Commands the agent itself ran. A person's own `!` command and input typed to a process already
+# running are not the agent's tests.
+AGENT_SOURCES = ("agent", "unified_exec_startup")
+CHANGES = ("add", "delete", "update")
+
+
+def folder_of(value) -> str:
+    """A folder as an absolute path. '' for anything else, a file: URI included, so the turn's own
+    folder is used instead."""
+    return value if isinstance(value, str) and os.path.isabs(value) else ""
+
+
+def command_of(argv) -> str:
+    """The command line an argument list runs: the script of `bash -lc <script>`, else the list
+    joined as a shell would read it. '' when it is not a list of strings."""
+    if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
+        return ""
+    if len(argv) == 3 and os.path.basename(argv[0]) in SHELLS and argv[1] in ("-c", "-lc", "-ic"):
+        return argv[2]
+    return shlex.join(argv)
+
+
+def exit_code(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def keep_command(scan, payload: dict, at: str, line_start: int, where) -> None:
+    """Keep one finished command as a test call and its result, when it is a test run."""
+    call = payload.get("call_id")
+    code = exit_code(payload.get("exit_code"))
+    command = command_of(payload.get("command"))
+    if not (
+        isinstance(call, str)
+        and call
+        and command
+        and code is not None
+        and payload.get("source", "agent") in AGENT_SOURCES
+        and payload.get("status") in (None, "completed", "failed")
+    ):
+        return
+    folder = folder_of(payload.get("cwd")) or scan.here
+    if not (folder and scan.here_valid):  # a doubtful folder keeps nothing, as for messages
+        return
+    output = payload.get("aggregated_output")
+    ref = f"cx:{scan.session8}:{call}"
+    blocks = [
+        {"type": "tool_use", "name": "Bash", "id": ref, "input": {"command": command}},
+        {
+            "type": "tool_result",
+            "tool_use_id": ref,
+            "is_error": code != 0,
+            "content": output if isinstance(output, str) else "",
+        },
+    ]
+    transcript.test_blocks(scan, blocks, f"cx:{call}", at, folder, set(), line_start, None, where)
+
+
+def keep_patch(scan, payload: dict, at: str, line_start: int) -> None:
+    """Keep each file a successful patch changed, as one change of the project the patch ran in."""
+    call, changes = payload.get("call_id"), payload.get("changes")
+    if not (
+        isinstance(call, str)
+        and call
+        and isinstance(changes, dict)
+        and payload.get("success") is True
+        and payload.get("status") in (None, "completed")
+        and scan.here_valid
+        and scan.root
+    ):
+        return
+    for number, name in enumerate(sorted(changes)):
+        change = changes[name]
+        if not (
+            isinstance(name, str)
+            and isinstance(change, dict)
+            and change.get("type") in CHANGES
+            and os.path.isabs(name)
+        ):
+            continue
+        inside = os.path.relpath(os.path.normpath(name), scan.root)
+        outside = inside == ".." or inside.startswith(".." + os.sep) or os.path.isabs(inside)
+        scan.work.append(
+            transcript.Work(
+                f"cx:{scan.session8}:{call}:{number}",
+                scan.turn,
+                scan.here,
+                scan.root,
+                at,
+                line_start,
+                "" if outside else inside.replace(os.sep, "/"),
+                int(outside),
+            )
+        )
+
+
+def keep(scan, entry: dict, payload, at: str, line_start: int, where) -> None:
+    """Keep what one record says about a command or a patch."""
+    if entry.get("type") != "event_msg" or not isinstance(payload, dict):
+        return
+    kind = payload.get("type")
+    if kind == "exec_command_end":
+        keep_command(scan, payload, at, line_start, where)
+    elif kind == "patch_apply_end":
+        keep_patch(scan, payload, at, line_start)

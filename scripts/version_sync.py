@@ -19,6 +19,7 @@ SOURCE = ("pyproject.toml", re.compile(rf'(?m)^(version = ")({VERSION})(")'))
 PLACES = (
     ("src/tabstop/__init__.py", re.compile(rf'(?m)^(__version__ = ")({VERSION})(")')),
     ("plugin/.claude-plugin/plugin.json", re.compile(rf'(?m)^(  "version": ")({VERSION})(")')),
+    ("plugin/.codex-plugin/plugin.json", re.compile(rf'(?m)^(  "version": ")({VERSION})(")')),
 )
 HEADING = re.compile(rf"(?m)^## \[({VERSION})\]")
 SHIPPED = "src/tabstop/CHANGELOG.md"  # the released sections, which `tabstop update` reads

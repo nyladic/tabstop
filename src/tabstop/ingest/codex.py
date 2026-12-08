@@ -20,6 +20,7 @@ from pathlib import Path
 
 from tabstop.core import jsontext, textclean
 from tabstop.core.projects import EVERYTHING, event_in_scope, locate
+from tabstop.ingest import codextools
 from tabstop.ingest.transcript import Event, OutOfTime, is_automated, without_footer
 
 ROLLOUT = re.compile(
@@ -574,6 +575,10 @@ class CodexScan:
     scripted: bool = False
     session8: str = ""
     events: list = field(default_factory=list)
+    work: list = field(default_factory=list)  # files changed, as Claude's scan lists them
+    calls: list = field(default_factory=list)  # test commands run
+    results: list = field(default_factory=list)  # what they answered
+    unplaced: list = field(default_factory=list)
     injected: int = 0
     skipped_oversized: int = 0
     partial: bool = False
@@ -739,6 +744,7 @@ def scan_codex(
             enter_folder(scan, payload, where)
         else:
             keep_message(scan, entry.get("type"), payload, at, line_start)
+            codextools.keep(scan, entry, payload, at, line_start, where)
     return scan
 
 

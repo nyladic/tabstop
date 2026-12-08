@@ -39,7 +39,7 @@ How Tabstop keeps your own tools from running code while it reads.
 Where Tabstop reads and writes, and how to move each place.
 
 - **Claude Code transcripts:** read from `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects`.
-- **Codex sessions:** read from `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`, only after `tabstop install --codex`.
+- **Codex sessions:** read from `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`, only after `tabstop install --codex`, which also writes `$CODEX_HOME/hooks.json` (the three hooks, nothing else in that file is changed) and removes only those hooks again on `tabstop uninstall --codex`.
 - **Hooks:** written to `.claude/settings.local.json` inside each project you install.
 - **The record:** written to `~/.local/share/tabstop/tabstop.db`, or the file `$TABSTOP_DB` names.
 - **Git:** your own `git` runs in your project folders, to see commits and uncommitted files.

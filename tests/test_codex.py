@@ -2094,7 +2094,6 @@ class Cli(CliTest):
         )
 
     def test_install_codex_and_read(self):
-        before = (self.codex_home / "hooks.json").exists()
         result = self.run_tabstop("install", "--codex")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"home        ~/{self.codex_home.relative_to(self.dir)}\n", result.stdout)
@@ -2102,7 +2101,7 @@ class Cli(CliTest):
             "reads       Codex's session list and, from your chosen projects, their sessions\n",
             result.stdout,
         )
-        self.assertEqual((self.codex_home / "hooks.json").exists(), before)
+        self.assertTrue((self.codex_home / "hooks.json").exists())  # the three hooks
         self.assertFalse(
             (self.dir / "claude-config" / "settings.json").exists(),
             "install --codex does not touch Claude's settings",
@@ -2114,7 +2113,7 @@ class Cli(CliTest):
         self.assertIn("use zebras", status.stdout)
         self.assertIn("from Codex", status.stdout)
         self.assertIn(
-            "tests and file changes come from claude sessions only",
+            "their test runs and apply_patch edits count",
             " ".join(status.stdout.split()).lower(),
         )
         search = self.run_tabstop("search", "zebra")
@@ -2129,6 +2128,7 @@ class Cli(CliTest):
         )
         uninstall = self.run_tabstop("uninstall", "--codex")
         self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
+        self.assertFalse((self.codex_home / "hooks.json").exists())  # only ours was in it
         db = tabstop_db_connect(self.db_path)
         self.assertEqual(db.execute("SELECT consented FROM codex_homes").fetchone()[0], 0)
         db.close()

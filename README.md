@@ -77,8 +77,8 @@ You are reading about Tabstop. The two work on their own.
 ## Status and limits
 
 1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. Tabstop installs no Codex hooks yet. It reads Codex sessions from their transcripts, and only after you run `tabstop install --codex`.
-3. `tabstop check` gives evidence, not proof. A file changed by a shell command, and any Codex edit, is not seen.
+2. Codex needs `tabstop install --codex`, then run `/hooks` in Codex to trust the hooks. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
+3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
 4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
 
 ## Updating

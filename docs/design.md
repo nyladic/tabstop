@@ -94,7 +94,7 @@ The list is `DOC_ENDINGS` in `core/proof.py`, its one place in the code, and `te
 
 - an edit made by a shell command (`sed -i`, a script) is not seen
 - a recognised test command counts, whichever tests it ran
-- Codex edits are not seen
+- Edits a shell command made are not seen, in Claude Code or Codex
 - a turn undone with `/rewind` still counts
 
 **What would change it.** More recorded facts, such as which files a shell command changed or which tests a run covered, would let these checks see more. A model's opinion would not be one of those facts.

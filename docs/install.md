@@ -40,6 +40,25 @@ claude plugin uninstall tabstop@tabstop
 claude plugin marketplace remove tabstop
 ```
 
+## As a Codex plugin, or Codex hooks
+
+Both need the `tabstop` command, version 0.5.0 or newer. Either one gives Codex the start card, the per-prompt changes and the catch-up hook, and Codex reads the same plugin folder Claude Code does.
+
+```sh
+codex plugin marketplace add nyladic/tabstop
+codex plugin add tabstop@tabstop
+```
+
+Or run `tabstop install --codex`, which writes the three hooks to `hooks.json` in your Codex home and also reads your Codex sessions. Either way, open Codex and run `/hooks` to review and trust the hooks. Codex skips an untrusted hook, and `codex exec` does so silently unless it is run with `--dangerously-bypass-hook-trust`. Run `tabstop install --codex` too if you want Codex sessions read, since the plugin alone only gives the hooks. Then run `tabstop install FOLDER` for each project. If the plugin and `hooks.json` both run, only the first copy of a call answers.
+
+To remove them, run these. Your notes and the `tabstop` command stay.
+
+```sh
+codex plugin remove tabstop@tabstop
+codex plugin marketplace remove tabstop
+tabstop uninstall --codex
+```
+
 ## Command not found
 
 Run `uv tool update-shell` or `pipx ensurepath`, whichever installed Tabstop, and open a new terminal.

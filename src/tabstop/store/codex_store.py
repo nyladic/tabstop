@@ -2,8 +2,8 @@
 erase by fingerprint, and count what was read so a session's outcome never needs a second look at
 the file.
 
-Launch scope: sessions, messages (you, ai, script), turns and tabstop[...] notes. No test runs and
-no file changes."""
+Scope: sessions, messages (you, ai, script), turns and tabstop[...] notes, and, for a main thread,
+the test runs and file changes its rollout records (ingest/codextools.py)."""
 
 import hashlib
 import os
@@ -16,7 +16,17 @@ from pathlib import Path
 from tabstop.core.projects import Scope, locate, project_id, project_root
 from tabstop.ingest import codex
 from tabstop.ingest.transcript import OutOfTime
-from tabstop.store import actions, ingest, meta, reader, runcodex, sources, states, transactions
+from tabstop.store import (
+    actions,
+    ingest,
+    meta,
+    paths,
+    reader,
+    runcodex,
+    sources,
+    states,
+    transactions,
+)
 from tabstop.store import scope as store_scope
 
 TOOL = "codex"
@@ -310,6 +320,24 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
     ).fetchone()[0]
 
 
+def store_tools(db: sqlite3.Connection, adm: codex.Admission, scan) -> None:
+    """Store the file changes and test runs a batch found, as the Claude reader does. A subagent
+    thread's are not kept, as its messages are not."""
+    if not (scan.work or scan.calls or scan.results):
+        return
+    erased, ignored, scope = (
+        states.erased_refs(db),
+        store_scope.ignored_paths(db),
+        Scope(store_scope.scope_folders(db)),
+    )
+    stamp = sources.Stamp(db, len(scan.work))
+    for work in scan.work:
+        ingest.store_work(db, adm.session, work, ignored, scope, stamp, erased)
+    if scan.calls or scan.results:
+        paths.testruns_module().keep(db, adm.session, adm.path, scan, erased, ignored, scope, stamp)
+    stamp.flush()
+
+
 def store_scan(
     db: sqlite3.Connection, prepared: Prepared, now: datetime, deadline: float | None
 ) -> None:
@@ -319,6 +347,8 @@ def store_scan(
     code = db.execute("SELECT * FROM codex_sources WHERE path = ?", (adm.path,)).fetchone()
     fresh = prepared.rewritten or not (prepared.row and code)
     real = 0 if adm.subagent else store_events(db, prepared, deadline)
+    if not adm.subagent:
+        store_tools(db, adm, scan)
     runcodex.keep_codex(db, adm, scan, fresh, store_scope.ignored_paths(db))
     old = (
         (0, 0, 0, 0)

@@ -10,7 +10,7 @@ from pathlib import Path
 from tabstop.core import jsontext
 from tabstop.core.projects import claude_home
 from tabstop.core.safewalk import walk_subagents, walk_transcripts  # noqa: F401 - shared walk
-from tabstop.hooks import guard
+from tabstop.hooks import codex_input, guard
 from tabstop.ingest.transcript import OutOfTime
 from tabstop.store import (
     connection,
@@ -209,6 +209,9 @@ def read_own(
             "so it read nothing from this session."
         )
     path = Path(transcript)
+    if codex_input.is_codex(data):
+        codex_input.adapt(db, data)
+        return read_codex(db, path, deadline)
     session = data.get("session_id") or path.stem
     if session != path.stem:
         _record_mismatch(db, data, path, session, deadline)
@@ -227,6 +230,23 @@ def read_own(
         )
         assert isinstance(batch, tuple)  # only a strict read answers with an Outcome
         _, more = batch
+        if not more:
+            break
+    return ""
+
+
+def read_codex(db, path: Path, deadline: float) -> str:
+    """Read the new bytes of this Codex session's rollout, when Codex's own session list and the
+    person's choices admit it. Nothing is said for one they do not: it is simply not read."""
+    from tabstop.ingest import codex
+    from tabstop.store import codex_store
+
+    adm = codex.admission_for(db, path)
+    if adm is None:
+        return ""
+    state: dict = {}
+    while time.monotonic() < deadline:
+        _, more = codex_store.read_batch(db, adm, deadline=deadline, state=state)
         if not more:
             break
     return ""

@@ -64,7 +64,15 @@ class Files(unittest.TestCase):
             [p.name for p in (ROOT / ".claude-plugin").iterdir()], ["marketplace.json"]
         )
         self.assertEqual(
-            sorted(p.name for p in (ROOT / "plugin").iterdir()), [".claude-plugin", "hooks"]
+            sorted(p.name for p in (ROOT / "plugin").iterdir()),
+            [".claude-plugin", ".codex-plugin", "hooks"],
+        )
+        self.assertEqual(
+            [p.name for p in (ROOT / "plugin/.codex-plugin").iterdir()], ["plugin.json"]
+        )
+        self.assertEqual([p.name for p in (ROOT / ".agents").iterdir()], ["plugins"])
+        self.assertEqual(
+            [p.name for p in (ROOT / ".agents/plugins").iterdir()], ["marketplace.json"]
         )
         self.assertEqual(
             [p.name for p in (ROOT / "plugin/.claude-plugin").iterdir()], ["plugin.json"]
@@ -378,10 +386,13 @@ class Docs(unittest.TestCase):
         release = self.read("scripts/release.py")
         self.assertIn("plugin/.claude-plugin/plugin.json", release)
         self.assertRegex(workflow, r"git add [^\n]*plugin/\.claude-plugin/plugin\.json")
+        self.assertIn("plugin/.codex-plugin/plugin.json", release)
+        self.assertRegex(workflow, r"git add [^\n]*plugin/\.codex-plugin/plugin\.json")
 
     def test_the_release_says_0_5_0_in_every_place(self):
         self.assertEqual(package_version(), "0.5.0")
         self.assertEqual(load("plugin/.claude-plugin/plugin.json")["version"], "0.5.0")
+        self.assertEqual(load("plugin/.codex-plugin/plugin.json")["version"], "0.5.0")
         self.assertRegex(self.read("CHANGELOG.md"), r"(?m)^## \[0\.5\.0\] - ")
         self.assertIn('__version__ = "0.5.0"', self.read("src/tabstop/__init__.py"))
 

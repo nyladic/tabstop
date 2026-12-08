@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tabstop.core import jsontext, projects
 from tabstop.core.examples import example
+from tabstop.hooks import codex_input
 from tabstop.hooks.catchup import backlog_line, read_own
 from tabstop.hooks.delivery import acknowledge
 from tabstop.hooks.guard import (
@@ -42,8 +43,8 @@ NOTE_INSTRUCTION = (
     "After the type, write one short plain sentence of about 12 words at most, with no "
     "colons or semicolons. Two facts are two notes. Keep the name, number or file that "
     "matters.\n"
-    'Name the thing directly. Never start a note with "You". Name Claude for what Claude '
-    "does, e.g.\n"
+    'Name the thing directly. Never start a note with "You". Name the agent, Claude or '
+    "Codex, for what it does, e.g.\n"
     f"`{example('now')}`\n"
     f"`{example('decided')}`\n"
     f"`{example('rule')}`\n"
@@ -201,6 +202,7 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
     from tabstop.core import readctx, readtypes
     from tabstop.render import delta
 
+    codex_input.adapt(db, data)
     cwd, session = data.get("cwd") or os.getcwd(), data.get("session_id", "")
     notice = read_own(db, data, deadline)
     started = reader.start(SELF)

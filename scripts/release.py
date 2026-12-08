@@ -33,6 +33,7 @@ FILES = (
     "CHANGELOG.md",
     "src/tabstop/__init__.py",
     "plugin/.claude-plugin/plugin.json",
+    "plugin/.codex-plugin/plugin.json",
 )
 EMPTY_UNRELEASED = "## [Unreleased]\n\n"
 

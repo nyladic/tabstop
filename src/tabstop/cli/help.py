@@ -37,8 +37,9 @@ COMMANDS = {
     ),
     "check": (
         "were the tests run after the last edit",
-        "Say whether a recorded passing test run came after the last recorded Claude Code edit, "
-        "which is evidence, not proof, and Codex edits are not seen. Exits 0 when it did or no "
+        "Say whether a recorded passing test run came after the last recorded edit, from "
+        "Claude Code or Codex, which is evidence, not proof, and edits a shell command made are "
+        "not seen. Exits 0 when it did or no "
         "code edit is recorded, 1 when a code edit has no passing run after it or the newest run "
         "after the last edit failed, and 2 on an error.",
         "tabstop check\n  tabstop check shop --json",

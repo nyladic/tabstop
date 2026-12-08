@@ -3,10 +3,10 @@
 Claude Code runs the hooks of a plugin and the hooks in settings side by side, and gives a hook no
 way to tell where it came from, so the same hook can start twice for one event (its hooks
 reference, "Hook handler fields"). Each copy is told the same session_id, and a prompt's events
-the same prompt_id. A copy takes a claim named by those fields, the event and the store, as a file
-made with O_EXCL, which only one process can make. The copy that makes it runs, and the rest stay
-silent. No settings file is read, so it holds for the plugin, settings hooks, and a plugin loaded by
---plugin-dir.
+the same prompt_id (Codex sends it as turn_id). A copy takes a claim named by those fields, the
+event and the store, as a file made with O_EXCL, which only one process can make. The copy that
+makes it runs, and the rest stay silent. No settings file is read, so it holds for the plugin,
+settings hooks, and a plugin loaded by --plugin-dir.
 
 A claim is forgotten after WINDOW seconds, because a session starts again with the same session_id
 on resume and compact. Anything that goes wrong in here means the hook runs, never that it is lost.
@@ -40,6 +40,8 @@ def name(command: str, stdin: str) -> str | None:
         return None
     fields = [given.get(key) for key in ("session_id", "prompt_id", "source", "agent_id")]
     session, prompt, source, agent = (v if isinstance(v, str) else "" for v in fields)
+    if not prompt and isinstance(given.get("turn_id"), str):  # Codex's name for the same thing
+        prompt = given["turn_id"]
     if not session or (command in NEEDS_PROMPT and not prompt):
         return None
     joined = "\0".join((command, session, prompt, source, agent, os.fspath(store())))

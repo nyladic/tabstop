@@ -176,7 +176,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop whats-new --json [--since <cursor>]`: a JSON change feed, what was recorded after a cursor (see [JSON contract 2](#json-contract-2))
 - `tabstop todo [add|done|reopen|edit|remove]`: a small to-do list for a project, kept by commands only (see [todo and add](#todo-and-add))
 - `tabstop add [now|decided|rule] "text"`: record a status note by command, for a fact no session wrote down
-- `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
+- `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions and adds Tabstop's three hooks to your Codex home's `hooks.json`, and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
 - `tabstop ignore <folder>`: keep a folder out, permanently
@@ -284,7 +284,7 @@ When docs changed after the pass, the line reads `passed after the last code edi
 This is evidence, not proof. Its limits.
 
 - It sees recorded Claude Code edit calls, which do not prove an edit succeeded.
-- Codex edits and shell commands are not seen.
+- Codex `apply_patch` edits are seen, and edits and commands made through a shell, in Claude Code or Codex, are not.
 - Any recognised test command counts, whichever tests it ran.
 - File names are relative to the project, an edit outside the project folder is never stored by name and is not counted. It cannot make tests stale or unrun, and symlinks are not followed.
 - Sessions are ordered by their timestamps, so it assumes their clocks agree, and equal instants in different sessions count as unproven.
@@ -331,7 +331,7 @@ Everything is a recorded fact, never a model's reading.
 - Each run's edits are its successful Edit, Write and NotebookEdit calls, which do not prove the change stayed.
 - Edits outside the project are counted apart, with no path kept. The `edits` fact reads `none in this project, 17 outside it` or `3 in this project, 17 outside it`, the detail's `edited` line reads `none in the project · 17 edits outside it`, and `--json` gives their number as `outside` within `edits`.
 - Git is asked once per worktree. A recorded commit says the agent ran a commit command, and "later commit touched" says only that a commit changed the file, not whose.
-- Codex edits, commits and tests are not read, and say so.
+- Codex runs say "not read for Codex" for edits, commits and tests, though the project's card, status and `check` count a Codex thread's patches and test runs. The per-run view and its JSON keep those keys unknown, which Connect reads as unknown, and a later release will fill them.
 - A run's tests follow the rule of `tabstop check`, so a run that edited only docs reads `only docs edited, so no run needed` in its detail and has no tests fact in its row. `docs_edits` within `tests` counts its docs edits after its newest test run, or all of them when it has none.
 - `tabstop check` and the project's test line do not count subagent edits, and say so when one came after the result they show.
 
@@ -659,13 +659,17 @@ Tabstop copies the text of your conversations into its store so you can search i
 
 ### Codex CLI sessions (opt in)
 
-Off until you run `tabstop install --codex`, which registers one Codex home (`$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`) in Tabstop's own database, and changes no hooks and no file in that home. Which projects are read is still the choice you made with `tabstop install <folder>`.
+Off until you run `tabstop install --codex`, which registers one Codex home (`$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`) in Tabstop's own database and adds Tabstop's three hooks to that home's `hooks.json` (see below). Which projects are read is still the choice you made with `tabstop install <folder>`.
 
 A Codex session is read only when Codex's own session list (`state_N.sqlite` in that home, opened read-only through a deny-by-default authorizer that allows six columns of its `threads` table, plus the table names and that table's column list) says it started in one of your chosen projects.
 
-Tabstop reads no Codex session content outside the projects you chose. It never opens a rollout of another project, an unindexed rollout, a sub-agent session whose parent ran outside them, or anything under a home you did not turn on, and it never reads `auth.json`, `config.toml`, `history.jsonl` or memories. The one thing it does look at for projects you excluded is the `.git` pointer file while working out which repository a folder belongs to, never a session.
+Tabstop reads no Codex session content outside the projects you chose. It never opens a rollout of another project, an unindexed rollout, a sub-agent session whose parent ran outside them, or anything under a home you did not turn on, and it never reads `auth.json`, `config.toml`, `history.jsonl` or memories. The one thing it does look at for projects you excluded is the `.git` pointer file while working out which repository a folder belongs to, never a session. The hooks do not widen this: a hook for a rollout in a home you did not turn on, or in a project you did not choose, reads nothing and says nothing of the session.
 
-It stores your messages, the agent's replies and their `tabstop` notes, plus a run record for each thread, with times, status, duration, token count and folder, and for a sub-agent its name and parent. It stores no commands, file changes, test runs or sub-agent conversations. `tabstop uninstall --codex` stops reading the one Codex home it selects (`$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`), and what was stored stays, and turning it back on keeps the same home ID. Any other home you registered earlier stays on until you run the same command with that home selected, for example `TABSTOP_CODEX_HOME=<folder> tabstop uninstall --codex`. The command lists each home that is still on, and says the home was already off when it was.
+It stores your messages, the agent's replies and their `tabstop` notes, plus a run record for each thread, with times, status, duration, token count and folder, and for a sub-agent its name and parent. From a main thread's rollout it also keeps each test command (the command with key-like values removed, as for Claude Code, and the verdict from its exit code and the end of its output) and each file a successful `apply_patch` changed, as a path inside the project. It stores no other commands, no patch text, no command output beyond what a failing test run names, and no sub-agent conversations or runs. `tabstop uninstall --codex` stops reading the one Codex home it selects (`$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`) and removes only the hooks Tabstop wrote from its `hooks.json`, deleting the file when nothing else was in it. What was stored stays, and turning it back on keeps the same home ID. Any other home you registered earlier stays on until you run the same command with that home selected, for example `TABSTOP_CODEX_HOME=<folder> tabstop uninstall --codex`. The command lists each home that is still on, and says the home was already off when it was.
+
+#### Codex hooks
+
+`tabstop install --codex` writes SessionStart, UserPromptSubmit and Stop hooks to `$CODEX_HOME/hooks.json`, with the timeouts of the Claude Code hooks (15, 5 and 5 seconds), and keeps every other hook and key in that file. Codex runs a hook only after you review and trust it with `/hooks` in Codex. Until then, and always in `codex exec` unless it is run with `--dangerously-bypass-hook-trust`, the hook is skipped without a message. The same hooks come from the plugin (`codex plugin marketplace add nyladic/tabstop`, then `codex plugin add tabstop@tabstop`, removed with `codex plugin remove tabstop@tabstop` and `codex plugin marketplace remove tabstop`), and when both are on, the first copy of a call answers and the other stays silent. Codex hooks answer in the same form, `hookSpecificOutput.additionalContext`, and the Stop hook prints nothing.
 
 If you move your Codex home, `tabstop install --codex` registers the new one as a separate home with a new ID, and fingerprints of messages you erased under the old ID keep suppressing them only for that old home.
 
@@ -751,8 +755,11 @@ Tabstop reports what it recorded, and it says so when it cannot know.
 
   What Tabstop stores from such a session has an empty project and root (the folder is still recorded), by rule. Nothing there is meant to last, so the empty columns are intended and are not damage. A git repository there gets its repository root as its project like any other.
 - **A resumed or forked session copies earlier lines.** The copy stays stored with its source link but is not shown or counted twice. If you typed the same words again, that is a new line with its own ID, and it stays.
-- **Codex support is partial.** With `tabstop install --codex` Tabstop reads your messages and the agent's replies from Codex CLI sessions, and nothing else, so there are no test runs and no file changes (`tabstop install --codex` says so on its `not read` line, which reads "tests and file changes, which come from Claude Code sessions only").
-  - Tabstop installs no Codex hooks yet, so a Codex session does not start with a card, and Tabstop reads Codex when you run a `tabstop` command or when a Claude Code hook starts its background reader.
+- **Codex support has these limits.** With `tabstop install --codex` Codex sessions get the start card, the per-prompt changes and the catch-up hook, and Tabstop reads their messages, replies, test runs and `apply_patch` edits. [docs/codex-spec.md](codex-spec.md) names each check.
+  - Codex runs a hook only after you trust it with `/hooks`, and skips it silently in `codex exec` unless `--dangerously-bypass-hook-trust` is given (learn.chatgpt.com/docs/hooks). Tabstop cannot trust a hook for you.
+  - Test runs and edits are read from the rollout file, whose format Codex's docs call not a stable interface. A field Tabstop does not recognise is skipped, never guessed, so a Codex change can leave runs unread until Tabstop follows. Codex's documented PostToolUse hook gives no documented result shape for a command, so Tabstop does not use it for this.
+  - Files changed by a shell command, git commits made in Codex, and sub-agent threads' runs are not read. The per-run `tabstop agents` view keeps edits, commits and tests unknown for a Codex run.
+  - Tabstop writes no notes for Codex on its own, and a Codex session has no status reply style, because Codex has no output-style setting. The start card carries the note instruction.
   - A session is admitted by where it started, so one that started elsewhere and moved into a chosen project is not read, and one that moved out is read with its out-of-scope lines dropped.
   - Sessions that switch format part way lose messages (shown as partial).
   - A forked session shows its copied history twice.
@@ -765,10 +772,10 @@ Tabstop reports what it recorded, and it says so when it cannot know.
 
 | | Claude Code | Codex CLI |
 |---|---|---|
-| Read | messages, notes, edits (Edit, Write, NotebookEdit calls), test runs and subagents, with commits from git | messages, replies and their notes, and a run record for each thread (times, status, duration, token count, folder) |
-| Not read | edits made by shell commands | test runs, file changes, sub-agent conversations |
-| Start-up card | yes, through hooks | not yet, as Tabstop installs no Codex hooks |
-| Checked on | real sessions on Linux, CI on Linux and macOS, and a fresh install that followed this README with one real Claude Code session | real Codex sessions on Linux, and CI on Linux and macOS |
+| Read | messages, notes, edits (Edit, Write, NotebookEdit calls), test runs and subagents, with commits from git | messages, replies and their notes, a run record for each thread (times, status, duration, token count, folder), test runs and `apply_patch` edits |
+| Not read | edits made by shell commands | edits made by shell commands, commits, sub-agent conversations |
+| Start-up card | yes, through hooks | yes, through hooks you trust with `/hooks` |
+| Checked on | real sessions on Linux, CI on Linux and macOS, and a fresh install that followed this README with one real Claude Code session | the hook input, plugin and rollout parts checked against the installed Codex CLI, version 0.159.1, on Linux with a scratch home, and hand-written fixtures in CI on Linux and macOS. The tool-call records are not checked against a live session |
 
 ## How the code is laid out
 

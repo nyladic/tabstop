@@ -114,11 +114,11 @@ The sentences never contain stored text, paths, counts or exception text. A clos
 
 ## Codex
 
-Codex CLI has hooks, but Tabstop installs none for it yet, so Codex sessions are read from their rollout files on disk and get no start-up card. `tabstop install --codex` registers one Codex home in Tabstop's own database and changes no file in that home.
+Codex CLI runs the same three hooks as Claude Code, and `hooks/codex_input.py` names a Codex session as the store does, from strings alone, before the hooks run unchanged. `tabstop install --codex` registers one Codex home in Tabstop's own database and adds the hooks to its `hooks.json`. The sessions are read from their rollout files on disk.
 
 `ingest/codex.py` does not walk the folder looking for sessions. Codex keeps its own list of sessions in `state_N.sqlite`. Tabstop opens that file read-only through SQLite's authorizer set to deny by default, allowing only six columns of its `threads` table, plus the table names and that table's column list. A rollout file is opened only after that list says the session started in a project you installed.
 
-Of each session it keeps your messages, the agent's replies and their `tabstop` notes, plus a run record of times, status, duration, token count and folder, and for a spawned agent its name and parent. It keeps no commands, file changes or test runs. Reading runs when you run a command, or in the background when a Claude Code hook starts the reader.
+Of each session it keeps your messages, the agent's replies and their `tabstop` notes, plus a run record of times, status, duration, token count and folder, and for a spawned agent its name and parent. From a main thread it also keeps the test commands and successful `apply_patch` files (`ingest/codextools.py`), as the same work and test run rows a Claude Code session gives. Reading runs when you run a command, or in the background when a Claude Code hook starts the reader.
 
 Codex sessions are stored in the same tables as Claude Code sessions, tagged by tool, so the same code reads both.
 

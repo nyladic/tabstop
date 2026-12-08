@@ -34,6 +34,7 @@ What this means. Guessing from settings files what Claude Code loaded cannot be 
 2. `.claude-plugin/marketplace.json` at the repository root with one entry, source `./plugin`.
 3. `plugin/hooks/hooks.json` with the three events `tabstop install` writes, with the same timeouts. SessionStart runs `tabstop hook` for 15 seconds, UserPromptSubmit runs `tabstop prompt` for 5, and Stop runs `tabstop stop` for 5.
 4. No commands, skills, agents, MCP server, monitors or `bin/`.
+5. For Codex, `plugin/.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json`, which point at the same `plugin/` folder and the same hooks file. `docs/codex-spec.md` has the rest.
 
 Each command is `if command -v tabstop ...; then exec tabstop <hook>; fi` for the shell Claude Code runs it in. No wrapper file is needed.
 
