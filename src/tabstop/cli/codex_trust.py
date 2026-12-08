@@ -219,7 +219,8 @@ def trust(home: str, shown: list[dict] | None = None) -> str:
 
 def untrust(home: str) -> int | None:
     """Take back the trust of every hook with Tabstop's mark, and nothing else. Returns how many
-    entries were removed, or None when Codex could not be asked, so trust may be left behind. A `config.toml` left empty is removed, as it holds nothing."""
+    entries were removed, or None when Codex could not be asked, so trust may be left behind. A
+    `config.toml` left empty is removed, as it holds nothing."""
     try:
         ours = mine(listed(home), exact=False)
         edits = [

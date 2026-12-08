@@ -554,16 +554,21 @@ def read_all(
     return notes
 
 
+# two lookups by the ref index, joined, so an erase costs its own rows and not a pass over every
+# message of the store (an OR across them is a full scan)
+DOOMED_ROWS = (
+    "SELECT session, ref, who, how, text FROM event_rows WHERE ref = ?1 "
+    "AND session LIKE 'codex:%' AND text != '' UNION "
+    "SELECT session, ref, who, how, text FROM event_rows WHERE ref IN "
+    "(SELECT event_ref FROM note_rows WHERE ref = ?2) AND session LIKE 'codex:%' AND text != ''"
+)
+
+
 def doomed_for(db: sqlite3.Connection, ref: str) -> tuple[list, dict]:
     """The Codex messages an ID names, and every identical message of the same session (by
     fingerprint, whatever project each carries: one session can span projects after a cd). The
     only place that decides which rows an erase of this ID takes."""
-    rows = db.execute(
-        "SELECT session, ref, who, how, text FROM event_rows WHERE session LIKE 'codex:%' AND text "
-        "!= '' "
-        "AND (ref = ? OR ref IN (SELECT event_ref FROM note_rows WHERE ref = ?))",
-        (ref, ref),
-    ).fetchall()
+    rows = db.execute(DOOMED_ROWS, (ref, ref)).fetchall()
     doomed: dict[int, sqlite3.Row] = {}
     for row in rows:
         _, home_id, ident = row["session"].split(":", 2)

@@ -1,6 +1,5 @@
 """`tabstop folders`: where Tabstop is turned on."""
 
-import os
 from pathlib import Path
 
 from tabstop.cli import codex_trust, coverage, emit
@@ -95,18 +94,16 @@ def everything_on(db) -> bool:
 def codex_homes(db) -> list[dict]:
     """Each Codex home Tabstop reads, with the hooks.json `tabstop install --codex` wrote to it, or
     None when no hook of ours is there."""
-    from tabstop.ingest import codex
-
-    found = []
-    for row in codex.consented_homes(db):
-        home = os.path.realpath(row["path"])
+    found = []  # the homes status walks too, the selected one that is not on included
+    for home, read in coverage.codex_homes_to_check(db):
         file = Path(home) / "hooks.json"
         ours = coverage.codex_hooks_have_ours(home)
         answer = coverage.codex_plugin(home)
         trust = codex_trust.UNKNOWN if ours else None  # folders starts nothing, so none asked
         found.append(
             {
-                "home": row["path"],
+                "home": home,
+                "read": read,
                 "plugin": answer.state,
                 "plugin_reason": answer.reason,
                 "hooks": str(file) if ours else None,
@@ -148,7 +145,9 @@ def trust_said(trust: str) -> str:
     return "not checked here, run tabstop install --codex or /hooks in Codex to see it"
 
 
-def screen(found: list[dict], everything: bool = False, codex: list[dict] | None = None) -> str:
+def screen(  # noqa: PLR0912 (one screen, one row per fact)
+    found: list[dict], everything: bool = False, codex: list[dict] | None = None
+) -> str:
     width = screen_width()
     codex = codex or []
     column = grid.name_column(
@@ -183,6 +182,10 @@ def screen(found: list[dict], everything: bool = False, codex: list[dict] | None
     for number, home in enumerate(codex):
         name = "codex" if not number else ""
         lines += lay.path_row("home", text.tilde(home["home"]), name=name)
+        if not home["read"]:
+            lines += lay.row(
+                "reading", "off here, run tabstop install --codex to turn it on", name=""
+            )
         if home["plugin"] == coverage.ON:
             lines += lay.row("plugin", "the Tabstop plugin runs the hooks", name="")
         elif home["plugin"] == coverage.UNKNOWN:

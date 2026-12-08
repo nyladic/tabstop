@@ -19,7 +19,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from tabstop.core import todorules
+from tabstop.core import textclean, todorules
 from tabstop.core.clip import stored
 from tabstop.core.notes import KIND_LETTERS, LETTER, REF_HEX
 from tabstop.core.textclean import admit
@@ -118,13 +118,20 @@ SHAPE = "a part of it is not in the form this version reads"
 def _text(value, limit: int = 4000) -> str:
     if not isinstance(value, str) or len(value) > limit * 4:
         raise Refused(SHAPE)
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate would fail the write after the person said yes
+        raise Refused(SHAPE) from None
     return value
 
 
 def _origin(value) -> dict:
     if not isinstance(value, dict) or set(value) != {"device", "tool", "session"}:
         raise Refused
-    return {name: stored(_text(value[name], 200)) for name in ("device", "tool", "session")}
+    return {
+        name: stored(textclean.safe(_text(value[name], 200), lines=True))
+        for name in ("device", "tool", "session")
+    }
 
 
 def _dated(moment: str) -> str:
@@ -161,6 +168,7 @@ def check_item(item, folder: str = "") -> dict:
         and len(hlc) == 3
         and all(type(part) is int and 0 <= part < INT64 for part in hlc[:2])
         and isinstance(hlc[2], str)
+        and len(_text(hlc[2], 200)) <= 200
     ):
         raise Refused
     if item["kind"] == "todo":
@@ -214,6 +222,8 @@ def _check_place(found: dict) -> None:
     event_ref, position = found["event_ref"], found["position"]
     if not (isinstance(event_ref, str) and 0 < len(event_ref) <= MAX_EVENT_REF):
         raise Refused
+    if textclean.safe(_text(event_ref, MAX_EVENT_REF)) != event_ref:
+        raise Refused  # a message reference holds no terminal control
     if not (isinstance(position, int) and 0 <= position < 1000):
         raise Refused
     if found["key"] != note_key(event_ref, position):
@@ -228,6 +238,10 @@ def _check_note(found: dict, folder: str = "") -> dict:
         raise Refused
     for name in ("text", "named", "target", "target_key"):
         found[name] = _text(found[name])
+    if found["target"] and not REF.match(found["target"]):
+        raise Refused  # a reference is an ID of the shape the sender makes, or empty
+    if found["target_key"] and not HEX.match(found["target_key"]):
+        raise Refused
     found["at"] = _dated(_text(found["at"], 80))  # read, shown and ordered as an action time is
     found["text"] = stored(expand_folder(clean_text(found["text"]), folder))
     found["named"] = stored(expand_folder(clean_text(found["named"]), folder))
@@ -237,6 +251,9 @@ def _check_note(found: dict, folder: str = "") -> dict:
 def _check_todo(found: dict, folder: str = "") -> dict:
     if not TODO_ID.match(_text(found["id"], 20)):
         raise Refused
+    key = _text(found["key"], 80)
+    if len(key) > 300 or textclean.safe(key) != key:
+        raise Refused  # a to-do's key is a short name with no terminal control
     for name in ("text", "who"):
         found[name] = _text(found[name])
     for name in ("added_at", "touched_at"):  # read as a time and bound by the future limit

@@ -273,6 +273,7 @@ folders[].settings path?
 folders[].settings_more[] path
 folders[].worktrees[] path
 codex[].home path
+codex[].read flag
 codex[].plugin name
 codex[].plugin_reason name
 codex[].hooks path?

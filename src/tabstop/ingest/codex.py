@@ -702,7 +702,7 @@ def scan_codex(  # noqa: PLR0912 (one loop that keeps, skips, drains and counts)
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
     file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
-    while it is shut. A record over the size cap is skipped and counted, and shuts `here` as a doubtful folder does.
+    while it is shut. A record over the size cap is skipped and counted, and shuts `here` too.
     """
     scan = CodexScan(
         start,

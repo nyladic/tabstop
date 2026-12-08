@@ -81,3 +81,35 @@ class CodexHooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Costs(unittest.TestCase):
+    def test_finding_what_an_erase_reaches_scans_no_table(self):
+        from tabstop.store import codex_store
+        from test_sync_import_scope import memory_db
+
+        db = memory_db()
+        plan = " ".join(
+            row[3]
+            for row in db.execute("EXPLAIN QUERY PLAN " + codex_store.DOOMED_ROWS, ("a", "b"))
+        )
+        self.assertNotIn("SCAN event_rows", plan)  # a guard, the OR form plans the same way
+        self.assertEqual(codex_store.doomed_for(db, "a"), ([], {}))
+
+
+class Quoting(unittest.TestCase):
+    def test_a_printed_folder_reads_back_as_that_one_folder(self):
+        import shlex
+
+        from tabstop.cli.output import command_path
+
+        for folder in (
+            "/srv/my shop",
+            "/srv/it's",
+            "/srv/a$b",
+            "/srv/a`b`",
+            "/srv/a;b",
+            "/srv/a&b",
+        ):
+            with self.subTest(folder=folder):
+                self.assertEqual(shlex.split(command_path(folder)), [folder])

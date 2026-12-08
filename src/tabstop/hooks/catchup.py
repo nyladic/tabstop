@@ -194,7 +194,7 @@ def _follows_stored(db, entry: dict, row, session: str) -> bool:
     ).fetchone()
 
 
-def read_own(
+def read_own(  # noqa: PLR0911 (one return per reason nothing is read)
     db, data: dict, deadline: float, request: dict | None = None, skip_tail: bool = False
 ) -> str:
     """Read the new bytes of this session's own transcript and nothing else, stopping at the

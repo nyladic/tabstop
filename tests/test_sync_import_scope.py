@@ -497,3 +497,30 @@ class SecondImport(unittest.TestCase):
                 db, shown, HERE_ROOT, RECEIVED, None, via="sender", expected=shown
             )
         )
+
+
+class Strings(unittest.TestCase):
+    def refused(self, item):
+        with self.assertRaises(Refused):
+            check_item(item)
+
+    def test_strings_a_bundle_carries_are_cleaned_or_refused(self):
+        good = note_item("sender", "ev-9", "state", "ok")
+        cleaned = check_item(
+            {
+                **good,
+                "origin": {
+                    **good["origin"],
+                    "tool": "x\x1b[31mred",
+                    "session": "a" + chr(0x202E) + "b",
+                },
+            }
+        )
+        self.assertNotIn("\x1b", cleaned["origin"]["tool"])
+        self.assertNotIn(chr(0x202E), cleaned["origin"]["session"])
+        self.refused({**good, "text": "a\ud800b"})  # a lone surrogate
+        self.refused({**good, "origin": {**good["origin"], "device": "d\udfffx"}})
+        self.refused({**good, "target": "not-a-ref"})
+        self.refused({**good, "target_key": "zz"})
+        self.refused({**good, "hlc": [1, 0, "x" * 5000]})
+        self.refused({**todo_item("t0000abcd"), "key": "a\x1bb"})

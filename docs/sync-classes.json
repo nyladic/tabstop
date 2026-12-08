@@ -61,7 +61,17 @@
       "class": "L"
     },
     "erased_notes": {
-      "class": "L"
+      "class": "L",
+      "columns": {
+        "key": "S",
+        "ref": "S",
+        "event_ref": "S",
+        "position": "S",
+        "hlc_ms": "S",
+        "origin_device": "S",
+        "origin_tool": "S",
+        "origin_session": "S"
+      }
     },
     "event_rows": {
       "class": "O"
@@ -98,9 +108,13 @@
       "class": "D"
     },
     "peer_notes": {
-      "class": "L"
+      "class": "L",
+      "columns": {
+        "origin_device": "S",
+        "origin_tool": "S",
+        "origin_session": "S"
+      }
     },
-
     "peer_todos": {
       "class": "L"
     },

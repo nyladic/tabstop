@@ -212,7 +212,7 @@ def uninstall_codex() -> None:
             [
                 (
                     "trust",
-                    "Codex could not be asked, so trust entries may stay in config.toml. Remove them in /hooks",
+                    "Codex was not asked, so trust may stay in config.toml. Remove it in /hooks",
                 )
             ]
             if left is None
