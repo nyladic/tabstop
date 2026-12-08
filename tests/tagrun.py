@@ -49,6 +49,9 @@ SERIAL = {
     "cut off by its deadline must return within 0.6 seconds",
     "test_reader": "a hook over a 40,000-line transcript must finish inside HOOK_SECONDS and a "
     "read behind a locked store must give up within 1 second",
+    "test_continuity.TheProofScript": "the proof starts real hooks, and a hook gives up after "
+    "HOOK_SECONDS (5) with a sentence in place of the card, which a machine busy with other "
+    "workers can cause three times running",
     "test_hook_imports": "the nightly check (READPATH_NIGHTLY=1) times importing the hook entry "
     "in a new process against a 45 ms budget",
     "test_card": "the nightly check times building the card against a 0.3 second budget",

@@ -9,6 +9,7 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
+import json
 import os
 import shutil
 import sqlite3
@@ -257,6 +258,33 @@ class AnAcceptedRuleKeepsItsDate(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class AskingAgainNeedsANewSession(unittest.TestCase):
+    """The proof asks for a start card again when a busy machine runs a hook out of time. A hook
+    answers one call once for WINDOW seconds, and the answer it gave on running out of time counts,
+    so an ask that repeats a session id inside the window gets silence and the proof saw no card."""
+
+    def call(self, session):
+        return json.dumps({"session_id": session, "cwd": "/x", "hook_event_name": "SessionStart"})
+
+    def test_the_same_session_is_silent_inside_the_window_and_a_new_one_is_not(self):
+        from tabstop.hooks import once
+
+        with tempfile.TemporaryDirectory() as folder:
+            where = Path(folder)
+            first, other = self.call("s1"), self.call("s2")
+            self.assertFalse(once.duplicate("hook", first, where, now=1000.0))
+            self.assertTrue(once.duplicate("hook", first, where, now=1000.0 + once.WINDOW - 1))
+            self.assertFalse(once.duplicate("hook", other, where, now=1000.0 + once.WINDOW - 1))
+
+    def test_each_ask_of_the_proof_names_a_session_of_its_own(self):
+        script = SCRIPT.read_text()
+        asks = [line for line in script.splitlines() if "sess-fresh" in line]
+        self.assertTrue(asks)
+        for line in asks:
+            self.assertIn("$try", line)
+            self.assertIn("$BASHPID", line)
+
+
 @unittest.skipUnless(
     synckit.have_cryptography(), "the proof moves a real encrypted file, so it needs cryptography"
 )

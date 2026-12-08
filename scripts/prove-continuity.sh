@@ -220,7 +220,8 @@ compare() { # label other-letter other-root other-home other-name: A against ano
   snap a "$PROJECT_A" "$HOME_A" A shop
   snap "$(printf %s "$letter" | tr A-Z a-z)" "$root" "$home" "$letter" "$name"
   grep -q "Prices are in rupees only" "$WORK/card.A" && grep -q "<RULE-ID>" "$WORK/card.A" \
-    || fail "machine A's card lacks its decision or its rule, so the proof would prove nothing"
+    || { head -c 700 "$WORK/card.A" >&2; echo >&2
+         fail "machine A's card lacks its decision or its rule, so the proof would prove nothing"; }
   grep -q "40 rupees" "$WORK/all.A" || fail "machine A's status lacks the Claude session's decision"
   grep -q "Refunds go back" "$WORK/all.A" || fail "machine A's status lacks the Codex session's decision"
   for what in card status all; do
