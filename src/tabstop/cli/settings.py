@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from tabstop.cli.output import fail, say
+from tabstop.cli.output import command_path, fail, say
 from tabstop.core import jsontext
 from tabstop.core.projects import HOOK_MARKS, claude_home, is_inside
 from tabstop.render import text as render_text
@@ -148,6 +148,19 @@ def without_ours(hooks: dict) -> dict:
     return kept
 
 
+def session_folders(folder: str | None) -> list[str]:
+    """The folders whose project settings Claude Code reads for a session started in `folder`: the
+    folder itself and the project root (the repository's main folder). Checked live: a hook in the
+    repository root's `.claude` runs from a subfolder, one in a folder between them does not, and
+    outside a repository only the folder's own files count."""
+    if not folder:
+        return []
+    from tabstop.core import projects
+
+    root = projects.project_root(folder)
+    return list(dict.fromkeys([folder, root]))
+
+
 def our_hook_lines(path: Path) -> list[str]:
     """The commands of the Tabstop hooks a settings file holds. A file that is missing or cannot be
     read holds none."""
@@ -173,8 +186,8 @@ def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path
 
     mine = real_command()
     places = [settings_path(None)]
-    if folder:
-        base = Path(folder) / ".claude"
+    for place in session_folders(folder):
+        base = Path(place) / ".claude"
         places += [base / "settings.local.json", base / "settings.json"]
     found = []
     for path in places:
@@ -188,7 +201,6 @@ def stale_hook_warning(folder: str | None) -> str:
     """Name each settings file that holds hooks beside the plugin, or another Tabstop's hooks, and
     the one command that removes them, or give an empty string when there are none."""
     from tabstop.cli import coverage
-    from tabstop.cli.commands.install import command_path
 
     lines = []
     if not stale_hook_files(folder, True):

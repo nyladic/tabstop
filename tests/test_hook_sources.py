@@ -51,7 +51,7 @@ class SelectedHome(unittest.TestCase):
 
     def test_the_claude_list_runs_in_the_config_folder_tabstop_reads(self):
         env = self.run_with(
-            {"CLAUDE_CONFIG_DIR": "/srv/claude"}, lambda: coverage.claude_plugin("/srv/shop")
+            {"CLAUDE_CONFIG_DIR": "/srv/claude"}, lambda: coverage.claude_plugin(str(ROOT))
         )
         self.assertEqual(env["CLAUDE_CONFIG_DIR"], "/srv/claude")
 

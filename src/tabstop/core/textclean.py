@@ -149,11 +149,46 @@ WINDOWS_HOME = re.compile(
 NAMED_HOME = re.compile(rf"(?<![\w.~$/-])~[^\W\d](?:[^{_NOT_NAME}~]|'(?=\w))*(?=/)")
 
 
-def home(text: str) -> str:
+_FILE_URL = re.compile(r"(?i:file)://[^\s'\"<>()\[\]{}|^`\\]*")
+_ESCAPES = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+_KEEP_ESCAPED = frozenset(" /%?#<>\"'()[]{}|^`\\")
+
+
+def decode_file_urls(text: str) -> str:
+    """Each `file://` link with its percent escapes read in any case, so a home folder is found by
+    the path it means. A character that would change what the link says (a space, a slash, a
+    percent, a bracket or quote, a control) stays escaped, in upper case."""
+
+    def one(run: re.Match) -> str:
+        raw = bytes(int(part, 16) for part in run.group(0).split("%")[1:])
+        out, byte_at = [], 0
+        for char in raw.decode("utf-8", "replace"):
+            width = len(char.encode("utf-8")) if char != "\ufffd" else 1
+            if char in _KEEP_ESCAPED or char == "\ufffd" or not char.isprintable():
+                out.append("".join(f"%{b:02X}" for b in raw[byte_at : byte_at + width]))
+            else:
+                out.append(char)
+            byte_at += width
+        return "".join(out)
+
+    return _FILE_URL.sub(lambda link: _ESCAPES.sub(one, link.group(0)), text)
+
+
+def _home_in_link(link: str) -> str:
+    """One file link, with a home folder in it made `~` by the path the link decodes to. A link
+    that holds no home is returned exactly as it was written."""
+    decoded = decode_file_urls(link)
+    cleaned = home(decoded, links=False)
+    return cleaned if cleaned != decoded else link
+
+
+def home(text: str, links: bool = True) -> str:
     """Every home folder written as ~, this account's whether named or real, any other
     account's under /home or /Users, and a Windows account's under Users, so no user name
     shows. A path in single quotes keeps its tilde outside them, so a command that holds one
     still runs, as in ~/'my notes/x'."""
+    if links and "file://" in text.lower() and "%" in text:
+        text = _FILE_URL.sub(lambda link: _home_in_link(link.group(0)), text)
     if "users" in text.lower():
         text = WINDOWS_HOME.sub("~", text)
     if "~" in text:

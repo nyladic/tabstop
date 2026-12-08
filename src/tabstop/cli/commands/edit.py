@@ -1,5 +1,6 @@
 """Forget, unforget and erase, each with a preview and a confirmation."""
 
+import shlex
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
@@ -264,7 +265,7 @@ def correct(db, command: str, ref: str, yes: bool = False) -> bool:
     def build(seen) -> str:
         what = named(db, seen, ref)
         return {
-            "forget": f"Forgot {what}.\nTo undo it, run tabstop unforget {shown}.",
+            "forget": f"Forgot {what}.\nTo undo it, run tabstop unforget {shlex.quote(shown)}.",
             "unforget": f"Brought back {what}.",
             "erase": erased_words(shown, journal_clean, files_pending),
         }[command]

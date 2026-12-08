@@ -327,21 +327,15 @@ class Asks(Trust):
 
 
 class Folders(Trust):
-    def test_folders_shows_trust_in_text_and_json(self):
+    def test_folders_starts_no_codex_and_does_not_claim_a_trust_it_did_not_check(self):
         codex_command.install_codex()
-        self.assertEqual(folders_command.codex_homes(self.db)[0]["trust"], "trusted")
-        data = json.loads(self.hooks().read_text())
-        data["hooks"]["Stop"][0]["hooks"][0]["command"] = (
-            "X=1 " + data["hooks"]["Stop"][0]["hooks"][0]["command"]
-        )
-        self.hooks().write_text(json.dumps(data))
-        found = folders_command.codex_homes(self.db)
-        self.assertEqual(found[0]["trust"], "not trusted yet")
-        self.assertIn("Codex hooks not trusted yet", folders_command.screen([], False, found))
-        self.use(None)
-        found = folders_command.codex_homes(self.db)
-        self.assertEqual(found[0]["trust"], "not checked")
-        self.assertIn("not checked", folders_command.screen([], False, found))
+        asked = []
+        with mock.patch.object(codex_trust, "talk", side_effect=lambda *a, **_: asked.append(a)):
+            found = folders_command.codex_homes(self.db)
+        self.assertEqual(asked, [])  # no app-server was started
+        self.assertEqual(found[0]["trust"], codex_trust.UNKNOWN)
+        shown = " ".join(folders_command.screen([], False, found).split())
+        self.assertIn("not checked here", shown)
 
     def test_folders_names_the_codex_plugin_state_like_status(self):
         from tabstop.cli import plugins

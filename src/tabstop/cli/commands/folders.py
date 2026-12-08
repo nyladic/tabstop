@@ -71,7 +71,7 @@ def installed(db) -> list[dict]:
             for path in (settings_path(one) for one in store_scope.install_folders(db, row["path"]))
             if our_hook_lines(path)  # a file is shown only when it really holds our hooks
         ]
-        answer = coverage.claude_plugin(row["path"])
+        answer = coverage.claude_plugin(row["path"], shared=True)
         found.append(
             {
                 "project": textclean.folder_name(row["path"]),
@@ -103,7 +103,7 @@ def codex_homes(db) -> list[dict]:
         file = Path(home) / "hooks.json"
         ours = coverage.codex_hooks_have_ours(home)
         answer = coverage.codex_plugin(home)
-        trust = codex_trust.state(home) if ours else None
+        trust = codex_trust.UNKNOWN if ours else None  # folders starts nothing, so none asked
         found.append(
             {
                 "home": row["path"],
@@ -143,7 +143,7 @@ def trust_said(trust: str) -> str:
         return "trusted in Codex"
     if trust == codex_trust.NOT_YET:
         return f"Codex hooks not trusted yet. {codex_trust.ONE_LINE}"
-    return "not checked, Codex did not answer"
+    return "not checked here, run tabstop install --codex or /hooks in Codex to see it"
 
 
 def screen(found: list[dict], everything: bool = False, codex: list[dict] | None = None) -> str:

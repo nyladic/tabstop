@@ -165,14 +165,14 @@ class PrivacyWords(unittest.TestCase):
 
 
 def install_timeouts() -> dict[str, float]:
-    """The timeout `install` writes for each hook event, from its (event, command, seconds) loop."""
-    for node in ast.walk(tree("cli/commands/install.py")):
-        if isinstance(node, ast.FunctionDef) and node.name == "install":
-            for loop in ast.walk(node):
-                if isinstance(loop, ast.For) and isinstance(loop.iter, ast.Tuple):
-                    rows = ast.literal_eval(loop.iter)
-                    return {event: seconds for event, _, seconds in rows}
-    raise AssertionError("cli/commands/install.py install() no longer loops over its hooks")
+    """The timeout `install` writes for each hook event: the one `HOOKS` list in core/projects.py
+    that both installs and the plugin file are made from."""
+    for node in ast.walk(tree("core/projects.py")):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(one, ast.Name) and one.id == "HOOKS" for one in node.targets
+        ):
+            return {event: seconds for event, _, seconds in ast.literal_eval(node.value)}
+    raise AssertionError("core/projects.py no longer holds the HOOKS list")
 
 
 class HookLimits(Facts):
@@ -186,7 +186,7 @@ class HookLimits(Facts):
         ):
             self.assertEqual(constant(relative, name), dog[event], f"{relative} {name}")
         killed = install_timeouts()
-        source = "hooks/entry.py HOOKS, cli/commands/install.py install()"
+        source = "hooks/entry.py HOOKS, core/projects.py HOOKS"
         for label, event in (
             ("session start", "SessionStart"),
             ("each prompt", "UserPromptSubmit"),

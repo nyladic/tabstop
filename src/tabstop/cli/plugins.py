@@ -28,12 +28,16 @@ class Asked(NamedTuple):
     reason: str = ""
 
 
-def ask(command: list[str], cwd: str | None = None, env: dict | None = None) -> Asked:
+def ask(  # noqa: PLR0911 - one return for each way the tool cannot be asked
+    command: list[str], cwd: str | None = None, env: dict | None = None
+) -> Asked:
     """The JSON a list command prints, or the reason it could not be asked: the tool is missing,
     fails, is slow or prints something else."""
     tool = command[0]
     if not shutil.which(tool):
         return Asked(None, f"{tool} is not on the PATH")
+    if cwd and not os.path.isdir(cwd):
+        return Asked(None, "the folder is gone")
     try:
         done = subprocess.run(
             command,

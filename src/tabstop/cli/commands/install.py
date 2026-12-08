@@ -1,10 +1,9 @@
 """Turn Tabstop on or off for one project folder."""
 
 import contextlib
+import copy
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from tabstop.cli import coverage, emit, style
 from tabstop.cli.commands import folders as folders_module
 from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands.folders import installed
-from tabstop.cli.output import fail, screen_width, styler
+from tabstop.cli.output import command_path, fail, screen_width, styler
 from tabstop.cli.settings import (
     read_settings,
     refuse_new_link,
@@ -27,7 +26,7 @@ from tabstop.cli.settings import (
     write_settings,
 )
 from tabstop.cli.target import refuse_target
-from tabstop.core import gitrun, projects, textclean
+from tabstop.core import gitrun, projects
 from tabstop.core.projects import HOOK_MARK, HOOK_MARKS, hooks_have_ours, is_inside
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
@@ -70,11 +69,14 @@ def welcome(
     project: str | None = None,
     width: int = grid.MAX_WIDTH,
     extra: Sequence[tuple] = (),
+    hooks_said: str | None = None,
 ) -> str:
-    """Return what `tabstop install` prints."""
+    """Return what `tabstop install` prints. `hooks_said` is what was done to the settings file,
+    taken from the write itself, and None when nothing was done to it."""
+    done = hooks_said if hooks_said is not None else f"hooks in {settings}"
     items = [
-        ("changed", f"hooks in {settings}"),
-        ("", f"your record in {store}"),
+        *([("changed", done)] if done else []),
+        ("" if done else "changed", f"your record in {store}"),
         ("reads", reads_text(folder, project)),
         *more_items("worktrees", list(trees)),
         ("stores", "the text of your conversations, on this computer only"),
@@ -151,7 +153,32 @@ PLUGIN_ROW = (
 )
 
 
-def install(  # noqa: PLR0915 - one linear walk over the settings, split would hide the order
+def take_out_root_copies(folder: str, target: Path, retry: str) -> None:
+    """With the plugin on for a folder below its project root, the root's settings are read in the
+    session too, so a Tabstop hook of ours there would run beside the plugin. It is taken out, and
+    every other key and hook stays."""
+    from tabstop.cli.settings import our_hook_lines
+
+    root = projects.project_root(folder)
+    if root == os.path.realpath(folder):
+        return
+    for name in ("settings.local.json", "settings.json"):
+        file = Path(root) / ".claude" / name
+        if not our_hook_lines(file):
+            continue
+        file = refuse_outside_link(file, root, retry)  # a link out of the project is left alone
+        if file == target:
+            continue
+        data = read_settings(file, retry)
+        hooks = without_ours(data.get("hooks", {}))
+        if hooks or data.get("hooks") == {}:
+            data["hooks"] = hooks
+        else:
+            data.pop("hooks", None)
+        write_settings(file, data, root, retry)
+
+
+def install(  # noqa: PLR0912, PLR0915 - one linear walk over the settings, split would hide the order
     folder: str | None,
     status_style: bool = False,
     codex_too: bool = False,
@@ -169,6 +196,7 @@ def install(  # noqa: PLR0915 - one linear walk over the settings, split would h
     style_target = check_style(named, settings, retry) if status_style else None
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
+    before = copy.deepcopy(settings)
     hooks = without_ours(settings.get("hooks", {}))
     answer = (  # --hooks asks nothing and writes them, as an owner who knows
         coverage.Plugin(coverage.OFF) if force_hooks else coverage.claude_plugin(folder or "")
@@ -177,11 +205,7 @@ def install(  # noqa: PLR0915 - one linear walk over the settings, split would h
     unknown = answer.state == coverage.UNKNOWN  # never read as off: nothing is decided here
     if unknown:
         hooks = settings.get("hooks", {})  # as they stand: neither added to nor taken out
-    for event, command, seconds in (
-        ("SessionStart", "hook", 15),
-        ("UserPromptSubmit", "prompt", 5),
-        ("Stop", "stop", 5),
-    ):
+    for event, command, seconds in projects.HOOKS:
         if by_plugin or unknown:
             break  # the plugin runs the hooks, or nobody could say, so none are written
         line = f"{real_command()} {command} {HOOK_MARK}"
@@ -204,7 +228,10 @@ def install(  # noqa: PLR0915 - one linear walk over the settings, split would h
             write_style(style_target, named, retry)
             settings["outputStyle"] = style.STYLE_NAME
             store_scope.record_style(db, os.path.realpath(named), made, was)
-        write_settings(target, settings, folder, retry)
+        if settings != before or style_target:  # nothing is created that nothing was put in
+            write_settings(target, settings, folder, retry)
+        if by_plugin and folder:
+            take_out_root_copies(folder, target, retry)
         root = store_scope.add_scope(db, folder)
         if folder:
             store_scope.record_install(db, os.path.realpath(folder), root, was_empty, fresh=fresh)
@@ -214,6 +241,13 @@ def install(  # noqa: PLR0915 - one linear walk over the settings, split would h
     from tabstop.ingest import reader
 
     reader.start(SELF)  # past sessions are read now, so the first session and command find them
+    wrote = hooks_have_ours(settings.get("hooks"))
+    if wrote and not by_plugin and not unknown:
+        hooks_said = f"hooks in {text.printable(text.tilde(str(path)))}"
+    elif settings != before and not wrote:
+        hooks_said = f"hooks taken out of {text.printable(text.tilde(str(path)))}"
+    else:
+        hooks_said = ""
     screen = welcome(
         text.printable(text.tilde(str(path))),
         text.printable(text.tilde(str(paths.default_db_path().parent))),
@@ -223,6 +257,7 @@ def install(  # noqa: PLR0915 - one linear walk over the settings, split would h
         text.printable(text.tilde(root)),
         screen_width(),
         [*([] if codex_too else codex_items(codex)), *([STYLE_ROW] if status_style else [])],
+        hooks_said=hooks_said,
     )
     lines = screen.split("\n")
     hint = ""
@@ -260,22 +295,6 @@ def codex_items(codex) -> list[tuple]:
         return []
     home = text.tilde(codex.default_home())
     return [("codex", f"found at {home}. Read it with tabstop install --codex")]
-
-
-def command_path(root: str) -> str:
-    """A folder as a command shows it: the home folder as ~, which the shell expands, and the
-    rest quoted when it needs that, so the command runs and never prints the home path. A folder
-    that masking would change, such as another account's home, shows as a placeholder."""
-    shown = text.tilde(root)
-    home = shown == "~" or shown.startswith("~/")
-    rest = shown[2:] if shown.startswith("~/") else ("" if home else shown)
-    safe = re.fullmatch(r"[\w@%+=:,./-]+", rest) if rest else True
-    lead = ("~/" if rest else "~") if home else ""
-    shown = lead + (rest if safe else shlex.quote(rest))
-    masked = textclean.home(text.printable(shown))
-    # Masking another account's folder writes it as ~, which a shell expands to this account's
-    # home, so a command that names it would act on the wrong folder. A placeholder is honest.
-    return shown if masked == shown else "<folder>"
 
 
 def uninstalled_text(

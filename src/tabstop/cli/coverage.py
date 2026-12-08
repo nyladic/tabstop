@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from tabstop.cli import plugins
+from tabstop.cli.output import command_path
 from tabstop.core import jsontext
 from tabstop.core.projects import claude_home, hooks_have_ours, is_inside
 
@@ -37,12 +38,14 @@ def state(plugin: bool, settings: bool) -> str:
     )
 
 
-def claude_plugin(folder: str) -> Plugin:
+def claude_plugin(folder: str, shared: bool = False) -> Plugin:
     """Whether `claude plugin list --json`, asked from the folder in the config folder Tabstop
-    reads, shows our plugin on for it."""
+    reads, shows our plugin on for it. With `shared`, the one list asked from no folder serves every
+    folder (an entry names its own `projectPath`), so a screen over many projects starts one
+    process, and `projectEnabled`, which depends on the folder asked from, is not used."""
     asked = plugins.listing(
         ["claude", "plugin", "list", "--json"],
-        folder or None,
+        None if shared else folder or None,
         {"CLAUDE_CONFIG_DIR": str(claude_home())},
     )
     if asked.reason:
@@ -61,7 +64,7 @@ def claude_plugin(folder: str) -> Plugin:
         if scope not in ("project", "local"):  # a shape Tabstop does not know is not a guess
             return Plugin(UNKNOWN, "claude listed the plugin with a scope Tabstop does not know")
         where = one.get("projectPath")
-        if one.get("projectEnabled") is True or (
+        if (one.get("projectEnabled") is True and not shared) or (
             isinstance(where, str) and real and is_inside(real, os.path.realpath(where))
         ):
             return Plugin(ON)
@@ -120,7 +123,21 @@ def codex_state(home: str) -> str:
     return state(answer.state == ON, codex_hooks_have_ours(home))
 
 
-def lines(folder: str, project_on: bool, codex_on: str | None) -> list[str]:
+def codex_homes_to_check(db) -> list[tuple[str, bool]]:
+    """Every Codex home Tabstop reads, each with True, and the home the environment selects when
+    it is another one and holds our hooks or has the plugin on, with False. Status and folders both
+    walk this one list, so neither can look at the wrong home."""
+    from tabstop.ingest import codex
+
+    found = [(os.path.realpath(row["path"]), True) for row in codex.consented_homes(db)]
+    chosen = os.path.realpath(codex.default_home())
+    unlisted = chosen not in {home for home, _ in found} and os.path.isdir(chosen)
+    if unlisted and (codex_hooks_have_ours(chosen) or codex_plugin(chosen).state == ON):
+        found.append((chosen, False))
+    return found
+
+
+def lines(folder: str, project_on: bool, codex_homes: list[tuple[str, bool]]) -> list[str]:
     """The plain lines status prints about coverage: nothing when each tool has one source. A
     project that is on and has none says so and names the install, and a tool that could not be
     asked says so, never a warning or silence. `codex_on` is the Codex home when it is on. Two
@@ -134,21 +151,28 @@ def lines(folder: str, project_on: bool, codex_on: str | None) -> list[str]:
         elif project_on and found == NONE:
             out.append(
                 f"Tabstop is on for {shown} but no hooks cover it, since the plugin is not on here "
-                f"and no settings file holds them. To add them, run tabstop install {shown}."
+                f"and no settings file holds them. To add them, run "
+                f"tabstop install {command_path(shown)}."
             )
-    if codex_on:
-        found = codex_state(codex_on)
+    for home, registered in codex_homes:
+        found = codex_state(home)
+        where = (
+            f" in Codex home {command_path(home)}" if len(codex_homes) > 1 or not registered else ""
+        )
+        fix = "tabstop install --codex"
+        if len(codex_homes) > 1 or not registered:
+            fix = f"TABSTOP_CODEX_HOME={command_path(home)} tabstop install --codex"
         if found == UNKNOWN:
-            out.append(could_not_check("Codex", codex_plugin(codex_on).reason))
+            out.append(could_not_check("Codex", codex_plugin(home).reason + where))
         elif found == BOTH:
             out.append(
-                "Codex's hooks.json holds Tabstop's hooks beside the Codex plugin, so a call can "
-                "answer twice. To remove them, run tabstop install --codex."
+                f"Codex's hooks.json{where} holds Tabstop's hooks beside the Codex plugin, so a "
+                f"call can answer twice. To remove them, run {fix}."
             )
-        elif found == NONE:
+        elif found == NONE and registered:
             out.append(
-                "Tabstop reads Codex but no hooks cover it, since the plugin is not on and "
-                "hooks.json holds none. To add them, run tabstop install --codex."
+                f"Tabstop reads Codex{where} but no hooks cover it, since the plugin is not on and "
+                f"hooks.json holds none. To add them, run {fix}."
             )
     return out
 

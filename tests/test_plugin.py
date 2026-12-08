@@ -80,11 +80,10 @@ class Files(unittest.TestCase):
         self.assertEqual([p.name for p in (ROOT / "plugin/hooks").iterdir()], ["hooks.json"])
 
     def test_install_and_the_plugin_agree_on_events_and_timeouts(self):
-        from tabstop.cli.commands import install as install_module
+        from tabstop.core import projects
 
-        source = Path(install_module.__file__).read_text()
-        for event, (argument, seconds) in EVENTS.items():
-            self.assertRegex(source, rf'\("{event}", "{argument}", {seconds}\)')
+        written = {event: (argument, seconds) for event, argument, seconds in projects.HOOKS}
+        self.assertEqual(written, EVENTS)  # both installs are made from this one list
 
 
 class Plugin(CliTest):
@@ -278,6 +277,83 @@ class Plugin(CliTest):
         said = " ".join((late.stdout + late.stderr).split())
         self.assertIn("settings.local.json runs Tabstop hooks beside the plugin", said)
         self.assertIn("run tabstop uninstall --hooks-only", said)
+
+    def test_the_install_screen_claims_only_what_was_written(self):
+        folder = self.project()
+        self.fake_claude(self.plugin_listing())  # the plugin runs the hooks
+        done = self.run_tabstop("install", str(folder), tty=True)
+        said = " ".join(done.stdout.split())
+        self.assertNotRegex(said, r"changed\s+hooks in")
+        self.assertFalse((folder / ".claude" / "settings.local.json").exists())
+        (self.bin / "claude").unlink()
+        (self.dir / "stub-bin" / "claude").unlink(missing_ok=True)
+        other = self.project("other")
+        done = self.run_tabstop("install", str(other), tty=True)  # unknown: none written
+        self.assertNotRegex(" ".join(done.stdout.split()), r"changed\s+hooks in")
+        self.assertFalse((other / ".claude" / "settings.local.json").exists())
+
+    def test_the_install_screen_says_hooks_were_written_when_they_were(self):
+        folder = self.project()
+        done = self.run_tabstop("install", str(folder), tty=True)
+        self.assertRegex(" ".join(done.stdout.split()), r"changed hooks in")
+
+    def test_status_for_a_named_project_checks_that_project_not_the_folder(self):
+        here = self.project("here")
+        named = self.project("named")
+        self.run_tabstop("install", str(here), tty=True)  # settings hooks, so covered
+        self.run_tabstop("install", str(named), tty=True)
+        (named / ".claude" / "settings.local.json").write_text("{}")  # named has no hooks now
+        late = self.run_tabstop("status", "named", cwd=here)
+        said = " ".join((late.stdout + late.stderr).split())
+        self.assertIn(f"on for {named.resolve()} but no hooks cover it", said)
+        self.assertNotIn(f"on for {here.resolve()}", said)
+
+    def test_folders_asks_claude_once_for_every_project(self):
+        log = self.dir / "asked.log"
+        stub = self.bin / "claude"
+        stub.write_text(f"#!/bin/sh\necho x >> '{log}'\nprintf '%s\\n' '[]'\n")
+        stub.chmod(0o755)
+        self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env['PATH']}"
+        for name in ("one", "two", "three"):
+            self.run_tabstop("install", str(self.project(name)), tty=True)
+        log.unlink(missing_ok=True)
+        self.run_tabstop("folders")
+        self.assertEqual(len(log.read_text().split()), 1)
+
+    def repository_with_a_subfolder(self):
+        folder = self.project("repo")
+        subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        inside = folder / "a" / "b"
+        inside.mkdir(parents=True)
+        return folder, inside
+
+    def test_status_from_a_subfolder_finds_hooks_in_the_project_root(self):
+        # Claude Code reads the repository root's settings in a session started below it
+        folder, inside = self.repository_with_a_subfolder()
+        self.run_tabstop("install", str(folder), tty=True)
+        self.fake_claude(self.plugin_listing())
+        late = self.run_tabstop("status", cwd=inside)
+        said = " ".join((late.stdout + late.stderr).split())
+        self.assertIn("settings.local.json runs Tabstop hooks beside the plugin", said)
+
+    def test_install_from_a_subfolder_takes_out_the_root_copy_when_the_plugin_covers_it(self):
+        folder, inside = self.repository_with_a_subfolder()
+        self.run_tabstop("install", str(folder), tty=True)
+        path = folder / ".claude" / "settings.local.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "model": "x"}))
+        self.fake_claude(self.plugin_listing())
+        done = self.run_tabstop("install", str(inside), tty=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.local_settings(folder), {"model": "x"})
+
+    def test_a_folder_between_the_root_and_the_session_is_not_read(self):
+        # checked live: a hook in `a/.claude` does not run for a session started in `a/b`
+        from tabstop.cli import settings
+
+        folder, inside = self.repository_with_a_subfolder()
+        self.assertEqual(
+            settings.session_folders(str(inside)), [str(inside), os.path.realpath(folder)]
+        )
 
     def test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print(self):
         self.shim()

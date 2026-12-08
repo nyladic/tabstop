@@ -181,6 +181,29 @@ class Spy:
             patch.stop()
 
 
+class HomeThroughALink(unittest.TestCase):
+    def test_a_rollout_under_the_selected_link_to_a_registered_home_is_that_home(self):
+        tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="link-")))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        real = tmp / "data" / "codex"
+        (real / "sessions").mkdir(parents=True)
+        (tmp / ".codex").symlink_to(real)
+
+        class Db:
+            def execute(self, *_):
+                return self
+
+            def fetchall(self):
+                return [{"path": str(real), "home_id": "h"}]
+
+        with mock.patch.dict(os.environ, {"TABSTOP_CODEX_HOME": str(tmp / ".codex")}):
+            under = tmp / ".codex" / "sessions" / "2026" / "r.jsonl"
+            self.assertIsNotNone(codex.home_of(Db(), under))
+            self.assertIsNone(codex.home_of(Db(), tmp / "elsewhere" / "sessions" / "r.jsonl"))
+        with mock.patch.dict(os.environ, {"TABSTOP_CODEX_HOME": str(tmp / "other")}):
+            self.assertIsNone(codex.home_of(Db(), under))  # a link nobody selected is not a home
+
+
 class CodexCase(unittest.TestCase):
     """A store that reads everything, a fake Codex home and a repository to work in."""
 

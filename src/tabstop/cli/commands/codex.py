@@ -8,14 +8,10 @@ from tabstop.cli import codex_trust, coverage, emit
 from tabstop.cli.output import screen_width, styler
 from tabstop.cli.settings import read_settings, without_ours, write_settings
 from tabstop.core import textclean
-from tabstop.core.projects import HOOK_MARK, hooks_have_ours
+from tabstop.core.projects import HOOK_MARK, HOOKS, hooks_have_ours
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
 from tabstop.store import connection, paths
-
-# The three hooks, as Claude Code's install writes them. Codex's hooks.json has the same shape.
-HOOKS = (("SessionStart", "hook", 15), ("UserPromptSubmit", "prompt", 5), ("Stop", "stop", 5))
-
 
 HOOKS_SAID = {
     True: "removed from hooks.json, other hooks kept",

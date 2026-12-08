@@ -1,6 +1,7 @@
 """Printing and failing in the one style every command shares."""
 
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -8,6 +9,7 @@ import time
 from typing import Any, NoReturn
 
 from tabstop.cli import emit
+from tabstop.core import textclean
 from tabstop.render import grid
 from tabstop.render import prose as render_prose
 from tabstop.render import text as render_text
@@ -295,3 +297,19 @@ def read_amount(done: int, total: int) -> str:
     if total >= 1024**3:
         return f"{done / 1024**3:.1f} of {total / 1024**3:.1f} GB"
     return f"{done // 1024**2} of {total // 1024**2} MB"
+
+
+def command_path(root: str) -> str:
+    """A folder as a command shows it: the home folder as ~, which the shell expands, and the
+    rest quoted when it needs that, so the command runs and never prints the home path. A folder
+    that masking would change, such as another account's home, shows as a placeholder."""
+    shown = render_text.tilde(root)
+    home = shown == "~" or shown.startswith("~/")
+    rest = shown[2:] if shown.startswith("~/") else ("" if home else shown)
+    safe = re.fullmatch(r"[\w@%+=:,./-]+", rest) if rest else True
+    lead = ("~/" if rest else "~") if home else ""
+    shown = lead + (rest if safe else shlex.quote(rest))
+    masked = textclean.home(render_text.printable(shown))
+    # Masking another account's folder writes it as ~, which a shell expands to this account's
+    # home, so a command that names it would act on the wrong folder. A placeholder is honest.
+    return shown if masked == shown else "<folder>"

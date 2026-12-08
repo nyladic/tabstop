@@ -130,8 +130,14 @@ def listed(home: str) -> list[dict]:
     file = os.path.realpath(Path(home) / "hooks.json")
     (result,) = talk(home, [("hooks/list", {"cwds": [home]})])
     found = []
+    if not isinstance(result, dict):
+        raise Unavailable("Codex answered in a shape Tabstop does not know")
     for entry in result.get("data") or []:
+        if not isinstance(entry, dict):
+            continue
         for hook in entry.get("hooks") or []:
+            if not isinstance(hook, dict):
+                continue
             same = os.path.realpath(str(hook.get("sourcePath") or "")) == file
             if same and hook.get("source") == "user" and hook.get("handlerType") == "command":
                 found.append(hook)

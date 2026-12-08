@@ -53,6 +53,8 @@ class Calls(unittest.TestCase):
         }
         allowed = {
             ("core/projects.py", "stray_git"),  # names a stray repository for install and status
+            ("cli/settings.py", "session_folders"),  # the project root for the settings files
+            ("cli/commands/install.py", "take_out_root_copies"),  # a settings file, no snapshot
             ("cli/commands/install.py", "uninstalled_text"),
             ("cli/commands/install.py", "legacy_hook_folders"),  # looks in the project's folders
             ("cli/commands/install.py", "uninstall_targets"),

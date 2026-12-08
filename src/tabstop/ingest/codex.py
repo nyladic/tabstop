@@ -12,6 +12,7 @@ import re
 import shlex
 import sqlite3
 import stat
+import sys
 import time
 import unicodedata
 import uuid
@@ -134,7 +135,11 @@ def open_index(path: str) -> sqlite3.Connection:
 
 
 def inside(path: str, folder: str) -> bool:
-    return path.startswith(folder.rstrip("/") + "/")
+    """Whether a path is under a folder, by whole components, with the case rule of the platform."""
+    base = folder.rstrip("/") + "/"
+    if sys.platform == "darwin":
+        return path.casefold().startswith(base.casefold())
+    return path.startswith(base)
 
 
 def index_chunks(home: str, size: int = 200):
@@ -357,12 +362,18 @@ def home_admissions(home, scope, notes, only, deadline) -> list[Admission]:
 
 
 def home_of(db: sqlite3.Connection, path) -> sqlite3.Row | None:
-    """The consented home whose stored path is a lexical prefix of the candidate, with the candidate
-    under its sessions folder. Only strings are compared: nothing on disk is asked.
+    """The consented home whose sessions folder holds the candidate. Only strings of the candidate
+    are compared and nothing on disk is asked about it. A home is known by its stored real path and
+    by the spelling the environment selects for it (a link such as ~/.codex), since that is how
+    Codex names its files. The platform's case rule applies.
     """
     candidate = os.path.abspath(os.fspath(path))
+    chosen = os.path.abspath(default_home())
     for home in consented_homes(db):
-        if inside(candidate, home["path"].rstrip("/") + "/sessions"):
+        names = [home["path"]]
+        if os.path.realpath(chosen) == home["path"]:
+            names.append(chosen)  # the selected home's own spelling, resolved once
+        if any(inside(candidate, name.rstrip("/") + "/sessions") for name in names):
             return home
     return None
 

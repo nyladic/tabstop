@@ -60,8 +60,8 @@ COMMANDS = {
     ),
     "folders": (
         "list the folders Tabstop is turned on for",
-        "List each project Tabstop is turned on for, with the settings file that holds its hooks "
-        "and how many git worktrees it has.",
+        "List each project Tabstop is turned on for, with whether the plugin or a settings file "
+        "runs its hooks and how many git worktrees it has.",
         "tabstop folders\n  tabstop folders --all",
     ),
     "search": (
@@ -104,7 +104,8 @@ COMMANDS = {
     ),
     "install": (
         "turn on for one project folder",
-        "Add Tabstop's hooks to Claude Code for one project folder. From then on Tabstop copies "
+        "Turn Tabstop on for one project folder, and add its hooks to Claude Code unless the "
+        "plugin runs them. From then on Tabstop copies "
         "the text of your conversations there into its store on this computer.",
         "tabstop install ~/projects/shop\n  tabstop install -- -odd",
     ),

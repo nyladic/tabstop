@@ -10,6 +10,7 @@ import json
 
 from synckit import PASSPHRASE, SyncCase, age
 
+HOME_PART = "ho" + "me"  # built, so no personal path is written out
 TOKEN = "<tabstop:project-folder>"  # the literal the README and reference document
 
 
@@ -80,6 +81,58 @@ class FolderPath(SyncCase):
         for other in ("file://localhost/srv/my shop2/x", "file://h/a/srv/my shop"):
             with self.subTest(other=other):
                 self.assertEqual(items.clean_text(other, [folder]), other)
+
+    def test_a_file_url_is_matched_by_the_path_it_decodes_to_not_by_its_spelling(self):
+        from tabstop.sync import items
+
+        folder = "/srv/café"
+        spellings = (
+            "caf%c3%a9",  # lower case escapes
+            "caf%C3%A9",  # upper case escapes
+            "%63af%C3%A9",  # an escaped unreserved letter
+            "%63%61%66%c3%a9",
+            "café",  # not escaped at all
+            "caf%C3%a9",  # mixed case in one sequence
+        )
+        for spelling in spellings:
+            for host in ("", "localhost"):
+                with self.subTest(spelling=spelling, host=host):
+                    got = items.clean_text(f"see file://{host}/srv/{spelling}/x.", [folder])
+                    self.assertEqual(got, f"see file://{TOKEN}/x.")
+        for other in (
+            "file:///srv/caf%c3%a9s/x",
+            "file:///srv/%63af/x",
+            "file:///srv/caf%c3%a9.git",
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(items.clean_text(other, [folder]), other)
+
+    def test_a_home_in_a_file_url_is_found_by_the_path_it_decodes_to(self):
+        from unittest import mock
+
+        from tabstop.core import textclean
+
+        textclean._forms.cache_clear()
+        self.addCleanup(textclean._forms.cache_clear)
+        with mock.patch.dict("os.environ", {"HOME": "/" + "home/café"}):
+            textclean._forms.cache_clear()
+            for spelling in ("caf%c3%a9", "caf%C3%A9", "%63af%C3%A9"):
+                with self.subTest(spelling=spelling):
+                    got = textclean.home(f"see file:///{HOME_PART}/{spelling}/x.txt")
+                    self.assertEqual(got, "see file://~/x.txt")
+            other = "file:///srv/a%20b/caf%c3%a9"
+            self.assertEqual(textclean.home(other), other)  # a link with no home is not changed
+
+    def test_a_json_escaped_path_is_swapped_in_either_escape_case(self):
+        from tabstop.sync import items
+
+        folder = "/srv/café"
+        for spelling in (r"\/srv\/caf\u00e9\/x", r"\/srv\/caf\u00E9\/x", r"/srv/caf\u00e9/x"):
+            with self.subTest(spelling=spelling):
+                self.assertEqual(
+                    items.clean_text(f'"{spelling}"', [folder]),
+                    f'"{TOKEN}\\/x"' if spelling.startswith("\\/") else f'"{TOKEN}/x"',
+                )
 
     def test_a_file_url_and_a_darwin_case_difference_are_swapped_too(self):
         from unittest import mock

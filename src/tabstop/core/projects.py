@@ -227,6 +227,9 @@ def base_name(root: str) -> str:
 
 HOOK_MARK = "# tabstop-hook"
 HOOK_MARKS = (HOOK_MARK,)
+# The three hooks, with their timeouts in seconds: the one list Claude Code's install, Codex's
+# install and the plugin file are all made from.
+HOOKS = (("SessionStart", "hook", 15), ("UserPromptSubmit", "prompt", 5), ("Stop", "stop", 5))
 # The scope entry that means every folder. A folder entry is always an absolute path, so the two
 # never meet.
 EVERYTHING = "*"

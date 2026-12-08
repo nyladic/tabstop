@@ -2,6 +2,7 @@
 are plain commands for a person or an agent. No model is called and no transcript is read."""
 
 import os
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -177,7 +178,7 @@ def todo(db, options, as_json: bool) -> None:
     except todos.UnknownTodo:
         fail(
             f"{where.name} has no to-do item {text.printable(ident)}",
-            f"To see them, run tabstop todo --project {where.name}"
+            f"To see them, run tabstop todo --project {shlex.quote(where.name)}"
             if options.project
             else "To see them, run tabstop todo.",
         )

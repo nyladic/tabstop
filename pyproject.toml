@@ -100,5 +100,5 @@ ignore_missing_imports = true  # the optional extra; the lint job does not insta
 [tool.codespell]
 skip = ".git,*.gif,*.cast,tests/legacy,tests/data/*,*/age_cctv/*"
 # afile: a test path name; alhpa, stauts: deliberate typos under test; unparseable: an accepted spelling in
-# test text
-ignore-words-list = "afile,alhpa,ans,stauts,unparseable"
+# test text; caf: the start of the folder name café, spelled with escapes in the export tests
+ignore-words-list = "afile,alhpa,ans,caf,stauts,unparseable"
