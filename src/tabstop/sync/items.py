@@ -46,12 +46,16 @@ def project_folders(root: str) -> list[str]:
 
 def _folder_pattern(folders) -> re.Pattern | None:
     names = "|".join(re.escape(one.rstrip("/")) for one in folders if len(one.rstrip("/")) > 1)
-    # whole path components only: not inside a longer name before it (but after a file:// is fine),
-    # and not followed by more of a name, so /srv/shop2 and /srv/shop.git are other folders than
-    # /srv/shop. macOS folders match whatever their case, other systems keep case.
+    # whole path components only: not inside a longer name before it (but after a file:// with or
+    # without a host, as in file://localhost/srv/shop, is fine), and not followed by more of a
+    # name, so /srv/shop2 and /srv/shop.git are other folders than /srv/shop. macOS folders match
+    # whatever their case, other systems keep case.
     flags = re.IGNORECASE if sys.platform == "darwin" else 0
+    after = r"(?![\w-]|\.\w)"
     return (
-        re.compile(rf"(?:(?<![\w.~$/-])|(?<=file://))(?:{names})(?![\w-]|\.\w)", flags)
+        re.compile(
+            rf"(?P<uri>file://[^/\s]*)(?:{names}){after}|(?<![\w.~$/-])(?:{names}){after}", flags
+        )
         if names
         else None
     )
@@ -63,7 +67,7 @@ def clean_text(text: str, folders=()) -> str:
     text = textclean.safe(text, lines=True)
     pattern = _folder_pattern(sorted(folders, key=len, reverse=True))
     if pattern:
-        text = pattern.sub(lambda _: FOLDER_TOKEN, text)
+        text = pattern.sub(lambda found: (found.group("uri") or "") + FOLDER_TOKEN, text)
     return textclean.home(secrets.mask(text))
 
 

@@ -16,7 +16,6 @@ import sys
 import threading
 
 from tabstop.cli import emit
-from tabstop.hooks import once
 
 HOOKS = {
     # command: (event, seconds before the watchdog leaves, failure sentence, timeout sentence)
@@ -114,8 +113,6 @@ def run_hook(command: str) -> None:
         dog.start()  # inside the try, so an interrupt right after the thread starts is cleaned up
         try:
             stdin = sys.stdin.read()
-            if once.duplicate(command, stdin):  # another copy of this call has it: stay silent
-                return
             module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
             getattr(module, command)(stdin)
         except (

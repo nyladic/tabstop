@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from tabstop.cli import emit, style
+from tabstop.cli import emit, plugins, style
 from tabstop.cli.commands import folders as folders_module
 from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands.folders import installed
@@ -145,6 +145,17 @@ def ignored_folder(folder: str) -> str:
     return ""
 
 
+CLAUDE_HOOKS = (
+    ("SessionStart", "hook", 15),
+    ("UserPromptSubmit", "prompt", 5),
+    ("Stop", "stop", 5),
+)
+PLUGIN_ROW = (
+    "The Tabstop plugin is on in Claude Code, so it runs the hooks and none were written here. "
+    "If you remove the plugin, run this install again."
+)
+
+
 def install(folder: str | None, status_style: bool = False, codex_too: bool = False) -> None:
     """Add the three hooks, replacing any older Tabstop path and keeping everything else. With
     `status_style`, also turn on the status reply style for this folder."""
@@ -159,11 +170,8 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
     hooks = without_ours(settings.get("hooks", {}))
-    for event, command, seconds in (
-        ("SessionStart", "hook", 15),
-        ("UserPromptSubmit", "prompt", 5),
-        ("Stop", "stop", 5),
-    ):
+    by_plugin = plugins.claude_plugin_on()  # the plugin is the one source of hooks when it is on
+    for event, command, seconds in () if by_plugin else CLAUDE_HOOKS:
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
@@ -172,7 +180,10 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
         settings.get("hooks")
     )  # else an earlier install's record still holds
     was_empty = store_scope.empty_bits(settings.get("hooks"), settings.get("hooks") == {})
-    settings["hooks"] = hooks
+    if hooks or settings.get("hooks") == {}:  # not left behind empty, unless it was the owner's
+        settings["hooks"] = hooks
+    else:
+        settings.pop("hooks", None)
     db = connection.connect()  # a store that cannot be opened is found before any file changes
     try:
         if style_target:
@@ -206,7 +217,10 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     from tabstop.cli.settings import stale_hook_warning
 
     warning = stale_hook_warning(folder)
-    emit.line("\n".join([*lines, *([hint] if hint else []), *([warning] if warning else [])]))
+    plugin = [PLUGIN_ROW] if by_plugin else []
+    emit.line(
+        "\n".join([*lines, *plugin, *([hint] if hint else []), *([warning] if warning else [])])
+    )
 
 
 def codex_items(codex) -> list[tuple]:

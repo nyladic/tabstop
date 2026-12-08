@@ -148,10 +148,11 @@ def without_ours(hooks: dict) -> dict:
     return kept
 
 
-def stale_hook_files(folder: str | None) -> list[Path]:
-    """The settings files, of the folder and of the user, that hold a Tabstop hook run by another
-    program than this one. Such a hook answers beside the plugin and this copy, so a call can
-    show twice. A file that cannot be read has nothing to say here."""
+def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path]:
+    """The settings files, of the folder and of the user, that hold a Tabstop hook which can answer
+    beside the plugin: one run by another program than this one (an older copy takes no part in
+    anything newer), and, when the plugin is on, any Tabstop hook at all, since a plugin and a
+    settings hook both run. A file that cannot be read has nothing to say here."""
     from tabstop.hooks.session import real_command
 
     mine = real_command()
@@ -171,25 +172,27 @@ def stale_hook_files(folder: str | None) -> list[Path]:
             ]
         except (OSError, ValueError, AttributeError, TypeError):
             continue
-        if any(line.endswith(HOOK_MARKS) and not line.startswith(mine + " ") for line in lines):
+        ours = [line for line in lines if line.endswith(HOOK_MARKS)]
+        if ours and (with_plugin or any(not line.startswith(mine + " ") for line in ours)):
             found.append(path)
     return found
 
 
 def stale_hook_warning(folder: str | None) -> str:
-    """Name each settings file that holds another Tabstop's hooks and the one command that
-    replaces them, or give an empty string when there are none."""
+    """Name each settings file that holds hooks beside the plugin, or another Tabstop's hooks, and
+    the one command that removes them, or give an empty string when there are none."""
+    from tabstop.cli import plugins
     from tabstop.cli.commands.install import command_path
 
     lines = []
-    for path in stale_hook_files(folder):
+    for path in stale_hook_files(folder, plugins.claude_plugin_on()):
         shown = render_text.printable(render_text.home_path(str(path)))
         if path == settings_path(None):
             fix = "tabstop uninstall --global"
         else:
             fix = f"tabstop uninstall --hooks-only {command_path(os.path.realpath(folder or ''))}"
         lines.append(
-            f"{shown} runs hooks of another Tabstop, so a call can answer twice. To remove them, "
-            f"run {fix}."
+            f"{shown} runs Tabstop hooks beside the plugin or another Tabstop, so a call can "
+            f"answer twice. To remove them, run {fix}."
         )
     return "\n".join(lines)

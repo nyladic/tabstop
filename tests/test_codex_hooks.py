@@ -21,9 +21,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
 
 import codexfake as cf
+from tabstop.cli import plugins
 from tabstop.cli.commands import codex as codex_command
 from tabstop.core import testruns
-from tabstop.hooks import catchup, codex_input, once
+from tabstop.hooks import catchup, codex_input
 from tabstop.ingest import codex as codex_ingest
 from test_codex import CodexCase
 
@@ -351,31 +352,6 @@ class HookInput(CodexCase):
         self.reopen()
         self.assertEqual(self.texts(), [])
 
-    def test_a_codex_turn_is_claimed_by_its_turn_id_so_a_second_copy_is_silent(self):
-        folder = self.tmp / "claims"
-        stdin = self.stdin("UserPromptSubmit", turn_id="t1", prompt="x")
-        self.assertFalse(once.duplicate("prompt", stdin, folder, now=1000.0))
-        self.assertTrue(once.duplicate("prompt", stdin, folder, now=1001.0))
-        other = self.stdin("UserPromptSubmit", turn_id="t2", prompt="x")
-        self.assertFalse(once.duplicate("prompt", other, folder, now=1002.0))
-        start = self.stdin("SessionStart", source="startup")
-        self.assertFalse(once.duplicate("hook", start, folder, now=1003.0))
-        self.assertTrue(once.duplicate("hook", start, folder, now=1004.0))
-
-    def test_a_prompt_with_neither_id_is_never_silenced(self):
-        folder = self.tmp / "claims2"
-        stdin = self.stdin("UserPromptSubmit", prompt="x")
-        self.assertFalse(once.duplicate("prompt", stdin, folder, now=1000.0))
-        self.assertFalse(once.duplicate("prompt", stdin, folder, now=1001.0))
-
-    def test_the_hook_file_and_the_plugin_together_give_one_answer(self):
-        self.read()
-        stdin = self.stdin("SessionStart", source="startup")
-        first = self.hook("hook", stdin)  # as the plugin loads it
-        second = self.hook("hook", stdin)  # as hooks.json loads it
-        self.assertIn("hookSpecificOutput", first.stdout)
-        self.assertEqual((second.returncode, second.stdout, second.stderr), (0, "", ""))
-
 
 class Install(CodexCase):
     def hooks(self):
@@ -386,6 +362,28 @@ class Install(CodexCase):
             event: [one["command"] for g in groups for one in g["hooks"]]
             for event, groups in data["hooks"].items()
         }
+
+    def test_install_with_the_codex_plugin_on_writes_no_hooks_and_takes_an_earlier_copy_out(self):
+        codex_command.install_codex()  # no plugin yet: three hooks are written
+        self.assertTrue(self.hooks().exists())
+        with mock.patch.object(
+            plugins, "ask", return_value={"installed": [{"name": "tabstop", "enabled": True}]}
+        ):
+            codex_command.install_codex()
+        self.assertFalse(self.hooks().exists())  # it held only ours
+
+    def test_install_writes_the_hooks_when_the_codex_plugin_is_not_known_to_be_on(self):
+        for answer in (
+            None,
+            {"installed": []},
+            {"installed": [{"name": "tabstop", "enabled": False}]},
+        ):
+            with (
+                self.subTest(answer=answer),
+                mock.patch.object(plugins, "ask", return_value=answer),
+            ):
+                codex_command.install_codex()
+                self.assertEqual(len(json.loads(self.hooks().read_text())["hooks"]), 3)
 
     def test_install_writes_three_hooks_and_registers_the_home(self):
         codex_command.install_codex()

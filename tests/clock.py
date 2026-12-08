@@ -59,6 +59,12 @@ def short_folder(base: str) -> str:
     return os.path.realpath(tempfile.mkdtemp(prefix="t", dir=base))
 
 
+def git_ceilings(root, home):
+    """Where git must not look: the parent of the test root and of the fake home, so a repository
+    made right above either, such as a stray /tmp/.git, is never found from a test folder."""
+    return os.pathsep.join(dict.fromkeys([os.path.dirname(root), os.path.dirname(home)]))
+
+
 def sandbox() -> None:
     """Give the run one known root that the machine cannot spoil. The root is the TMPDIR, and a
     clean HOME sits in another folder, so a path in a test never prints as `~`. Neither is inside
@@ -102,9 +108,7 @@ def sandbox() -> None:
         TABSTOP_TEST_SANDBOX=root,
         HOME=fake_home,
         TMPDIR=root,
-        GIT_CEILING_DIRECTORIES=os.pathsep.join(
-            dict.fromkeys([os.path.dirname(root), os.path.dirname(fake_home)])
-        ),
+        GIT_CEILING_DIRECTORIES=git_ceilings(root, fake_home),
     )
     tempfile.tempdir = None  # the next gettempdir() reads the new TMPDIR
 

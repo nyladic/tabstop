@@ -17,13 +17,13 @@ Read on 8 December 2026 at learn.chatgpt.com/docs (developers.openai.com/codex r
 
 ## Prior art
 
-Claude Code hands a hook the same fields under the same event names, so the lowest-code route is to run the hooks we have, which print the form both tools read. Codex's own plugin loader accepted the Claude plugin folder as it is, so the Codex plugin adds two small manifests next to it and no second hooks file. Plugin hooks and a user `hooks.json` run side by side in Codex as they do in Claude Code, so the one-answer claim in `once.py` is reused. It needs only the field that names a turn, which is `turn_id` in Codex and `prompt_id` in Claude Code. For the file side, other tools that wrap Claude Code and Codex read the rollout, since the hook output for a finished command is undocumented. A hook that wrote to the store would also skip the consent and scope checks the reader holds, so reading the admitted rollout is the route that keeps them.
+Claude Code hands a hook the same fields under the same event names, so the lowest-code route is to run the hooks we have, which print the form both tools read. Codex's own plugin loader accepted the Claude plugin folder as it is, so the Codex plugin adds two small manifests next to it and no second hooks file. Plugin hooks and a user `hooks.json` run side by side in Codex as they do in Claude Code, and run live a plugin and `hooks.json` with the same command gave two runs. So `tabstop install --codex` asks `codex plugin list --json` and writes no hooks when the plugin is on, see plugin-spec.md. For the file side, other tools that wrap Claude Code and Codex read the rollout, since the hook output for a finished command is undocumented. A hook that wrote to the store would also skip the consent and scope checks the reader holds, so reading the admitted rollout is the route that keeps them.
 
 ## What ships
 
 1. `hooks/codex_input.py` names a Codex session as the store does, `codex:<home id>:<thread id>`, from the rollout's path and the consented homes, with no look at the disk. A home nobody turned on is left alone and read by nothing.
 2. `hooks/catchup.py` reads a Codex rollout through the Codex reader when the hook's `transcript_path` is named like one, so the start, prompt and stop hooks catch up as they do for Claude Code.
-3. `hooks/once.py` uses `turn_id` when there is no `prompt_id`.
+3. `cli/plugins.py` asks `codex plugin list --json` (and `claude plugin list --json`), and install writes no hooks when the Tabstop plugin is enabled.
 4. `ingest/codextools.py` makes the same work, test-call, edit and commit records a Claude transcript gives, from `exec_command_end` and `patch_apply_end`, and `store/codex_store.py` stores them for a main thread and, under its own run and agent id, for a sub-agent thread.
 5. `tabstop install --codex` adds the three hooks to `$CODEX_HOME/hooks.json`, and `tabstop uninstall --codex` removes only those, deleting the file when nothing else was in it.
 6. `.agents/plugins/marketplace.json` and `plugin/.codex-plugin/plugin.json` make `codex plugin marketplace add nyladic/tabstop` work from the same repository and the same `plugin/` folder.
@@ -154,5 +154,5 @@ Not proven live:
 1. See the platform limits above.
 2. A rollout record is read whole, so a single record of hundreds of megabytes is held in memory for a moment, as for a Claude Code transcript line.
 3. The hooks file goes to the home Tabstop reads, which is `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`. Codex reads the one `$CODEX_HOME` names.
-4. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy a Codex card can show twice. After updating, run `tabstop install --codex` again, which replaces the old path in `hooks.json` with the new copy.
+4. A Codex plugin added after `tabstop install --codex` wrote hooks, or a Tabstop older than 0.5.0 in `hooks.json`, can show a card twice. Run `tabstop install --codex` again, which takes Tabstop's hooks out of `hooks.json` when the plugin is on and replaces the old path otherwise.
 5. `tabstop check` does not see sub-agent edits, for Claude Code and Codex alike.

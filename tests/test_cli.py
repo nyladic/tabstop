@@ -412,12 +412,14 @@ class Install(CliTest):
         shared.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [old]}]}}))
         installed = self.run_tabstop("install", str(self.dir), tty=True)
         flat = " ".join(installed.stdout.split())
-        self.assertIn("settings.json runs hooks of another Tabstop", flat)
+        self.assertIn("settings.json runs Tabstop hooks beside the plugin or another Tabstop", flat)
         self.assertIn(f"run tabstop uninstall --hooks-only {self.dir}", flat)
         self.assertIn(str(shared), flat)  # the exact file
         first = self.run_tabstop("status")
         shown = " ".join((first.stdout + first.stderr).split())
-        self.assertIn("settings.json runs hooks of another Tabstop", shown)
+        self.assertIn(
+            "settings.json runs Tabstop hooks beside the plugin or another Tabstop", shown
+        )
         shared.write_text("{}")
         last = self.run_tabstop("status")
         self.assertNotIn("another Tabstop", last.stdout + last.stderr)

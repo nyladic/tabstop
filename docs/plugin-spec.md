@@ -19,14 +19,16 @@ Read on 7 December 2026 at code.claude.com.
 
 Plugins that wrap a command line tool, such as the pattern in fact 6, keep the tool installed apart and let the plugin carry only configuration. We follow it. The plugin carries the three hooks and nothing else, and `uv tool install` stays the way to get the command.
 
-For never running a hook twice, read on 8 December 2026 at code.claude.com.
+For never running a hook twice, read on 8 December 2026 at code.claude.com and developers.openai.com, and run live on 8 December 2026 with claude 2.1.339 and codex-cli 0.159.1, each in a scratch config home.
 
-1. The hooks reference says matching hooks run in parallel, and "If you define the same handler in more than one settings file, it runs once. A plugin's or skill's copy of the same handler stays separate." So Claude Code does not remove a plugin copy that settings also hold (hooks.md, "Hook handler fields").
-2. Hook input has `session_id`, `prompt_id` (the user prompt being processed, absent until the first input), `hook_event_name`, `cwd`, `transcript_path`, and for SessionStart a `source`. It has no field that says whether settings or a plugin started the hook (hooks.md, "Common input fields").
-3. The documented move from settings hooks to a plugin is to copy the `hooks` object into `hooks/hooks.json`, test it, and then "delete the originals from `.claude/` and remove the `hooks` object from your settings file". Until then, "a hook that is in both your settings file and `hooks/hooks.json` runs twice each time its event fires" (plugins/create.md, "Convert an existing .claude/ setup").
-4. A plugin can be loaded by `--plugin-dir`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`, a skills folder, or a marketplace, and managed settings can change which load. Only some of these write `enabledPlugins` (plugins/create.md, plugins/loading.md).
+1. Claude Code, hooks reference, "Hook handler fields": "If you define the same handler in more than one settings file, it runs once. A plugin's or skill's copy of the same handler stays separate." Matching hooks run in parallel.
+2. Live, `claude -p` with a probe command that appends a line to a file, the byte-identical command in `--plugin-dir` hooks and in project settings: settings alone 1 line, plugin alone 1, plugin and settings 2. The same command in `settings.json` and `settings.local.json` gave 1, and one plugin directory given twice gave 1.
+3. Codex, hooks docs: "Matching hooks from multiple files all run." and "When a plugin is enabled, Codex can load lifecycle hooks from that plugin alongside user, project, and managed hooks." The source keeps duplicates on purpose (codex-rs/hooks, a test named `select_handlers_keeps_duplicate_stop_handlers` builds two handlers with the command "echo same" and expects 2).
+4. Live, `codex exec --dangerously-bypass-hook-trust` in a scratch `CODEX_HOME`, the same probe in an installed plugin and in `hooks.json`: plugin alone 1 line, plugin and `hooks.json` 2.
+5. Hook input has no field that says whether settings or a plugin started the hook (hooks.md, "Common input fields"), and a plugin can be loaded in ways that leave no settings entry (`--plugin-dir`, `--plugin-url`, `CLAUDE_CODE_PLUGIN_DIRS`, plugins/create.md and plugins/loading.md).
+6. The documented move from settings hooks to a plugin is to delete the originals, because "a hook that is in both your settings file and `hooks/hooks.json` runs twice each time its event fires" (plugins/create.md, "Convert an existing .claude/ setup"). Both tools list their plugins as JSON: `claude plugin list --json` (each plugin has `id` and `enabled`) and `codex plugin list --json` (`installed`, each with `name` and `enabled`).
 
-What this means. Guessing from settings files what Claude Code loaded cannot be made right, since fact 4 lists loading paths that leave no entry there, and project, local and managed settings overlay each other. An earlier design did this and Codex found four ways it ran a hook twice or never. Tabstop already has a rule for one answer, in `src/tabstop/hooks/entry.py`, which says whoever claims first prints and the rest stay silent. It was held in one process. Fact 2 gives every copy of one call the same `session_id`, `prompt_id` and event, so the same claim, keyed by those and held in a file, makes a second copy silent however each was loaded. This also deletes code, since no settings file is read at all, and it is how a lock file stops a second copy of a job in other tools.
+What this means. Neither tool runs one command once when a plugin and a settings file both hold it, so writing the same command in both places cannot work. The earlier designs guessed from settings files, and then took a claim by clock window. Each hit a boundary, merged two resumes or skipped a call with no prompt ID, three times in review, because a time window is a guess about which calls are copies. This design has one source of hooks per tool, as the docs' own move says. `tabstop install` asks the tool's own list command whether the plugin is on and, if so, writes no hooks. Nothing reads a settings file to decide, and no claim, window or file is kept.
 
 ## What ships
 
@@ -42,52 +44,39 @@ Each command is `if command -v tabstop ...; then exec tabstop <hook>; fi` for th
 
 When `tabstop` is not on the path of the shell Claude Code uses, the test fails. SessionStart then prints one plain line that says the plugin needs the tabstop command, version 0.5.0 or newer, on the PATH Claude Code uses. It names both remedies, which are adding the folder of an installed `tabstop` to that PATH, and `uv tool install git+https://github.com/nyladic/tabstop`. UserPromptSubmit and Stop print nothing. All three exit 0, so the session is never blocked. The line is plain text, which Claude Code adds to the session at start.
 
-## Decision 2, never twice
+## Decision 2, one source of hooks
 
-A hook takes a claim before it runs, in `src/tabstop/hooks/once.py`. The claim is a file in a `claims` folder beside the store, named by a hash of the event, `session_id`, `prompt_id`, `source`, `agent_id`, the store and the number of the claim's time window (a stop claim also hashes `last_assistant_message` and `stop_hook_active`, since a reply the Stop hook sent back ends the same turn again), made with O_EXCL so only one process can make it. The process that makes it runs the hook. A process that finds it, or the claim of the window before it that is still fresh, prints nothing and exits 0. A start claim holds 5 seconds, because resume and compact start a session again with the same `session_id` and a person can resume it again a few seconds later, while the copies of one call start within a second or two of each other. A prompt or stop claim holds 60 seconds, since its `prompt_id` never comes twice. The parent process is not part of the key, because Claude Code starts each hook command through a shell of its own, so the plugin's copy and the settings copy need not share a parent. Claims more than 60 seconds old, or stamped more than 60 seconds ahead of now because the clock stepped back, are removed before each claim.
+`tabstop install FOLDER` runs `claude plugin list --json`, and `tabstop install --codex` runs `codex plugin list --json`. When the list shows the Tabstop plugin enabled, install writes no hooks for that tool, takes out any hooks of its own an earlier install wrote, keeps every other key and hook, and says on the screen that the plugin runs the hooks. The project is still turned on in the store, so reading and scope work as before. When the tool is not on the path, fails, is slower than 10 seconds, prints something that is not the expected JSON, or does not list the plugin as enabled, install writes the hooks as it always did. A question that cannot be answered means the hooks are written, so a project is never left without them for want of an answer. Nothing reads a settings file for this, since the plugin can be loaded in ways that leave no entry there.
 
-Why this one. It reads no settings file, so it is the same for the plugin, for hooks in settings, for `--plugin-dir`, for a project that disables the plugin, and for managed settings. It needs no state beyond a few small files, and it undoes itself when the plugin is removed, since the settings hooks then run alone and are the only copy to claim. `tabstop install` no longer depends on whether the plugin is on, so removing the plugin never leaves a project without hooks.
+The hooks themselves keep no state and no claim. Every call that reaches a hook prints, so two resumes of one session, calls with no prompt ID, and a Stop again in the same turn all behave as they do without a plugin.
 
-Fail toward running. Anything that goes wrong in a claim means the hook runs. That covers input that is not JSON, no `session_id`, a folder that cannot be made, and a full disk. A prompt or stop hook with no `prompt_id` takes no claim either, since two different prompts would look alike and the second would be lost.
+### Older copies and a plugin added later
 
-### Older copies
-
-A Tabstop older than 0.5.0 takes no claim, so it can run beside a newer copy. The two cases are a settings hook that names an older copy by its full path, which `tabstop install` wrote, and an older `tabstop` found first on the PATH by the plugin. Neither can be made silent from the newer side. The guarantee is therefore narrow: this version's plugin and this version's manual install never print twice. An older Tabstop's hooks can, because an old executable cannot be stopped from printing. The remedy is `tabstop uninstall --hooks-only FOLDER`, which removes Tabstop's own hooks from both `.claude/settings.json` and `.claude/settings.local.json` in that folder, after showing each file and its hooks and taking a yes at a terminal, and changes nothing else in those files. `tabstop status` and `tabstop install` warn about such a file, name it, and name that command. The plugin says it needs 0.5.0 or newer, in the missing-command line and `docs/install.md`. Nothing is lost or written twice, since the older copy only reads and prints.
+The guarantee is exact and narrow. This version never prints twice from what it installs: with the plugin on, install writes no hooks, and with it off, install writes them. Two sources can still meet when the plugin is added after install, or when an older Tabstop wrote hooks to a settings file by its full path. Then a call can show twice. `tabstop status` and `tabstop install` list each settings file that holds Tabstop's hooks beside the plugin, or hooks of another Tabstop, and name the fix, `tabstop uninstall --hooks-only FOLDER`, which removes Tabstop's own hooks from both `.claude/settings.json` and `.claude/settings.local.json` of that folder after showing each file and its hooks and taking a yes at a terminal, and changes nothing else in those files. For Codex, run `tabstop install --codex` again after adding the plugin, which takes its hooks out of `hooks.json`. A plugin loaded only by `--plugin-dir` is not in the list, so it is not seen, and nothing is promised for it. The reverse also holds, so after `claude plugin uninstall`, run `tabstop install FOLDER` again to get the hooks back. The plugin says it needs 0.5.0 or newer, in the missing-command line and `docs/install.md`.
 
 ### Case table
 
-Each row is a test in `tests/test_plugin.py`. A claim is named by event, `session_id`, `prompt_id`, `source`, `agent_id`, its time window and, for Stop, the last message and `stop_hook_active`.
+Each row is a test, in `tests/test_plugin.py` unless it says otherwise.
 
 | Case | Result |
 | --- | --- |
-| Plugin copy then settings copy, same call | The first prints, the second prints nothing and exits 0 |
-| A plugin loaded twice, by `--plugin-dir` and by the marketplace | One prints |
-| The plugin listed in any settings file, or disabled in one | No change, no settings file is read |
-| 16 copies at once | Exactly one prints |
-| Another `session_id` | Prints |
-| Same `session_id`, `source` startup, compact or resume | Each source prints once |
-| Two copies of one start, even either side of a window boundary | Exactly one prints |
-| The same session started again (resume) 10 seconds later | Prints |
-| A prompt or stop call again after 60 seconds | Prints, the old claim is removed |
-| UserPromptSubmit or Stop with another `prompt_id` | Prints |
-| UserPromptSubmit or Stop with no `prompt_id` | Always prints, no claim |
-| No `session_id`, an empty or non-string one, or input that is not an object | Always prints |
-| Input that is not JSON | The hook runs as it did before |
-| The `claims` folder cannot be made | The hook runs |
-| SessionStart and UserPromptSubmit of one prompt | Separate claims, both print |
-| Claim files | Mode 0600 in a 0700 folder, empty, named by a hash and never by the session id |
-| Install, plugin on or off | Hooks are written to settings as without the plugin |
-| Plugin removed after install | The settings hooks are still there |
-| Owner adds `"hooks": {}` after an install | Uninstall leaves it |
-| `folders` | Lists only settings files that exist, and says nothing of the plugin |
+| Install, the plugin listed enabled | No hooks written, the project is on, the screen says the plugin runs them |
+| Install, the plugin on, hooks written earlier | Ours taken out, other keys kept, an empty `hooks` not left behind |
+| Install with no `claude` on the path, a plugin disabled, another plugin only, `claude` failing, or output that is not JSON | Hooks written |
+| Uninstall after a plugin install | The project turns off and the file is unchanged |
+| Status or install, the plugin on and settings hooks present | Names the file and `tabstop uninstall --hooks-only FOLDER` |
+| The same call reaching the hook three times | Prints each time, no claims folder |
+| Codex install, the plugin listed (`tests/test_codex_hooks.py`) | No `hooks.json` hooks, an earlier file of only ours is deleted, a line says to trust them in `/hooks` |
+| Codex install, no answer, not installed or disabled (`tests/test_codex_hooks.py`) | Three hooks written |
+| `folders` | Lists only settings files that exist |
 
 ## Install and uninstall pairs
 
 1. `uv tool install git+https://github.com/nyladic/tabstop` pairs with `uv tool uninstall tabstop`.
 2. `claude plugin marketplace add nyladic/tabstop` and `claude plugin install tabstop@tabstop` pair with `claude plugin uninstall tabstop@tabstop` and `claude plugin marketplace remove tabstop`.
-3. `tabstop install FOLDER` pairs with `tabstop uninstall FOLDER`, with or without the plugin.
+3. `tabstop install FOLDER` pairs with `tabstop uninstall FOLDER`, and `tabstop uninstall --hooks-only FOLDER` removes only the hooks.
 
-Tabstop never runs `claude plugin`. A later `tabstop install --plugin` would be the pattern in fact 6, and is not in this version.
+Tabstop never runs `claude plugin` to change anything. It runs `claude plugin list --json` to ask. A later `tabstop install --plugin` would be the pattern in fact 6, and is not in this version.
 
 ## Checks
 
@@ -103,19 +92,12 @@ Tabstop never runs `claude plugin`. A later `tabstop install --plugin` would be 
 | Missing command, the line names the version and both remedies | `test_the_command_is_missing_message_names_the_version_and_both_remedies` |
 | With the command the plugin hook gives the card | `test_with_the_command_the_plugin_hook_gives_the_card` |
 | Without the plugin the settings hook runs | `test_without_the_plugin_the_settings_hook_still_runs` |
-| The second copy is silent however each was loaded | `test_the_second_copy_of_one_hook_is_silent_however_each_was_loaded` |
-| No settings file is read | `test_a_plugin_listed_in_any_settings_file_changes_nothing` |
-| Another session or source speaks again | `test_a_different_session_or_source_speaks_again` |
-| No usable session id, always runs | `test_a_hook_without_a_usable_session_id_always_runs` |
-| Prompts are claimed apart, no prompt id never silences | `test_each_prompt_is_claimed_apart_and_a_missing_prompt_id_never_silences` |
-| A claim is forgotten after the window | `test_a_claim_is_forgotten_after_the_window` |
-| Many copies at once, one answer | `test_many_copies_at_once_give_exactly_one_answer` |
-| A claim that cannot be made runs the hook | `test_a_claim_that_cannot_be_made_runs_the_hook` |
-| Claim files are private and hashed | `test_the_claims_sit_beside_the_store_and_are_private` |
-| Install writes hooks with the plugin on | `test_install_writes_the_hooks_whether_or_not_the_plugin_is_on` |
-| Removing the plugin leaves the hooks | `test_removing_the_plugin_leaves_an_installed_project_with_its_hooks` |
-| An owner's empty `hooks` survives | `test_an_empty_hooks_setting_the_owner_added_survives_install_and_uninstall` |
-| `folders` is true | `test_folders_names_only_files_that_exist_and_says_nothing_of_the_plugin` |
+| Plugin on, install writes no hooks | `test_install_with_the_plugin_on_writes_no_hooks_and_still_turns_the_project_on` |
+| Plugin on, an earlier copy is taken out | `test_install_with_the_plugin_on_takes_out_an_earlier_copy_and_keeps_the_rest` |
+| An unanswered question writes the hooks | `test_install_writes_the_hooks_when_the_plugin_is_not_known_to_be_on` |
+| Uninstall after a plugin install | `test_uninstall_after_a_plugin_install_turns_the_project_off_and_leaves_the_file` |
+| Status names hooks beside the plugin | `test_status_names_settings_hooks_that_run_beside_the_plugin` |
+| Every copy of a hook runs | `test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print` |
 | Docs give the real install and uninstall commands | `test_the_documented_install_and_uninstall_commands_are_the_real_ones` |
 | The changelog names the plugin under 0.5.0 | `test_the_changelog_names_the_plugin_under_the_release_that_ships_it` |
 | Every place says 0.5.0 | `test_the_release_says_0_5_0_in_every_place` |
@@ -125,9 +107,8 @@ The version places check, that `plugin.json` follows the package version, is hel
 
 ## Limits
 
-1. A Tabstop older than 0.5.0 takes no claim, so beside a newer copy the card can show twice. Status warns about it and names `tabstop uninstall --hooks-only FOLDER`. See Older copies.
-2. A Stop hook fired again for the same `prompt_id` within 60 seconds with the same `last_assistant_message` and `stop_hook_active` is skipped. It prints nothing, and the next event reads what it would have. A Stop with another final message or flag prints.
-3. The shell test needs `sh`, so the plugin is for Linux and macOS, which is where Tabstop is supported.
-4. The Claude Code side, that it runs the plugin's hooks and merges them as the docs say, is not run in tests, since tests never touch a real `~/.claude`.
-5. A start copy that starts more than 5 seconds after the first also prints, since the start claim holds only 5 seconds. This is accepted, as copies of one call start within a second or two.
-6. A first copy that dies or times out after it took the claim leaves the second silent, so that card is lost once. This is accepted, since the claim must be taken before the handler runs to keep two copies from printing.
+1. Only what install writes is held to the guarantee. A Tabstop older than 0.5.0, a plugin added after install, and a plugin loaded by `--plugin-dir` can sit beside settings hooks and the card can show twice. Status warns about the first two and names the fix. See Older copies.
+2. If the plugin is removed after an install that wrote no hooks, the project has none until `tabstop install FOLDER` is run again.
+3. The list command is asked on every install and status, which costs the command's own time, at most 10 seconds when it hangs.
+4. The shell test needs `sh`, so the plugin is for Linux and macOS, which is where Tabstop is supported.
+5. The Claude Code side, that it runs the plugin's hooks as the docs say, is not run in tests, since tests never touch a real `~/.claude`. The run counts in Prior art were made by hand in a scratch config.

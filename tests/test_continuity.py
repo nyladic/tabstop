@@ -9,7 +9,6 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
-import json
 import os
 import shutil
 import sqlite3
@@ -259,65 +258,8 @@ class AnAcceptedRuleKeepsItsDate(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
 class AskingAgainNeedsANewSession(unittest.TestCase):
-    """The proof asks for a start card again when a busy machine runs a hook out of time. A hook
-    answers one call once for WINDOW seconds, and the answer it gave on running out of time counts,
-    so an ask that repeats a session id inside the window gets silence and the proof saw no card."""
-
-    def call(self, session):
-        return json.dumps({"session_id": session, "cwd": "/x", "hook_event_name": "SessionStart"})
-
-    def test_the_same_session_is_silent_inside_the_window_and_a_new_one_is_not(self):
-        from tabstop.hooks import once
-
-        with tempfile.TemporaryDirectory() as folder:
-            where = Path(folder)
-            first, other = self.call("s1"), self.call("s2")
-            self.assertFalse(once.duplicate("hook", first, where, now=1000.0))
-            self.assertTrue(once.duplicate("hook", first, where, now=1002.0))
-            self.assertFalse(once.duplicate("hook", other, where, now=1002.0))
-
-    def test_two_resumes_of_one_session_ten_seconds_apart_both_print(self):
-        from tabstop.hooks import once
-
-        resume = json.dumps({"session_id": "s1", "source": "resume", "hook_event_name": "x"})
-        with tempfile.TemporaryDirectory() as folder:
-            where = Path(folder)
-            self.assertFalse(once.duplicate("hook", resume, where, now=1000.0))
-            self.assertFalse(once.duplicate("hook", resume, where, now=1010.0))
-            self.assertTrue(once.duplicate("hook", resume, where, now=1010.2))  # its second copy
-
-    def test_two_copies_of_one_event_print_once_even_across_a_window_boundary(self):
-        from tabstop.hooks import once
-
-        resume = json.dumps({"session_id": "s1", "source": "resume", "hook_event_name": "x"})
-        for first in (1000.0, 1004.9, 1009.99):  # the 5 second buckets end at 1005 and 1010
-            with tempfile.TemporaryDirectory() as folder:
-                where = Path(folder)
-                self.assertFalse(once.duplicate("hook", resume, where, now=first))
-                self.assertTrue(once.duplicate("hook", resume, where, now=first + 0.2))
-                self.assertTrue(once.duplicate("hook", resume, where, now=first + 0.4))
-
-    def test_two_stops_of_one_prompt_are_both_taken_and_a_copy_of_one_is_not(self):
-        from tabstop.hooks import once
-
-        def stop(last, again):
-            return json.dumps(
-                {
-                    "session_id": "s1",
-                    "turn_id": "t1",
-                    "cwd": "/x",
-                    "hook_event_name": "Stop",
-                    "last_assistant_message": last,
-                    "stop_hook_active": again,
-                }
-            )
-
-        with tempfile.TemporaryDirectory() as folder:
-            where = Path(folder)
-            self.assertFalse(once.duplicate("stop", stop("first reply", False), where, now=1000.0))
-            self.assertTrue(once.duplicate("stop", stop("first reply", False), where, now=1001.0))
-            again = stop("the continued reply", True)
-            self.assertFalse(once.duplicate("stop", again, where, now=1002.0))
+    """The proof asks for a start card again when a busy machine runs a hook out of time, and names
+    a session of its own for each ask."""
 
     def test_the_proof_waits_on_the_stored_facts_and_says_which_one_is_missing(self):
         script = SCRIPT.read_text()

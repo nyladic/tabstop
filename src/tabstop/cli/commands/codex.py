@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from tabstop.cli import codex_trust, emit
+from tabstop.cli import codex_trust, emit, plugins
 from tabstop.cli.output import screen_width, styler
 from tabstop.cli.settings import read_settings, without_ours, write_settings
 from tabstop.core import textclean
@@ -24,25 +24,35 @@ HOOKS_SAID = {
 }
 
 
+PLUGIN_HOOKS = "run by the Tabstop plugin in Codex, none written to hooks.json"
+
+
 def hooks_file(home: str) -> Path:
     """Codex's user hooks file, `$CODEX_HOME/hooks.json` (learn.chatgpt.com/docs/hooks)."""
     return paths.refuse_real_codex(Path(home) / "hooks.json")
 
 
-def write_hooks(home: str) -> Path:
+def write_hooks(home: str, by_plugin: bool = False) -> Path:
     """Add Tabstop's three hooks to the Codex home's hooks.json, keeping every other hook and key,
-    and replacing an older Tabstop path. Returns the file."""
+    and replacing an older Tabstop path. With `by_plugin` the Codex plugin runs the hooks, so none
+    are added and an earlier copy of ours is taken out. Returns the file."""
     path = hooks_file(home)
     retry = "tabstop install --codex"
     settings = read_settings(path, retry)
     hooks = without_ours(settings.get("hooks", {}))
-    for event, command, seconds in HOOKS:
+    for event, command, seconds in () if by_plugin else HOOKS:
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
         )
-    settings["hooks"] = hooks
-    write_settings(path, settings, None, retry)
+    if hooks or settings.get("hooks") == {}:  # not left behind empty, unless it was the owner's
+        settings["hooks"] = hooks
+    else:
+        settings.pop("hooks", None)
+    if settings:
+        write_settings(path, settings, None, retry)
+    elif path.exists():
+        path.unlink()  # it held only our hooks
     return path
 
 
@@ -119,10 +129,11 @@ def install_codex(folder_too: bool = False) -> None:
     from tabstop.ingest import codex
 
     home = codex.default_home()
+    by_plugin = plugins.codex_plugin_on()  # the plugin is the one source of hooks when it is on
     db = connection.connect()
     try:
         file = write_hooks(
-            os.path.realpath(home)
+            os.path.realpath(home), by_plugin
         )  # before consent, so a refused file turns nothing on
         codex.register_home(db, home)
         home = os.path.realpath(home)
@@ -131,15 +142,19 @@ def install_codex(folder_too: bool = False) -> None:
     shown = text.printable(text.tilde(str(file)))
     # Codex runs a hook only once trusted. Install shows Tabstop's three hooks and asks, as /hooks
     # does, and records trust for those and no other hook only when the person says yes.
-    trusted = trusted_after_asking(home)
+    trusted = not by_plugin and trusted_after_asking(home)
     items = [
         ("home", text.printable(text.tilde(home))),
         ("reads", "Codex's session list and, from your chosen projects, their sessions"),
-        ("hooks", f"{shown}, trusted in Codex for Tabstop's three hooks only")
+        ("hooks", PLUGIN_HOOKS)
+        if by_plugin
+        else ("hooks", f"{shown}, trusted in Codex for Tabstop's three hooks only")
         if trusted
         else ("hooks", f"{shown}, written but not trusted by Codex yet"),
     ]
-    if not trusted:
+    if by_plugin:
+        items.append(("trust", "In Codex, run /hooks and trust the plugin's three hooks."))
+    elif not trusted:
         items.append(("trust", codex_trust.ONE_LINE))
     if not folder_too:  # a folder turned on in the same command is already chosen
         items.append(("next", "choose projects with tabstop install <folder>"))

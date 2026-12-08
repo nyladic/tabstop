@@ -31,6 +31,25 @@ ceiling = os.environ.get("GIT_CEILING_DIRECTORIES")
 print(os.environ["TABSTOP_TEST_SANDBOX"], home, tmp, repos, ceiling)
 """
 
+PLANTED = """
+import os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import clock
+sys.path.insert(0, sys.argv[2])
+from tabstop.core import gitrun
+root = os.path.join(sys.argv[3], "sandbox")  # under a folder with a planted repository
+os.makedirs(root)
+os.environ["GIT_CEILING_DIRECTORIES"] = clock.git_ceilings(root, os.environ["HOME"])
+shown = subprocess.run(
+    ["git", "rev-parse", "--show-toplevel"],
+    cwd=root,
+    capture_output=True,
+    text=True,
+    env=gitrun.clean_environment(),  # as the product runs git
+)
+print(shown.returncode, gitrun.owns_repository(root), os.environ["GIT_CEILING_DIRECTORIES"])
+"""
+
 
 class HostileEnvironment(unittest.TestCase):
     def setUp(self):
@@ -68,6 +87,18 @@ class HostileEnvironment(unittest.TestCase):
 
         self.assertFalse(tmp.startswith(os.path.realpath(self.env["HOME"]) + os.sep))
         self.assertIn(os.path.dirname(root), ceiling.split(os.pathsep))
+
+    def test_a_repository_planted_directly_above_a_test_root_is_not_found(self):
+        stray = Path(self.base) / "stray"  # stands for a /tmp/.git made while the suite runs
+        stray.mkdir()
+        subprocess.run(
+            ["git", "init", "-q", str(stray)], check=True, env={**os.environ, "HOME": self.base}
+        )
+        done = self.run_python("-c", PLANTED, str(HERE), str(HERE.parent / "src"), str(stray))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        code, owned, _ceilings = done.stdout.split(maxsplit=2)
+        self.assertNotEqual(code, "0")
+        self.assertEqual(owned, "False")
 
     def test_a_sample_of_the_suite_passes_there(self):
         done = self.run_python(
