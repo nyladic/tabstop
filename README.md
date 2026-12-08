@@ -77,7 +77,7 @@ Move a project in one encrypted file, with no network. Run `pip install 'tabstop
 ## Status and limits
 
 1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. Codex needs `tabstop install --codex`, then run `/hooks` in Codex to trust the hooks. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
+2. `tabstop install --codex` also trusts Tabstop's three hooks in Codex, which skips hooks you have not trusted. Codex's rollout format is not a stable interface, so an update can break its reading.
 3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
 4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
 

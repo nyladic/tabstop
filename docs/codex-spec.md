@@ -1,6 +1,6 @@
 # Codex spec
 
-What Tabstop does for Codex CLI, the choices behind it, and the check and test that holds each claim. Status is draft, for 0.5.0.
+What Tabstop does for Codex CLI, the choices behind it, and the check and test that holds each claim. Status is final, for 0.5.0, checked live on 8 December 2026.
 
 ## Facts from the official docs
 
@@ -10,10 +10,10 @@ Read on 8 December 2026 at learn.chatgpt.com/docs (developers.openai.com/codex r
 2. The events include SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop. Every command hook gets `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model` and, during a turn, `permission_mode`. SessionStart adds `source`, UserPromptSubmit adds `turn_id` and `prompt`, Stop adds `turn_id`, `stop_hook_active` and `last_assistant_message` (hooks).
 3. SessionStart and UserPromptSubmit take `hookSpecificOutput.additionalContext`, the same form Claude Code reads. Plain stdout is added as context for those two and ignored for Stop. Timeouts are in seconds (hooks).
 4. PostToolUse names the tool and gives `tool_input.command` for Bash and apply_patch. The docs give no schema for `tool_response` for those tools, so it carries no documented exit code. The docs say the transcript format is not a stable interface (hooks).
-5. A hook that is not managed runs only after the person reviews and trusts it with `/hooks`, and a changed hook needs a new review. `--dangerously-bypass-hook-trust` runs enabled hooks without it. Run here, `codex exec` with no flag ran no hook and printed no message, and with the flag it ran the SessionStart and UserPromptSubmit hooks (checked, not documented for exec).
+5. A hook that is not managed runs only after the person reviews and trusts it with `/hooks`, and "Codex records trust against the hook's current hash", so a changed hook needs a new review. `--dangerously-bypass-hook-trust` runs enabled hooks without it. The docs do not say where trust is stored or how to record it from a command. Run here, `codex exec` with no flag ran no hook and printed no message (checked, not documented for exec). See "Hook trust" below.
 6. A plugin can ship `hooks/hooks.json`, and an optional `.codex-plugin/plugin.json` is a compatibility manifest. The marketplace file is `.agents/plugins/marketplace.json`, and `.claude-plugin/marketplace.json` is read as a legacy location. Plugin hooks need the same trust review. Plugin hook commands get `PLUGIN_ROOT` and also `CLAUDE_PLUGIN_ROOT` (plugins/build, hooks).
 7. Checked here, the existing Claude plugin folder installed in Codex with `codex plugin marketplace add` and `codex plugin add tabstop@tabstop`, and its three hooks ran from the plugin cache. `codex plugin remove` and `codex plugin marketplace remove` took it out again.
-8. Codex writes a rollout file per session. Its protocol defines the event records `exec_command_end` (call_id, command as an argument list, cwd, aggregated_output, exit_code, status, source) and `patch_apply_end` (call_id, success, status, changes by path, each with a type of add, delete or update). Source is codex-rs/protocol in the Codex repository on GitHub. The docs do not promise this file format.
+8. Codex writes a rollout file per session. Its protocol defines the event records `exec_command_end` (call_id, command as an argument list, cwd, aggregated_output, exit_code, status, source) and `patch_apply_end` (call_id, success, status, changes by path, each with a type of add, delete or update). Source is codex-rs/protocol in the Codex repository on GitHub. The docs do not promise this file format. Checked live, codex-cli 0.159.1 writes neither of those two. It writes `event_msg` records of type `item_completed` whose item is a `CommandExecution` or a `FileChange` (see "Live check"), and both shapes are read.
 
 ## Prior art
 
@@ -27,6 +27,25 @@ Claude Code hands a hook the same fields under the same event names, so the lowe
 4. `ingest/codextools.py` makes the same work, test-call, edit and commit records a Claude transcript gives, from `exec_command_end` and `patch_apply_end`, and `store/codex_store.py` stores them for a main thread and, under its own run and agent id, for a sub-agent thread.
 5. `tabstop install --codex` adds the three hooks to `$CODEX_HOME/hooks.json`, and `tabstop uninstall --codex` removes only those, deleting the file when nothing else was in it.
 6. `.agents/plugins/marketplace.json` and `plugin/.codex-plugin/plugin.json` make `codex plugin marketplace add nyladic/tabstop` work from the same repository and the same `plugin/` folder.
+
+## Hook trust
+
+Question: is there a supported way for `tabstop install --codex`, run by the person at their own terminal, to record Codex's trust for Tabstop's hooks and nothing else, and for uninstall to remove it? Yes, found in this order.
+
+1. The docs (learn.chatgpt.com/docs/hooks) describe the review in `/hooks` and the flag `--dangerously-bypass-hook-trust`, and say trust is recorded against the hook's current hash. They give no config key.
+2. The Codex binary, codex-cli 0.159.1, holds the key `hooks.state."<key>".trusted_hash`, a `HookStateToml` type in its config schema, and a TUI message `config/batchWrite failed while updating hook trust`. So `/hooks` records trust as a table in `$CODEX_HOME/config.toml`, written through the app-server.
+3. The app-server protocol (`codex app-server generate-json-schema`) has `hooks/list`, which returns for each hook its `key`, `currentHash`, `trustStatus` (`managed`, `untrusted`, `trusted` or `modified`), `source`, `sourcePath` and `command`, and `config/batchWrite`, which takes edits of a key path with `upsert` or `replace` and a value.
+4. Prior art on this machine: `devtool doctor codex` reads the same `hooks/list` from a started `codex app-server` and says "devtool does not grant trust itself". It checks and never writes. Tabstop's install is the person's own command, so it writes the one thing `/hooks` would, and for Tabstop's hooks only.
+
+What `tabstop install --codex` does, in `src/tabstop/cli/codex_trust.py`:
+
+1. Writes `hooks.json` as before, then starts `codex app-server` with `CODEX_HOME` set to that home, asks `hooks/list`, and keeps only a hook from that home's `hooks.json` whose command is exactly one of the three lines install wrote.
+2. For each of those not yet trusted, sends `config/batchWrite` with `hooks.state."<key>".trusted_hash` set to the `currentHash` Codex itself reported. The hash is never computed by Tabstop, so a change in how Codex hashes cannot make a wrong entry.
+3. Prints `trusted in Codex for Tabstop's three hooks only`. If Codex is not on the path, does not answer in 10 seconds or refuses, it changes nothing and prints `not trusted by Codex yet` and the one step `In Codex, run /hooks and trust Tabstop's three hooks.`
+4. `tabstop uninstall --codex` lists the hooks first, removes the `hooks.state` table of each hook with Tabstop's mark by a `replace` with null, removes `config.toml` only if that left it empty, then removes the hooks from `hooks.json`.
+5. `tabstop folders`, and its `--json` `trust` key, show `trusted`, `not trusted yet` (also for a hook changed since) or `not checked`, so a skipped hook is never silent. This is a slower start, about 0.2 seconds, so it is not on the status screen.
+
+Tests: `tests/test_codex_trust.py`, with a stand-in app-server in the protocol's shape (`tests/codexappfake.py`) and one test on the real codex in a scratch home when it is on the path.
 
 ## Case table
 
@@ -68,6 +87,12 @@ Each row is a test in `tests/test_codex_hooks.py`.
 | Edit then pass then edit | `check` says unrun, ok, then stale |
 | Command output | Not stored beyond the failing names |
 | Install | Three hooks, mode 0600, timeouts 15, 5 and 5, home registered |
+| Install, with Codex answering | Exactly our three hooks trusted, another hook in the file left untrusted, twice gives three entries |
+| Install, Codex missing, refusing or silent | Hooks written, nothing trusted, the one step printed, `folders` says `not checked` |
+| Hook changed after trust | `not trusted yet` |
+| A hook with our mark that is not a line install wrote | Never trusted |
+| Uninstall | Only our trust entries removed, another hook's kept, an emptied `config.toml` removed, one with other settings kept |
+| Live `CommandExecution` or `FileChange` record (`tests/test_codex_real_format.py`, from a real rollout) | Test runs passed, failed and passed, five edits by path, the `file:` folder read, a failed change a failed edit, no exit code or a person's command nothing, a commit's sha recorded |
 | Install twice, with other hooks and keys | One copy of ours, the rest kept |
 | Uninstall | Only our hooks removed, an empty event the owner had stays |
 | Uninstall with no file, or none of ours | Nothing changes |
@@ -90,10 +115,38 @@ A feature ships with Claude Code and Codex support, or with a platform limit pro
 
 Platform limits, documented with the official page:
 
-1. Codex runs a hook only after the person trusts it with `/hooks`, and `codex exec` skips an untrusted hook silently (learn.chatgpt.com/docs/hooks).
-2. The rollout format is not a stable interface (learn.chatgpt.com/docs/hooks). A record Tabstop does not recognise is skipped, and the fixtures are written by hand from the documented protocol.
+1. Codex runs a hook only after the person trusts it, and `codex exec` skips an untrusted hook silently (learn.chatgpt.com/docs/hooks). This is no longer a limit for a person who runs `tabstop install --codex` with Codex on the path, which records the trust (see "Hook trust"). Otherwise the one step is printed and `tabstop folders` says so.
+2. The rollout format is not a stable interface (learn.chatgpt.com/docs/hooks). A record Tabstop does not recognise is skipped. The `item_completed` shape is held by a redacted fixture of a real codex-cli 0.159.1 session, and the older protocol shape by hand-written fixtures.
 3. Codex has no output style, so `--status-style` is not offered for Codex. The start card carries the note instruction.
 4. Plugin hooks are for plugins installed by hand, not Codex's public directory (learn.chatgpt.com/docs/plugins/build).
+
+## Live check
+
+Run on 8 December 2026 with codex-cli 0.159.1 and Claude Code 2.1.339, each on a scratch toy git repository with a scratch store, a scratch `CODEX_HOME` holding a copy of only the login file, and a scratch Claude config for the plugin commands. Nothing was written to `~/.claude`, `~/.codex` or `~/.codex-plus`, and the scratch homes and the copied login were deleted afterwards. Claude Code's own session record for the toy folder stays in its `~/.claude/projects`, as any run leaves one.
+
+| Feature | Claude Code | Codex |
+| --- | --- | --- |
+| Session start card | Fresh start: `Tabstop has no notes yet for repoc`. Resume: `From Tabstop for repoc ... rule/now/decided ...` with the first turn's notes. The plugin and settings hooks both ran and one stayed silent | Fresh start: `Tabstop has no notes yet for repox`. Resume: the card with the earlier notes and a note added from outside, recorded in the rollout as a developer message |
+| Per-prompt delta | Printed on the third prompt: `IDs of the notes you just wrote, to use with was:` and the three notes | The hook ran each turn. A resume starts with a card that already holds the notes, so nothing was left for the delta. A captured real hook input run through the hook printed the same `IDs of the notes you just wrote` text. A probe hook showed Codex stores a UserPromptSubmit answer as a developer message |
+| Stop catch-up | Notes written with `tabstop now:` and `tabstop decided:` were stored and showed in the next card and in `status` | Same, notes from the final message were stored and shown in the next card |
+| `tabstop status` | `stopped today`, `changes 1 file not committed`, the now note, Decided, Needs you | Same shape, with `30 messages from Codex sessions` |
+| `tabstop check` | `not run since 1 file changed (calc.py)`, then after a run `passed after the last edit` | Before the fix `No edits are recorded` (finding below). After it `passed after the last edit at 07:43` |
+| `tabstop agents` | One main run, `edits 4`, the commit `2c4736a` known, `tests older than the last edit`, then `passed` | One Codex run, `edits 5` and `tests passed` once the fix was in, and the toy's uncommitted files listed |
+| Hooks and plugin | `claude plugin marketplace add`, `install`, `list` (version 0.5.0), `uninstall` all worked in a scratch config | `codex plugin marketplace add`, `plugin add`, `plugin list`, `plugin remove`, `marketplace remove` all worked in a scratch home |
+| Hook trust | Not needed | `install --codex` trusted the three hooks, the hooks ran, `folders` said `trusted in Codex`, `uninstall --codex` removed the three entries and `hooks.json`, and Codex's own `projects` entry stayed. With codex off the path, install printed the one step |
+| Export and import to a second scratch home | 8 notes moved, the start card's note lines equal, only the working tree and the local `Prompts sent by scripts` line differ | 10 notes moved, same result |
+
+Findings, each fixed:
+
+1. Codex 0.159.1 writes `item_completed` records with a `CommandExecution` or `FileChange` item, not the protocol's `exec_command_end` and `patch_apply_end`, and the folder is a `file:` URI. Tabstop read neither, so `check` said `No edits are recorded` and `agents` had no edits or tests. `ingest/codextools.py` now reads both shapes, with a redacted fixture of the real rollout in `tests/fixtures/codex-0.159.1-rollout.jsonl`, and a `file:` URI is read as a folder.
+2. `scripts/prove-continuity.sh` asked for a start card twice with one session id, which a hook now answers once, so it saw nothing. It now uses a new session id for each ask.
+3. A stray edit in an old commit changed the `check` error test to a sentence the program never prints. The test says what the program says again.
+
+Not proven live:
+
+1. A commit run by the Codex agent. The `workspace-write` sandbox of codex-cli 0.159.1 makes `.git` read-only, so `git commit` failed in the agent, and a wider sandbox was not used. The commit shape is held by a test that gives a real `CommandExecution` record a commit command and output. The toy was committed by hand, and `agents` showed the commit.
+2. A hook delta that carries a peer's note in the middle of one Codex turn, because `codex exec` has one prompt per run.
+3. The prompt shown in `agents` reads `(no prompt recorded)` for both tools, because a prompt sent by `claude -p` or `codex exec` is a script's, not typed by a person, as the card says.
 
 ## Limits
 
