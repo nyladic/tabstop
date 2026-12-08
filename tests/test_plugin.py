@@ -421,6 +421,20 @@ class Plugin(CliTest):
         self.assertEqual(other.read_bytes(), before)
         self.assertNotIn("tabstop-hook", (inside / ".claude" / "settings.local.json").read_text())
 
+    def test_the_duplicate_warning_names_the_folder_that_holds_the_hook_and_its_command_works(self):
+        folder, inside = self.repository_with_a_subfolder()
+        self.run_tabstop("install", str(folder), tty=True)  # the hook is in the root's local file
+        self.session("deep", cwd=str(inside)).ai("tabstop decided: use sqlite")
+        self.run_tabstop("read")
+        self.fake_claude(self.plugin_listing())
+        warned = " ".join(self.run_tabstop("status", cwd=inside).stderr.split())
+        self.assertIn(f"tabstop uninstall --hooks-only {os.path.realpath(folder)}.", warned)
+        self.assertNotIn(f"hooks-only {os.path.realpath(inside)}", warned)
+        done = self.run_tabstop("uninstall", "--hooks-only", str(folder), stdin="y\n", tty=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        again = " ".join(self.run_tabstop("status", cwd=inside).stderr.split())
+        self.assertNotIn("beside the plugin", again)
+
     def test_status_in_a_subfolder_with_its_own_hooks_warns_about_the_duplicate(self):
         folder, inside = self.repository_with_a_subfolder()
         self.run_tabstop("install", str(inside), tty=True)  # hooks in a/b/.claude, the plugin off

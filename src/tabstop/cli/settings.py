@@ -253,7 +253,8 @@ def stale_hook_warning(folder: str | None) -> str:
         if path == settings_path(None):
             fix = "tabstop uninstall --hooks-only --global"
         else:
-            fix = f"tabstop uninstall --hooks-only {command_path(os.path.realpath(folder or ''))}"
+            holder = str(path.parent.parent)  # the folder whose settings file holds the hook
+            fix = f"tabstop uninstall --hooks-only {command_path(holder)}"
         lines.append(
             f"{shown} runs Tabstop hooks beside the plugin or another Tabstop, so a call can "
             f"answer twice. To remove them, run {fix}."
