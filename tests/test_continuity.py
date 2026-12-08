@@ -5,6 +5,10 @@ always counts where it is made, a received time is kept in UTC, and a file that 
 so every time. The proof is scripts/prove-continuity.sh, run here as a child: two scratch homes, the
 real commands and hooks, byte for byte, and it must fail when a step is skipped."""
 
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
 import os
 import shutil
 import sqlite3

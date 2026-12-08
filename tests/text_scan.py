@@ -55,6 +55,8 @@ MACHINE_COLUMNS = {
         "origin_session",
         "received_at",
         "state",
+        "accepted_ref",
+        "via_device",
     ),
     "peer_todos": ("id", "origin_device", "received_at"),
     "todos": ("id", "project", "who", "added_at", "touched_at", "done_at"),

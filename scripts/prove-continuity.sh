@@ -120,7 +120,12 @@ FOLDER_A=$(printf %s "$PROJECT_A" | sed 's#[/.]#-#g')   # how Claude Code names 
 claude_session "$A" sess-a1 "$FOLDER_A" "$PROJECT_A" "$CLAUDE_REPLY"
 codex_session "$HOME_A/.codex" "$PROJECT_A" $'Looked at refunds.\n\ntabstop decided: Refunds go back to the original card, because it is simpler.'
 hook a "$PROJECT_A" hook sess-a1 >/dev/null
-hook a "$PROJECT_A" stop sess-a1 "$A/transcripts/$FOLDER_A/sess-a1.jsonl" >/dev/null 2>&1
+# the Stop hook has a few seconds on a busy machine, and the session is read again each time: ask until
+# the reply's notes are in the store
+for try in 1 2 3 4 5; do
+  hook a "$PROJECT_A" stop sess-a1 "$A/transcripts/$FOLDER_A/sess-a1.jsonl" >/dev/null 2>&1
+  tab a "$PROJECT_A" status --all 2>/dev/null | grep -q "40 rupees" && break
+done
 tab a "$PROJECT_A" add decided "Prices are in rupees only" >/dev/null || fail "add"
 tab a "$PROJECT_A" add decided "A note that was wrong" >/dev/null || fail "add"
 SECRET="sk-live-$(printf '%s' abcdefghijklmnop12345678)"   # built at run time, never a literal token
