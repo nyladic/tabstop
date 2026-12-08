@@ -2,22 +2,18 @@
 
 A folder is matched by the path it means, not by how it was spelled: any case of `%XX`, a
 JSON-escaped slash (`\\/`) or `\\uXXXX`, a run of slashes, a path fastened to a one-letter flag
-(`-I/x`, `-C/x`), a `file://` link with any host, a name written composed or decomposed (NFC or
-NFD), and a link that leads into the folder. The text is read once into a decoded view that
+(`-I/x`, `-C/x`), a `file://` link with any host, and a name written composed or decomposed (NFC
+or NFD). The folders are the ones the caller lists, as typed and as resolved; a path that reaches a
+folder by some other link on disk is not looked for. The text is read once into a decoded view that
 remembers where each character began and ended in the raw text; the match is made on the view and
 the swap is made on the raw text, so everything outside a match stays exactly as written."""
 
-import os
 import re
 import unicodedata
 
 HEX = frozenset("0123456789abcdefABCDEF")
 START = r"(?:(?<![\w.~$/-])|(?<=(?<!\w)-[A-Za-z]))"  # a path starts here, a flag letter may precede
 AFTER = r"(?![\w-]|\.\w)"  # a folder ends where no more of a name follows
-_TOKEN = re.compile(r"/[^\s'\"<>()\[\]{}|^`\\,;]+")
-LOOK_AT = (
-    200  # absolute paths looked at for links, so one long note costs a bounded number of calls
-)
 
 
 def _hex2(text: str, at: int) -> bool:
@@ -108,39 +104,18 @@ def _names(folder: str) -> str:
     )
 
 
-def links_into(seen: str, folders: list[str]) -> set[str]:
-    """Spellings in `seen` that are not a folder's own name but lead into one of the folders, as
-    a link does. Only the first few absolute paths are asked of the filesystem."""
-    real = {os.path.realpath(one) for one in folders}
-    found: set[str] = set()
-    for count, token in enumerate(_TOKEN.finditer(seen)):
-        if count >= LOOK_AT:
-            break
-        parts = [part for part in token.group(0).split("/") if part]
-        for size in range(1, min(len(parts), 12) + 1):
-            prefix = "/" + "/".join(parts[:size])
-            if prefix in folders or prefix in found:
-                continue
-            try:
-                if os.path.realpath(prefix) in real:
-                    found.add(prefix)
-                    break
-            except (OSError, ValueError):
-                break
-    return found
-
-
 def swap(
     text: str,
     folders,
     replace: str,
     fold: bool = False,
-    resolve: bool = False,
     quoted: bool = True,
     spaced: bool = True,
 ) -> str:
     """`text` with every spelling of each folder written as `replace`. A `file://` link keeps its
-    scheme and loses its host. `fold` ignores case; `resolve` also takes links that lead in. With
+    scheme and loses its host. `fold` ignores case. Only the spellings of the folders given are
+    matched, as the caller computed them once (typed and resolved); the filesystem is never asked
+    whether some other path leads in, so a path that reaches a folder by an unlisted link stays. With
     `quoted` false a path just after a single quote is left to the caller, who keeps the quote, and
     with `spaced` false a folder followed by a space and a capital word is left to the caller too,
     since it may be the start of an account name that holds spaces."""
@@ -150,8 +125,6 @@ def swap(
     if not ordered:
         return text
     seen, starts, ends = view(text)
-    if resolve:
-        ordered = sorted({*ordered, *links_into(seen, ordered)}, key=len, reverse=True)
     names = "|".join(_names(one) for one in ordered)
     after = AFTER if spaced else AFTER[:-1] + r"|[ ][A-Z\u00c0-\u00de])"
     pattern = re.compile(

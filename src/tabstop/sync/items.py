@@ -47,7 +47,7 @@ def clean_text(text: str, folders=()) -> str:
     """Text as it may leave or enter: masked, the project's folders made one token, home paths
     removed, terminal controls removed. Cleaning twice changes nothing."""
     text = textclean.safe(text, lines=True)
-    text = pathmatch.swap(text, folders, FOLDER_TOKEN, sys.platform == "darwin", resolve=True)
+    text = pathmatch.swap(text, folders, FOLDER_TOKEN, sys.platform == "darwin")
     return textclean.home(secrets.mask(text))
 
 
