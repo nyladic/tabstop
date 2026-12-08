@@ -396,6 +396,31 @@ class Plugin(CliTest):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.local_settings(tree), {"model": "x"})
 
+    def test_status_in_a_subfolder_says_no_hooks_when_only_the_roots_shared_file_holds_them(self):
+        folder, inside = self.repository_with_a_subfolder()
+        self.fake_claude(self.plugin_listing(enabled=False))
+        self.run_tabstop("install", str(folder), tty=True)
+        local = folder / ".claude" / "settings.local.json"
+        (folder / ".claude" / "settings.json").write_text(local.read_text())
+        local.unlink()  # the root's shared file is not read by a session started below it
+        self.session("deep", cwd=str(inside)).ai("tabstop decided: use sqlite")
+        self.run_tabstop("read")
+        late = self.run_tabstop("status", cwd=inside)
+        said = " ".join((late.stdout + late.stderr).split())
+        self.assertIn("no hooks cover it", said)
+
+    def test_hooks_only_uninstall_leaves_another_folders_settings_byte_identical(self):
+        folder, inside = self.repository_with_a_subfolder()
+        self.fake_claude(self.plugin_listing(enabled=False))
+        self.run_tabstop("install", str(folder), tty=True)
+        self.run_tabstop("install", str(inside), tty=True)
+        other = folder / ".claude" / "settings.local.json"
+        before = other.read_bytes()
+        done = self.run_tabstop("uninstall", "--hooks-only", str(inside), stdin="y\n", tty=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(other.read_bytes(), before)
+        self.assertNotIn("tabstop-hook", (inside / ".claude" / "settings.local.json").read_text())
+
     def test_status_in_a_subfolder_with_its_own_hooks_warns_about_the_duplicate(self):
         folder, inside = self.repository_with_a_subfolder()
         self.run_tabstop("install", str(inside), tty=True)  # hooks in a/b/.claude, the plugin off

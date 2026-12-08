@@ -35,6 +35,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `tabstop status` checks hook coverage against the folder the session starts in, as its duplicate warning already did, so a hook only in the repository root's shared settings reads as no hooks for a subfolder. `tabstop uninstall --hooks-only FOLDER` changes only that folder's own settings files, as the reference says, not other folders of the project. The reason is that these decided from a different folder than the one they acted on.
 - Export swaps only the project's own folder spellings (root and linked worktrees, as typed and as resolved) and no longer asks the disk whether other paths lead in. A path that reaches the project by a link of your own stays as written. The reason is that the disk walk had caps, so a deep link was missed, and the promise could not be kept.
 - Install, status and `tabstop folders` read the settings files a Claude Code session really loads (the start folder's two files and the main checkout's local file). Install from a worktree no longer touches the main repository's settings, and status from a subfolder sees that folder's own hooks. The reason is that the project root was used for all of them.
 - When the plugin is off, `tabstop install --codex` says that the hooks are written as soon as it runs, and that a no leaves them written but not trusted, with the one step to trust them later. The reason is that the text read as if nothing was written before the answer.

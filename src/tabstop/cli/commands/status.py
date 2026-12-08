@@ -156,19 +156,20 @@ def status(
     if not as_json and where and (warning := stale_hook_warning(started)):
         emit.line(warning, file=emit.stderr())  # before the screen, which may end the command
     if not as_json and where:
-        for line in coverage_lines(db, where):
+        for line in coverage_lines(db, where, started):
             emit.line(line, file=emit.stderr())
     print_status(outcome)
 
 
-def coverage_lines(db, folder: str) -> list[str]:
+def coverage_lines(db, folder: str, started: str) -> list[str]:
     """What status says about hooks: a project that is on with none covering it, and two sources
-    in Codex. The one coverage function answers, and each tool is asked once."""
+    in Codex. The project says whether it is on, the session's folder `started` says which settings
+    files can cover it. The one coverage function answers, and each tool is asked once."""
     from tabstop.cli import coverage
     from tabstop.store import scope as store_scope
 
     on = bool(store_scope.scope_entries(db, folder))
-    return coverage.lines(folder, on, coverage.codex_homes_to_check(db))
+    return coverage.lines(started, on, coverage.codex_homes_to_check(db))
 
 
 def status_screen(db, project: str, now: datetime, options: tuple, ctx=None) -> str:

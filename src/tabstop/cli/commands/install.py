@@ -582,6 +582,9 @@ def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C9
     if folder:
         found_places, empty = uninstall_targets(folder)
         places = [*found_places]
+        if hooks_only:  # only the named folder's own files, never another folder of the project
+            places = [os.path.realpath(folder)]
+            empty = {one: events for one, events in empty.items() if one in places}
     else:
         places = [None]
         connection.connect().close()  # a store that cannot be opened is found before any change
