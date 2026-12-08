@@ -337,6 +337,42 @@ class RoutesRunWhatTheyName(unittest.TestCase):
             lint_routes.ROUTES = saved
 
 
+class UnreleasedChangelog(unittest.TestCase):
+    """`update changes` prints a released section as prose. The [Unreleased] section becomes one at
+    the release, so it is held to the same text rules before then."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def breaches(self, text: str) -> list[str]:
+        from tabstop.core import changelog
+
+        body = changelog.unreleased(text)
+        return prose_breaches("unreleased", changelog.plain(body, 80))
+
+    def test_the_unreleased_section_of_the_repository_is_plain_prose(self):
+        text = (self.ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(self.breaches(text), [])
+
+    def test_a_colon_inside_a_sentence_in_unreleased_fails(self):
+        text = "## [Unreleased]\n\n- It starts no timer: a hook stuck.\n\n## [0.4.0] - 2026-12-06\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_semicolon_in_unreleased_fails(self):
+        text = "## [Unreleased]\n\n- One thing; another thing.\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_reason_that_opens_with_why_passes(self):
+        text = "## [Unreleased]\n\n- It does a thing. Why: a person asked.\n"
+        self.assertEqual(self.breaches(text), [])
+
+    def test_a_bad_line_in_a_released_section_is_not_read_as_unreleased(self):
+        text = "## [Unreleased]\n\n- Fine.\n\n## [0.4.0] - 2026-12-06\n\n- Bad: line.\n"
+        self.assertEqual(self.breaches(text), [])
+
+    def test_no_unreleased_section_is_nothing_to_check(self):
+        self.assertEqual(self.breaches("## [0.4.0] - 2026-12-06\n\n- Bad: line.\n"), [])
+
+
 class LintCatchesMutants(unittest.TestCase):
     """Each mutant output must fail the check it targets."""
 

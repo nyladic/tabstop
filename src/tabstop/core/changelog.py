@@ -31,6 +31,16 @@ def sections(text: str) -> list[tuple[str, str, str]]:
     return out
 
 
+def unreleased(text: str) -> str:
+    """The body of the `## [Unreleased]` section, or "" when there is none."""
+    found = re.search(r"(?m)^## \[Unreleased\][ \t]*$", text)
+    if not found:
+        return ""
+    stop = re.search(r"(?m)^## ", text[found.end() :])
+    end = found.end() + stop.start() if stop else len(text)
+    return text[found.end() : end].strip("\n")
+
+
 def between(text: str, old: str, new: str) -> list[tuple[str, str, str]]:
     """The released sections after version `old`, up to and including version `new`."""
     return [s for s in sections(text) if key(old) < key(s[0]) <= key(new)]
