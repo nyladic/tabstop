@@ -62,12 +62,12 @@ class HostileEnvironment(unittest.TestCase):
     def test_the_run_gets_a_root_outside_home_and_outside_any_repository(self):
         done = self.run_python("-c", PROBE, str(HERE))
         self.assertEqual(done.returncode, 0, done.stderr)
-        root, home, tmp, _repos, ceiling = done.stdout.split(maxsplit=4)
-        self.assertTrue(home.startswith(root) and tmp.startswith(root))
+        root, _home, tmp, _repos, ceiling = done.stdout.split(maxsplit=4)
+        self.assertEqual(tmp, root)
         self.assertFalse(root.startswith(self.base + os.sep))
 
         self.assertFalse(tmp.startswith(os.path.realpath(self.env["HOME"]) + os.sep))
-        self.assertEqual(ceiling.strip(), os.path.dirname(root))
+        self.assertIn(os.path.dirname(root), ceiling.split(os.pathsep))
 
     def test_a_sample_of_the_suite_passes_there(self):
         done = self.run_python(

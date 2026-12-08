@@ -77,7 +77,7 @@ class Machine:
 
     def __init__(self, case: unittest.TestCase, name: str):
         self.name = name
-        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"ts-{name}-", dir="/tmp")))
+        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"ts-{name}-")))
         case.addCleanup(shutil.rmtree, self.dir, True)
         self.case = case
         self.root = self.dir / "projects"

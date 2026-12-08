@@ -43,11 +43,27 @@ def pin_noon() -> None:
 pin_noon()
 
 
+def short_folder(base: str) -> str:
+    """Make a new folder with a three-character name, because the suite's screens wrap at 80
+    columns and its paths sit on that edge. A name taken is not used, and another is tried."""
+    import secrets
+    import tempfile
+
+    for _ in range(200):
+        path = os.path.join(base, "t" + secrets.token_hex(2)[:3])
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            continue
+        return os.path.realpath(path)
+    return os.path.realpath(tempfile.mkdtemp(prefix="t", dir=base))
+
+
 def sandbox() -> None:
-    """Give the run one known root that the machine cannot spoil. The root holds a clean HOME and
-    a TMPDIR side by side, so a path in a test never prints as `~`, and it is not inside any git
-    repository, so a stray /tmp/.git or a HOME in a repo changes nothing. Git is told not to look
-    above the root's parent as well, for a base that cannot be chosen better. Worker processes
+    """Give the run one known root that the machine cannot spoil. The root is the TMPDIR, and a
+    clean HOME sits in another folder, so a path in a test never prints as `~`. Neither is inside
+    any git repository, so a stray /tmp/.git or a HOME in a repo changes nothing. Git is told not to
+    look above the root's parent as well, for a base that cannot be chosen better. Worker processes
     inherit the choice (TABSTOP_TEST_SANDBOX) and keep it."""
     import atexit
     import shutil
@@ -57,11 +73,12 @@ def sandbox() -> None:
         return
     home = os.path.realpath(os.path.expanduser("~"))
 
-    def clean(base: str) -> bool:
+    def clean(base: str, throwaway_ok: bool) -> bool:
         base = os.path.realpath(base)
         if base == home or base.startswith(home + os.sep):
             return False
-        if base == os.path.realpath("/tmp") or base.startswith(os.path.realpath("/tmp") + os.sep):
+        tmp = os.path.realpath("/tmp")
+        if not throwaway_ok and (base == tmp or base.startswith(tmp + os.sep)):
             return False  # the product reads /tmp as a throwaway place, and HOME is not one
         walk = base
         while True:
@@ -71,18 +88,23 @@ def sandbox() -> None:
                 return True
             walk = os.path.dirname(walk)
 
-    wanted = ["/var/tmp", "/dev/shm", os.environ.get("TMPDIR"), tempfile.gettempdir(), "/tmp"]
+    wanted = ["/tmp", "/var/tmp", "/dev/shm", os.environ.get("TMPDIR"), tempfile.gettempdir()]
     bases = [b for b in wanted if b and os.path.isdir(b) and os.access(b, os.W_OK)]
-    base = next((b for b in bases if clean(b)), bases[0] if bases else None)
-    root = os.path.realpath(tempfile.mkdtemp(prefix="tabstop-tests-", dir=base))
+    # Test folders go in the shortest clean base, because screens wrap at 80 columns. HOME goes
+    # in one that is not a temporary place, as a person's is not.
+    tmp_base = next((b for b in bases if clean(b, True)), bases[0] if bases else None)
+    home_base = next((b for b in bases if clean(b, False)), tmp_base)
+    root = short_folder(tmp_base)
+    fake_home = os.path.realpath(tempfile.mkdtemp(prefix="h", dir=home_base))
     atexit.register(shutil.rmtree, root, True)
-    for name in ("home", "tmp"):
-        os.mkdir(os.path.join(root, name))
+    atexit.register(shutil.rmtree, fake_home, True)
     os.environ.update(
         TABSTOP_TEST_SANDBOX=root,
-        HOME=os.path.join(root, "home"),
-        TMPDIR=os.path.join(root, "tmp"),
-        GIT_CEILING_DIRECTORIES=os.path.dirname(root),
+        HOME=fake_home,
+        TMPDIR=root,
+        GIT_CEILING_DIRECTORIES=os.pathsep.join(
+            dict.fromkeys([os.path.dirname(root), os.path.dirname(fake_home)])
+        ),
     )
     tempfile.tempdir = None  # the next gettempdir() reads the new TMPDIR
 

@@ -123,7 +123,7 @@ echo "checkout" >"$PROJECT_A/checkout.txt"
 git_in "$PROJECT_A" add checkout.txt && git_in "$PROJECT_A" commit -q -m "feat: checkout page" || fail "commit"
 tty_tab a "$PROJECT_A" y install --here --codex >/dev/null
 CLAUDE_REPLY=$'Wired the checkout page.\n\ntabstop now: Checkout page wired, payment step next.\ntabstop decided: The delivery fee is 40 rupees, because the owner asked for it.\ntabstop rule: Claude runs the tests before every commit.'
-FOLDER_A=$(printf %s "$PROJECT_A" | sed 's#[/.]#-#g')   # how Claude Code names a project folder
+FOLDER_A=$(printf %s "$PROJECT_A" | sed "s#[^A-Za-z0-9]#-#g")   # how Claude Code names a project folder
 claude_session "$A" sess-a1 "$FOLDER_A" "$PROJECT_A" "$CLAUDE_REPLY"
 codex_session "$HOME_A/.codex" "$PROJECT_A" $'Looked at refunds.\n\ntabstop decided: Refunds go back to the original card, because it is simpler.'
 hook a "$PROJECT_A" hook sess-a1 >/dev/null

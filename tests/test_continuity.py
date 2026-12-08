@@ -322,7 +322,7 @@ class AskingAgainNeedsANewSession(unittest.TestCase):
 )
 class TheProofScript(unittest.TestCase):
     def run_script(self, **env):
-        scratch = tempfile.mkdtemp(prefix="ts-prove-")
+        scratch = tempfile.mkdtemp(prefix="ts_prove.")
         self.addCleanup(shutil.rmtree, scratch, True)
         done = subprocess.run(
             ["bash", str(SCRIPT)],

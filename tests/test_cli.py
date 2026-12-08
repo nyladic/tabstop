@@ -64,7 +64,7 @@ def tool_path(folder, with_tabstop):
 
 def short_base() -> str | None:
     """A folder whose real path is short, so paths printed in screens stay on one line."""
-    return "/tmp" if os.path.isdir("/tmp") else None
+    return tempfile.gettempdir()  # the suite's own short root, never a shared /tmp
 
 
 class CliTest(unittest.TestCase):
@@ -358,7 +358,7 @@ class Install(CliTest):
         self.assertEqual(self.settings()["hooks"], {"SessionStart": [other]})
         listed = self.run_tabstop("folders").stdout
         self.assertIn(self.dir.name, listed)  # still on: only the hooks went
-        self.assertIn("tabstop uninstall", done.stdout)
+        self.assertIn("tabstop uninstall", " ".join(done.stdout.split()))
         again = self.run_tabstop(
             "uninstall", str(self.dir), tty=True
         )  # the full uninstall still works
