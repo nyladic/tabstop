@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from tabstop.cli import emit
+from tabstop.cli import codex_trust, emit
 from tabstop.cli.output import screen_width, show_json, styler
 from tabstop.cli.settings import settings_path
 from tabstop.core import jsontext, projects, textclean
@@ -103,7 +103,9 @@ def codex_homes(db) -> list[dict]:
     found = []
     for row in codex.consented_homes(db):
         file = Path(os.path.realpath(row["path"])) / "hooks.json"
-        found.append({"home": row["path"], "hooks": str(file) if has_our_hooks(file) else None})
+        ours = has_our_hooks(file)
+        trust = codex_trust.state(str(file.parent)) if ours else None
+        found.append({"home": row["path"], "hooks": str(file) if ours else None, "trust": trust})
     return found
 
 
@@ -126,6 +128,15 @@ def folders(as_json: bool, everything: bool = False) -> None:
         if every:
             text_ += "\n\n" + "\n".join(grid.wrapped(EVERY, screen_width()))
         emit.line(text_)
+
+
+def trust_said(trust: str) -> str:
+    """What Codex's trust for our hooks is, and the one step when they are not trusted."""
+    if trust == codex_trust.TRUSTED:
+        return "trusted in Codex"
+    if trust == codex_trust.NOT_YET:
+        return f"Codex hooks not trusted yet. {codex_trust.ONE_LINE}"
+    return "not checked, Codex did not answer"
 
 
 def screen(found: list[dict], everything: bool = False, codex: list[dict] | None = None) -> str:
@@ -154,6 +165,7 @@ def screen(found: list[dict], everything: bool = False, codex: list[dict] | None
         lines += lay.path_row("home", text.tilde(home["home"]), name=name)
         if home["hooks"]:
             lines += lay.path_row("hooks", text.tilde(home["hooks"]), name="")
+            lines += lay.row("trust", trust_said(home["trust"]), name="")
         else:
             lines += lay.row("hooks", "none of ours", name="")
     trees = sum(len(entry["worktrees"]) for entry in found)

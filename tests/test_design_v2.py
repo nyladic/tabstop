@@ -847,8 +847,11 @@ class Codex(InstallKit):
             line(
                 None,
                 "hooks",
-                "~/.codex/hooks.json, run /hooks in Codex to trust them",
+                "~/.codex/hooks.json, not trusted by Codex yet",
                 named=False,
+            ),
+            line(
+                None, "trust", "In Codex, run /hooks and trust Tabstop's three hooks.", named=False
             ),
             line(None, "next", "choose projects with tabstop install <folder>", named=False),
         ]
@@ -1269,7 +1272,9 @@ class FoldersMore(InstallKit):
 
     def test_json_on_an_empty_store(self):
         self.no_global()
-        self.assertEqual(self.data("folders"), {"version": 1, "everything": False, "folders": [], "codex": []})
+        self.assertEqual(
+            self.data("folders"), {"version": 1, "everything": False, "folders": [], "codex": []}
+        )
 
     def test_a_long_path_is_never_wrapped(self):
         folder = self.folder("a-project-folder-with-a-rather-long-name-for-sixty-columns")

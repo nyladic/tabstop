@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from tabstop.cli import emit
+from tabstop.cli import codex_trust, emit
 from tabstop.cli.output import screen_width, styler
 from tabstop.cli.settings import read_settings, without_ours, write_settings
 from tabstop.core import textclean
@@ -85,11 +85,19 @@ def install_codex(folder_too: bool = False) -> None:
         home = os.path.realpath(home)
     finally:
         db.close()
+    shown = text.printable(text.tilde(str(file)))
+    # Codex runs a hook only once trusted. Install is your own command at your own terminal, so
+    # it records that trust for Tabstop's three hooks, as /hooks would, and for no other hook.
+    trusted = codex_trust.trust(home) == codex_trust.TRUSTED
     items = [
         ("home", text.printable(text.tilde(home))),
         ("reads", "Codex's session list and, from your chosen projects, their sessions"),
-        ("hooks", f"{text.printable(text.tilde(str(file)))}, run /hooks in Codex to trust them"),
+        ("hooks", f"{shown}, trusted in Codex for Tabstop's three hooks only")
+        if trusted
+        else ("hooks", f"{shown}, not trusted by Codex yet"),
     ]
+    if not trusted:
+        items.append(("trust", codex_trust.ONE_LINE))
     if not folder_too:  # a folder turned on in the same command is already chosen
         items.append(("next", "choose projects with tabstop install <folder>"))
     closing = "To turn it off, run tabstop uninstall --codex."
@@ -112,6 +120,7 @@ def uninstall_codex() -> None:
             codex.unregister_home(
                 db, home
             )  # first, so a hooks file that fails never keeps reading on
+        codex_trust.untrust(os.path.realpath(home))  # while hooks.json still names the hooks
         try:
             removed: bool | None = remove_hooks(os.path.realpath(home))
         except SystemExit:  # the file could not be read, and read_settings has said so

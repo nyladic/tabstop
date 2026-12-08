@@ -198,6 +198,10 @@ class CodexCase(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
+        # no hook trust is asked of a real Codex from a test that is not about trust
+        no_codex = mock.patch("tabstop.cli.codex_trust.binary", lambda: None)
+        no_codex.start()
+        self.addCleanup(no_codex.stop)
         self.db = connection.connect(self.tmp / "t.db")
         self.addCleanup(self.db.close)
         self.work = self.tmp / "work" / "alpha"
