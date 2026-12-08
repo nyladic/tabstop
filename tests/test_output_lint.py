@@ -337,6 +337,16 @@ class RoutesRunWhatTheyName(unittest.TestCase):
             lint_routes.ROUTES = saved
 
 
+def unreleased(text: str) -> str:
+    """The body of the `## [Unreleased]` section, or "" when there is none."""
+    found = re.search(r"(?m)^## \[Unreleased\][ \t]*$", text)
+    if not found:
+        return ""
+    stop = re.search(r"(?m)^## ", text[found.end() :])
+    end = found.end() + stop.start() if stop else len(text)
+    return text[found.end() : end].strip("\n")
+
+
 class UnreleasedChangelog(unittest.TestCase):
     """`update changes` prints a released section as prose. The [Unreleased] section becomes one at
     the release, so it is held to the same text rules before then."""
@@ -346,7 +356,7 @@ class UnreleasedChangelog(unittest.TestCase):
     def breaches(self, text: str) -> list[str]:
         from tabstop.core import changelog
 
-        body = changelog.unreleased(text)
+        body = unreleased(text)
         return prose_breaches("unreleased", changelog.plain(body, 80))
 
     def test_the_unreleased_section_of_the_repository_is_plain_prose(self):
@@ -361,8 +371,12 @@ class UnreleasedChangelog(unittest.TestCase):
         text = "## [Unreleased]\n\n- One thing; another thing.\n"
         self.assertEqual(len(self.breaches(text)), 1)
 
-    def test_a_reason_that_opens_with_why_passes(self):
+    def test_a_why_label_in_unreleased_fails(self):
         text = "## [Unreleased]\n\n- It does a thing. Why: a person asked.\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_reason_in_words_passes(self):
+        text = "## [Unreleased]\n\n- It does a thing. The reason is that a person asked.\n"
         self.assertEqual(self.breaches(text), [])
 
     def test_a_bad_line_in_a_released_section_is_not_read_as_unreleased(self):

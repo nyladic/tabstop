@@ -57,8 +57,8 @@ def talk(home: str, calls: list[tuple[str, dict]]) -> list[dict]:
             env=env,
             cwd=home if os.path.isdir(home) else None,
         )
-    except OSError as problem:
-        raise Unavailable("codex could not be started") from problem
+    except OSError:
+        raise Unavailable("codex could not be started") from None
     try:
         return exchange(process, calls)
     finally:
@@ -92,8 +92,8 @@ def exchange(process: subprocess.Popen, calls: list[tuple[str, dict]]) -> list[d
         first, _, pending = pending.partition(b"\n")
         try:
             data = json.loads(first)
-        except ValueError as problem:
-            raise Unavailable("codex sent something that is not JSON") from problem
+        except ValueError:
+            raise Unavailable("codex sent something that is not JSON") from None
         return data if isinstance(data, dict) else {}
 
     def ask(number: int, method: str, params: dict) -> dict:
@@ -101,8 +101,8 @@ def exchange(process: subprocess.Popen, calls: list[tuple[str, dict]]) -> list[d
         try:
             stdin.write((json.dumps(message) + "\n").encode())
             stdin.flush()
-        except OSError as problem:
-            raise Unavailable("codex closed its input") from problem
+        except OSError:
+            raise Unavailable("codex closed its input") from None
         while True:
             answer = line()
             if answer.get("id") == number:
