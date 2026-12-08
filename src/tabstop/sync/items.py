@@ -8,12 +8,11 @@ inodes, folders and paths, problem details, test commands, agent tasks."""
 
 import hashlib
 import os
-import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from tabstop.core import projects, secrets, textclean
+from tabstop.core import pathmatch, projects, secrets, textclean
 from tabstop.store import refs, todos
 from tabstop.store.states import action_states, erased_refs, winners
 from tabstop.sync.device import Device
@@ -44,132 +43,28 @@ def project_folders(root: str) -> list[str]:
     return sorted((one for one in found if len(one) > 1), key=len, reverse=True)
 
 
-AFTER = re.compile(r"(?![\w-]|\.\w)")  # a folder ends where no more of a name follows
-HEX = frozenset("0123456789abcdefABCDEF")
-
-
-def _decoded(text: str, start: int, count: int) -> list[tuple[str, int]]:
-    """The characters of a file URL path from `start` as they decode, each with where its raw text
-    ends. `%XX` is read in any case, whether it escapes a letter or a byte of a longer character,
-    and a run of them is decoded together. Nothing else is changed."""
-    out: list[tuple[str, int]] = []
-    i = start
-    while i < len(text) and len(out) < count:
-        if text[i] == "%" and text[i + 1 : i + 3] and set(text[i + 1 : i + 3]) <= HEX:
-            j, raw = i, bytearray()
-            while (
-                text[j : j + 1] == "%"
-                and len(text[j + 1 : j + 3]) == 2
-                and set(text[j + 1 : j + 3]) <= HEX
-            ):
-                raw.append(int(text[j + 1 : j + 3], 16))
-                j += 3
-            out += [(char, j) for char in raw.decode("utf-8", "replace")]
-            i = j
-        else:
-            out.append((text[i], i + 1))
-            i += 1
-    return out
-
-
-def _swap_file_urls(text: str, folders: list[str], fold: bool) -> str:
-    """Each `file://` link whose path decodes to a project folder, with the folder made the token
-    and any host dropped. The link is matched by the path it means, not by how it is spelled."""
-    out, last = [], 0
-    for found in re.finditer(r"(?i:file)://[^/\s]*", text):
-        if found.start() < last:
-            continue
-        units = _decoded(text, found.end(), max(len(one) for one in folders) * 3 + 16)
-        for folder in folders:
-            end = _match(units, folder, fold)
-            if end is None:
-                continue
-            rest = "".join(char for char, _ in units[_taken(units, end) :][:2])
-            if AFTER.match(rest):
-                out += [
-                    text[last : found.start()],
-                    text[found.start() : found.start() + 7],
-                    FOLDER_TOKEN,
-                ]
-                last = end
-                break
-    out.append(text[last:])
-    return "".join(out)
-
-
-def _match(units: list[tuple[str, int]], folder: str, fold: bool) -> int | None:
-    """The raw end of the folder at the start of the decoded units, slash runs counting as one,
-    or None."""
-    i = 0
-    end = 0
-    for char in folder:
-        if char == "/":
-            if i >= len(units) or units[i][0] != "/":
-                return None
-            while i < len(units) and units[i][0] == "/":
-                end = units[i][1]
-                i += 1
-            continue
-        if i >= len(units):
-            return None
-        same = units[i][0].casefold() == char.casefold() if fold else units[i][0] == char
-        if not same:
-            return None
-        end = units[i][1]
-        i += 1
-    return end
-
-
-def _taken(units: list[tuple[str, int]], end: int) -> int:
-    return sum(1 for _, stop in units if stop <= end)
-
-
-def _json_variant(folder: str) -> str:
-    """The folder as a regular expression that also reads it JSON-escaped: `\\/` for a slash and
-    `\\uXXXX` for a character outside ASCII, the hex in either case."""
-    parts = []
-    for char in folder:
-        if char == "/":
-            parts.append(r"(?:/|\\/)")
-        elif ord(char) > 127 and ord(char) < 0x10000:
-            hexed = "".join(
-                f"[{d.lower()}{d.upper()}]" if d.isalpha() else d for d in f"{ord(char):04x}"
-            )
-            parts.append(rf"(?:{re.escape(char)}|\\u{hexed})")
-        else:
-            parts.append(re.escape(char))
-    return "".join(parts)
-
-
-def _folder_pattern(folders) -> re.Pattern | None:
-    spelled = {one.rstrip("/") for one in folders if len(one.rstrip("/")) > 1}
-    names = "|".join(_json_variant(one) for one in sorted(spelled, key=len, reverse=True))
-    # whole path components only: not inside a longer name before it, and not followed by more of a
-    # name, so /srv/shop2 and /srv/shop.git are other folders than /srv/shop. macOS folders match
-    # whatever their case, other systems keep case.
-    flags = re.IGNORECASE if sys.platform == "darwin" else 0
-    after = r"(?![\w-]|\.\w)"
-    return re.compile(rf"(?<![\w.~$/-])(?:{names}){after}", flags) if spelled else None
-
-
 def clean_text(text: str, folders=()) -> str:
     """Text as it may leave or enter: masked, the project's folders made one token, home paths
     removed, terminal controls removed. Cleaning twice changes nothing."""
     text = textclean.safe(text, lines=True)
-    ordered = sorted(
-        (one.rstrip("/") for one in folders if len(one.rstrip("/")) > 1), key=len, reverse=True
-    )
-    if ordered:
-        text = _swap_file_urls(text, ordered, sys.platform == "darwin")
-    pattern = _folder_pattern(ordered)
-    if pattern:
-        text = pattern.sub(FOLDER_TOKEN, text)
+    text = pathmatch.swap(text, folders, FOLDER_TOKEN, sys.platform == "darwin", resolve=True)
     return textclean.home(secrets.mask(text))
 
 
 def expand_folder(text: str, folder: str) -> str:
     """The token turned into the folder this machine runs the project in."""
-    return text.replace(FOLDER_TOKEN, folder) if folder else text
+    if not folder:
+        return text
+    escaped = "".join(
+        char if char.isascii() and (char.isalnum() or char in "-._~/") else _escaped(char)
+        for char in folder
+    )
+    return text.replace("file://" + FOLDER_TOKEN, "file://" + escaped).replace(FOLDER_TOKEN, folder)
+
+
+def _escaped(char: str) -> str:
+    """One character as the `%XX` of its bytes, so a folder in a file link reads back whole."""
+    return "".join(f"%{byte:02X}" for byte in char.encode("utf-8", "surrogatepass"))
 
 
 def millis(moment: str) -> int:
