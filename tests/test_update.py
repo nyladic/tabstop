@@ -277,7 +277,7 @@ class Changes(unittest.TestCase):
         self.assertIn("holds no changelog", out.getvalue())
 
     def test_a_section_prints_as_wrapped_plain_prose(self):
-        body = "### Fixed\n\n- " + "word " * 30 + "Why: a reason; more."
+        body = "### Fixed\n\n- " + "word " * 30 + "The reason is that a reason."
         out = changelog.plain(body, 40)
         self.assertTrue(out.startswith("Fixed\n\n- word"))
         self.assertTrue(all(len(line) <= 40 for line in out.splitlines()))
