@@ -45,5 +45,5 @@ def parse_date(text: str) -> date:
     """The date in `text`, written only as YYYY-MM-DD, or ValueError. The shape is checked before
     parsing, because 3.10's date.fromisoformat takes only this form and 3.11 and later take more."""
     if not _DAY.fullmatch(text):
-        raise ValueError(f"not a YYYY-MM-DD date: {text!r}")
+        raise ValueError(f"{text!r} is not a YYYY-MM-DD date")
     return date.fromisoformat(text)
