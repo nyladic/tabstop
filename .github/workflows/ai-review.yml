@@ -1,0 +1,58 @@
+name: ai-review
+# The only workflow with a secret and a write token. It starts after intake finishes, from the
+# default branch, and waits for the owner to approve the ai-review environment. It never checks
+# out the pull request. It reads the diff as text through the API and sends it to Claude with no
+# tools. See scripts/intake_review.py.
+on:
+  workflow_run:
+    workflows: [intake]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: ai-review-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+jobs:
+  review:
+    name: review
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ai-review
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    env:
+      AI_REVIEW_MODEL: claude-sonnet-5-5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Check out the default branch, scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Download the facts artifact as data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intake-facts
+          path: ${{ runner.temp }}/artifact
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Find the pull request and read its diff as text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: python3 scripts/intake_review.py prepare "$RUNNER_TEMP/artifact"
+      - name: Ask Claude, with no tools
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 scripts/intake_review.py review
+      - name: Post the label and the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/intake_review.py post

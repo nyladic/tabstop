@@ -49,6 +49,17 @@ PR titles use Conventional Commits, and CI checks the title. A PR is squash merg
 - One change per PR.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything a user would notice.
 
+## How pull requests are judged
+
+A pull request from outside the project goes through the same steps every time, and the last one is a person.
+
+1. **Checks run on GitHub's own machines.** Your code is never run on a maintainer's computer. A first pull request waits for a maintainer to approve the run.
+2. **Facts about the change** are computed from the diff as text (the `intake-facts` check). It fails a change of 1000 lines or more, a symbolic link, or hidden text-direction characters. It flags, without failing, a change of 300 lines or more, a change under `.github/` or `scripts/`, a dependency or build file, a binary file, source without a test, and invisible characters.
+3. **An AI review reads the diff as text.** It runs only after the maintainer approves it, has no tools and cannot run anything. It can lower the result and never raise it, and a line in your diff that tries to instruct it counts against you. The result is one label (`intake:ok`, `intake:needs-human` or `intake:blocked`) and one comment.
+4. **A maintainer reads the diff and merges.** The label is advice. A merge needs one approval from a code owner and every required check green, and it is pinned to the commit that was read, so pushing again starts the review over.
+
+What helps: a small change, a test that fails before it and passes after, a title in the format above, and no edits to workflows or scripts unless that is the point. Changes to `.github/` are read line by line and may be asked to go in as an issue first. Do not paste tokens or private data into a pull request.
+
 ## Releases
 
 The version lives in `pyproject.toml` and nowhere else by hand. `python3 scripts/version_sync.py` writes it to `tabstop.__version__` and `src/tabstop/CHANGELOG.md`, which ships in the package so `tabstop update` can print what changed. A test fails when any of them disagrees, so run the script after you change the version or release a changelog section.

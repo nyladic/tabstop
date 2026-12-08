@@ -1,0 +1,58 @@
+name: intake
+# Facts about a pull request, from its diff text. Runs on the pull_request trigger, so a fork
+# gets a read-only token and no secrets. The checker script is read from the base branch, so the
+# pull request cannot rewrite it. Nothing from the pull request is executed.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+jobs:
+  facts:
+    name: intake-facts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the checker from the base branch and the diff as text
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/intake"
+          mkdir -p "$out"
+          git fetch --no-tags origin "$BASE_REF"
+          if git cat-file -e "origin/$BASE_REF:scripts/intake_facts.py" 2>/dev/null; then
+            git show "origin/$BASE_REF:scripts/intake_facts.py" > "$out/intake_facts.py"
+          else
+            cp scripts/intake_facts.py "$out/intake_facts.py"  # only until the checker exists on the base branch
+          fi
+          git diff --no-color --no-ext-diff "$BASE_SHA" "$HEAD_SHA" > "$out/pr.diff"
+      - name: Compute the facts
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/intake"
+          status=0
+          python3 "$out/intake_facts.py" "$out/pr.diff" --json "$out/facts-full.json" > "$out/summary.md" || status=$?
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          printf '{"pr": %s, "head_sha": "%s"}\n' "$PR_NUMBER" "$HEAD_SHA" > "$out/facts.json"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: intake-facts
+          path: ${{ runner.temp }}/intake/facts.json
+          retention-days: 3
