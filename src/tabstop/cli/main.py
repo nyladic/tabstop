@@ -309,6 +309,13 @@ def add_action_arguments(subs: dict[str, Parser]) -> None:
         dest="everywhere",
         help="remove an older install that read every project",
     )
+    subs["uninstall"].add_argument(
+        "--hooks-only",
+        action="store_true",
+        dest="hooks_only",
+        help="remove only the hooks from the settings and keep Tabstop on for the project, "
+        "for when the plugin's hooks do the work",
+    )
     subs["ignore"].add_argument("folder", help="the folder to keep out")
     subs["update"].add_argument("--changes-since", help=argparse.SUPPRESS)
     for name in ("forget", "unforget", "erase"):
@@ -442,6 +449,8 @@ def check_options(subs, command: str, options, as_json: bool, arguments: list[st
         subs["status"].error("--with-unclear goes with --tests or --all")
     if command in ("install", "uninstall") and options.here and options.folder:
         subs[command].error("give a folder or --here, not both")
+    if command == "uninstall" and options.hooks_only and not (options.folder or options.here):
+        subs[command].error("--hooks-only goes with a folder or --here")
     if command == "install" and options.status_style and not (options.folder or options.here):
         subs[command].error("--status-style goes with a folder or --here")
     if guarded(command, options) and not sys.stdin.isatty():

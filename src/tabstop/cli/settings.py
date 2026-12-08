@@ -146,3 +146,51 @@ def without_ours(hooks: dict) -> dict:
         if left or not groups or not isinstance(groups, list):  # an event that was empty stays
             kept[event] = left if isinstance(groups, list) else groups
     return kept
+
+
+def stale_hook_files(folder: str | None) -> list[Path]:
+    """The settings files, of the folder and of the user, that hold a Tabstop hook run by another
+    program than this one. Such a hook answers beside the plugin and this copy, so a call can
+    show twice. A file that cannot be read has nothing to say here."""
+    from tabstop.hooks.session import real_command
+
+    mine = real_command()
+    places = [settings_path(None)]
+    if folder:
+        base = Path(folder) / ".claude"
+        places += [base / "settings.local.json", base / "settings.json"]
+    found = []
+    for path in places:
+        try:
+            hooks = jsontext.loads(path.read_text()).get("hooks", {})
+            lines = [
+                str(one.get("command", ""))
+                for groups in hooks.values()
+                for group in groups
+                for one in group.get("hooks", [])
+            ]
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+        if any(line.endswith(HOOK_MARKS) and not line.startswith(mine + " ") for line in lines):
+            found.append(path)
+    return found
+
+
+def stale_hook_warning(folder: str | None) -> str:
+    """Name each settings file that holds another Tabstop's hooks and the one command that
+    replaces them, or give an empty string when there are none."""
+    from tabstop.cli.commands.install import command_path
+    from tabstop.core import projects
+
+    lines = []
+    for path in stale_hook_files(folder):
+        shown = render_text.printable(render_text.home_path(str(path)))
+        if path == settings_path(None):
+            fix = "tabstop uninstall --global"
+        else:
+            fix = f"tabstop install {command_path(projects.project_root(folder or ''))}"
+        lines.append(
+            f"{shown} runs hooks of another Tabstop, so a call can answer twice. To replace them, "
+            f"run {fix}."
+        )
+    return "\n".join(lines)

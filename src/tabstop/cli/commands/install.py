@@ -203,7 +203,10 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     hint = ""
     if not shutil.which("tabstop"):
         hint = f"tabstop is not a command in this terminal yet, so run it as {real_command()}"
-    emit.line("\n".join([*lines, *([hint] if hint else [])]))
+    from tabstop.cli.settings import stale_hook_warning
+
+    warning = stale_hook_warning(folder)
+    emit.line("\n".join([*lines, *([hint] if hint else []), *([warning] if warning else [])]))
 
 
 def codex_items(codex) -> list[tuple]:
@@ -449,7 +452,26 @@ def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
     return list(dict.fromkeys([*recorded, os.path.realpath(folder)])), empty
 
 
-def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
+def keep_scope_screen(folder: str, hooks_removed: bool) -> None:
+    """Say what `uninstall --hooks-only` did: the settings hooks went, the project stays on."""
+    shown = text.printable(text.tilde(projects.project_root(folder)))
+    done = (
+        f"Removed Tabstop's hooks from the settings of {shown}."
+        if hooks_removed
+        else f"The settings of {shown} held no Tabstop hooks, so nothing changed."
+    )
+    emit.line(
+        "\n".join(
+            grid.wrapped(
+                f"{done} Tabstop still reads this project, so a plugin's hooks keep working. "
+                f"To turn it off, run tabstop uninstall {command_path(folder)}.",
+                screen_width(),
+            )
+        )
+    )
+
+
+def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C901,PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
     """Remove only Tabstop's hooks, from every settings file install changed for the project.
     Notes stay until the user deletes them."""
     retry = f"tabstop uninstall {command_path(folder)}" if folder else "tabstop uninstall --global"
@@ -478,7 +500,7 @@ def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear
     for place, target, settings in loaded:
         hooks_removed |= without_ours(settings.get("hooks", {})) != settings.get("hooks", {})
         original = json.loads(json.dumps(settings))
-        said += drop_style(place, settings, retry) if place else []
+        said += drop_style(place, settings, retry) if place and not hooks_only else []
         before = settings.get("hooks", {})
         hooks = without_ours(before)
         if hooks != before:  # a file with none of Tabstop's hooks keeps its hooks as they are
@@ -490,6 +512,9 @@ def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear
                 settings.pop("hooks", None)
         if target.exists() and settings != original:
             write_settings(target, settings, place, retry)
+    if hooks_only:
+        keep_scope_screen(folder or "", hooks_removed)
+        return
     db = connection.connect()
     try:
         if folder:
@@ -523,6 +548,11 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
     if options.codex and not (folders or options.here or getattr(options, "everywhere", False)):
         (install_codex if command == "install" else uninstall_codex)()
         return
+    if command == "uninstall" and options.hooks_only and (options.everywhere or options.codex):
+        fail(
+            "The --hooks-only option goes with one folder alone",
+            "Run tabstop uninstall --hooks-only <folder>.",
+        )
     if command == "uninstall" and options.everywhere:
         if folders or options.here:
             fail("The --global option takes no folder", "Run tabstop uninstall --global.")
@@ -559,7 +589,7 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
     if command == "install":
         install(folder, options.status_style, codex_too=options.codex)
     else:
-        uninstall(folder)
+        uninstall(folder, getattr(options, "hooks_only", False))
     if options.codex:  # a folder and --codex together do both, the folder first
         emit.line()  # a blank line, so the two screens read as two
         if command == "install":

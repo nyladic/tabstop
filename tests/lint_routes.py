@@ -212,6 +212,11 @@ ROUTES = (
         why=ACTION,
     ),
     Route(
+        "uninstall hooks only",
+        ("uninstall", "--hooks-only", "--here"),
+        why=ACTION,
+    ),
+    Route(
         "uninstall global",
         ("uninstall", "--global"),
         why=ACTION,
