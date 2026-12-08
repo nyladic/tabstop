@@ -77,8 +77,15 @@ def git_root(folder: str) -> str:
         if git.is_file():
             pointer = git.read_text(errors="replace").strip()
             match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            return os.path.realpath(match.group(1)) if match else str(candidate)
+            return pointed_folder(match.group(1), str(candidate)) if match else str(candidate)
     return ""
+
+
+def pointed_folder(target: str, base: str) -> str:
+    """The real path a git pointer names. A relative one (git 2.48 and later, with
+    `worktree.useRelativePaths`) is read from the folder of the file that holds it, never from the
+    folder the process happens to be in."""
+    return os.path.realpath(target if os.path.isabs(target) else os.path.join(base, target))
 
 
 class Facts:
@@ -124,7 +131,9 @@ class Facts:
             with open(git, errors="replace") as file:
                 pointer = file.read().strip()
             match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            found = self.realpath(match.group(1)) if match else folder
+            found = (
+                self.realpath(pointed_folder(match.group(1), folder)) if match else folder
+            )
         else:
             parent = os.path.dirname(folder)
             found = "" if parent == folder else self.git_root(parent)
@@ -302,7 +311,7 @@ def pointed_tree(pointer: Path) -> str:
         text = pointer.read_text(errors="replace").strip()
     except OSError:
         return ""
-    return os.path.realpath(text[: -len("/.git")]) if text.endswith("/.git") else ""
+    return pointed_folder(text[: -len("/.git")], str(pointer.parent)) if text.endswith("/.git") else ""
 
 
 SKIPPED_FOLDERS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
