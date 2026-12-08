@@ -454,7 +454,7 @@ def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
 
 def keep_scope_screen(folder: str, hooks_removed: bool) -> None:
     """Say what `uninstall --hooks-only` did: the settings hooks went, the project stays on."""
-    shown = text.printable(text.tilde(projects.project_root(folder)))
+    shown = text.printable(text.tilde(os.path.realpath(folder)))
     done = (
         f"Removed Tabstop's hooks from the settings of {shown}."
         if hooks_removed

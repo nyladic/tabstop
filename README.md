@@ -65,7 +65,7 @@ You are reading about Tabstop. The two work on their own.
 
 ## Move to another machine
 
-Move a project in one encrypted file, with no network. Run `pip install 'tabstop[sync]'` and `tabstop export shop -o shop.tsb` on machine A. On machine B, inside a clone of the repository, run `tabstop install --here` and `tabstop import shop.tsb --project shop`, then type the passphrase and yes. Rules arrive as suggestions, so run `tabstop rules` and `tabstop accept <id>` for each one you want. The next Claude Code or Codex session on B starts with the same start card and status as A. This holds at any path, user name or git remote. Notes, accepted rules, to-do items, forgets, done marks and erases move. Messages, transcripts, project folder paths, test commands, keys and the passphrase never do. The text of a note is cleaned the way screens clean it, which masks key shapes it knows and shows your home folder as `~`, and a path or secret in the words of a note otherwise stays as written, so keep secrets out of your notes. `scripts/prove-continuity.sh` proves it on two scratch machines, byte for byte. See [export and import](docs/reference.md#export-and-import).
+Move a project in one encrypted file, with no network. Run `pip install 'tabstop[sync]'` and `tabstop export shop -o shop.tsb` on machine A. On machine B, inside a clone of the repository, run `tabstop install --here` and `tabstop import shop.tsb --project shop`, then type the passphrase and yes. Rules arrive as suggestions, so run `tabstop rules` and `tabstop accept <id>` for each one you want. The next Claude Code or Codex session on B starts with the same start card and status as A. This holds at any path, user name or git remote. Notes, accepted rules, to-do items, forgets, done marks and erases move. Messages, transcripts, project folder paths, test commands, keys and the passphrase never do. Note text is cleaned as screens clean it. That masks key shapes it knows and shows your home folder as `~`. Anything else in a note stays as written, so keep secrets out of your notes. `scripts/prove-continuity.sh` proves it on two scratch machines, byte for byte. See [export and import](docs/reference.md#export-and-import).
 
 ## Privacy
 
@@ -77,7 +77,7 @@ Move a project in one encrypted file, with no network. Run `pip install 'tabstop
 ## Status and limits
 
 1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. `tabstop install --codex` writes Tabstop's three hooks to Codex's `hooks.json` as soon as you run it, because running it is your consent to that change. It then shows the hooks and asks, and only your yes at your terminal records trust. Say no and the hooks stay written but untrusted, and you trust them later with `/hooks` in Codex. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
+2. `tabstop install --codex` writes the three hooks to Codex's `hooks.json` at once, because running it is your consent to that. It also trusts Tabstop's three hooks in Codex, after it shows them and you say yes at your terminal. Say no and the hooks stay written but untrusted. Trust them later with `/hooks` in Codex. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
 3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
 4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
 

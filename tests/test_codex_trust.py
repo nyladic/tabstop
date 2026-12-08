@@ -351,7 +351,15 @@ class Folders(Trust):
 HOST_PATH = os.environ.get("TABSTOP_TEST_HOST_PATH", os.environ.get("PATH", ""))
 
 
-@unittest.skipUnless(shutil.which("codex", path=HOST_PATH), "codex is not on the path")
+def host_codex() -> str | None:
+    """The codex of the machine, never the stand-in the suite puts first on the path."""
+    found = shutil.which("codex", path=HOST_PATH)
+    if found and "exit 127" in Path(found).read_text(errors="replace")[:200]:
+        return None
+    return found
+
+
+@unittest.skipUnless(host_codex(), "codex is not on the path")
 class RealCodex(unittest.TestCase):
     """The real app-server, in a scratch home that is not any real Codex home."""
 

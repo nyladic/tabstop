@@ -180,7 +180,6 @@ def stale_hook_warning(folder: str | None) -> str:
     """Name each settings file that holds another Tabstop's hooks and the one command that
     replaces them, or give an empty string when there are none."""
     from tabstop.cli.commands.install import command_path
-    from tabstop.core import projects
 
     lines = []
     for path in stale_hook_files(folder):
@@ -188,7 +187,7 @@ def stale_hook_warning(folder: str | None) -> str:
         if path == settings_path(None):
             fix = "tabstop uninstall --global"
         else:
-            fix = f"tabstop install {command_path(projects.project_root(folder or ''))}"
+            fix = f"tabstop install {command_path(os.path.realpath(folder or ''))}"
         lines.append(
             f"{shown} runs hooks of another Tabstop, so a call can answer twice. To replace them, "
             f"run {fix}."

@@ -87,7 +87,7 @@ HEX_OK = {
     "ea75dd0869d402f3e5f5844f56aefb89808b5d62",
 }
 # A GitHub Actions step pinned to a public release commit, with its version beside it.
-ACTION_PIN = re.compile(r"^\s*- uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+ACTION_PIN = re.compile(r"^\s*(- )?uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
 
 def public_pin(name: str, line: str) -> bool:
