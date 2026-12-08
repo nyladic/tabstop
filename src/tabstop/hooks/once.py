@@ -44,7 +44,14 @@ def name(command: str, stdin: str) -> str | None:
         prompt = given["turn_id"]
     if not session or (command in NEEDS_PROMPT and not prompt):
         return None
-    joined = "\0".join((command, session, prompt, source, agent, os.fspath(store())))
+    parts = [command, session, prompt, source, agent, os.fspath(store())]
+    if command == "stop":
+        # A reply the Stop hook sent back to the agent ends again in the same turn, so the turn
+        # alone cannot name this Stop. What the agent said at the end does, and so does the flag
+        # that says it is a continuation.
+        last, again = given.get("last_assistant_message"), given.get("stop_hook_active")
+        parts += [json.dumps([last if isinstance(last, str) else "", bool(again)])]
+    joined = "\0".join(parts)
     return hashlib.sha256(joined.encode()).hexdigest()[:32]
 
 
