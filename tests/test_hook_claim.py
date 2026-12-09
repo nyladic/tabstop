@@ -30,7 +30,7 @@ from test_plugin import Plugin, load
 
 try:
     from tabstop.hooks import claim
-except ImportError:  # every test then fails on its first assertion
+except ImportError:  # the red state: every test then fails on this, not on a build error
     claim = None
 
 CLAUDE_PROMPT = {"session_id": "s1", "prompt_id": "p1", "hook_event_name": "UserPromptSubmit"}
