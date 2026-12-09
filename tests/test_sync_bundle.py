@@ -340,6 +340,18 @@ class Missing(Export):
         return file
 
 
+class PlainInstall(Export):
+    """An install without the [sync] extra, with the real age module and no cryptography."""
+
+    def test_export_names_the_extra_and_writes_nothing(self):
+        self.seed_notes()
+        out = self.a.dir / "plain.tsb"
+        done = self.a.run("export", "shop", "-o", str(out), plain=True, nocrypto=True)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("pip install 'tabstop[sync]'", " ".join(done.stderr.split()))
+        self.assertFalse(out.exists())
+
+
 class Golden(SyncCase):
     def golden(self) -> bytes:
         return (FIXTURES / "golden-bundle-body.json").read_bytes()

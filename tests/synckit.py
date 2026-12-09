@@ -190,7 +190,15 @@ class Machine:
         return out
 
     def run(
-        self, *arguments, stdin="", cwd=None, tty=True, extra=None, real_sign=False, nocrypto=False
+        self,
+        *arguments,
+        stdin="",
+        cwd=None,
+        tty=True,
+        extra=None,
+        real_sign=False,
+        nocrypto=False,
+        plain=False,
     ):
         """Run tabstop in a child. With `tty` the input is a terminal holding `stdin`, as a person's
         is."""
@@ -198,7 +206,7 @@ class Machine:
         boot = BOOT.format(
             src=str(ROOT / "src"),
             tests=str(HERE),
-            real_age=REAL,
+            real_age=REAL or plain,
             real_sign=REAL or real_sign,
             nocrypto=nocrypto,
         )
