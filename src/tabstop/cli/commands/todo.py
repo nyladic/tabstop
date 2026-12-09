@@ -79,11 +79,11 @@ def named_project(db, seen, name: str, command: str = "todo") -> tuple[str, str]
         ambiguous(command, name, same, flag="--project")
     root = found["folder"] if found else seen.roots.get(project, "")
     if not project and not found:
-        unknown_project(name, views.did_you_mean(db, seen, name))
+        unknown_project(name, views.did_you_mean(db, seen, name), command=command)
     if found and shut_out(
         root, ignored_paths(db), scope.scope_folders(db), projects.snapshot_facts(db), db=db
     ):
-        unknown_project(name)  # an ignored folder is as good as unknown
+        unknown_project(name, command=command)  # an ignored folder is as good as unknown
     return project or projects.project_id(root), root
 
 

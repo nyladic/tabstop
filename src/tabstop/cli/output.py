@@ -46,9 +46,18 @@ def ambiguous(
     )
 
 
-def unknown_project(name: str, suggestion: str = "", code: int = 2) -> NoReturn:
+def unknown_project(name: str, suggestion: str = "", code: int = 2, command: str = "") -> NoReturn:
     """Refuse a project nobody has notes for, naming the closest real one when there is one."""
     way = "To see your projects, run tabstop."
+    if command == "import":  # a refused import says so, and why, and how to fix it
+        fail(
+            f"Tabstop has no project named {render_text.home_path(name)} here",
+            "Nothing was imported. Run tabstop import again from a folder that matches "
+            "that project, or pass the right project with --project. "
+            + (f"{suggestion} " if suggestion else "")
+            + way,
+            code=code,
+        )
     fail(
         f"Tabstop has no notes or messages for {render_text.home_path(name)} yet",
         f"{suggestion} {way}" if suggestion else way,
