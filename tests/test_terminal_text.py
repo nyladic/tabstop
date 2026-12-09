@@ -1,5 +1,10 @@
 """A terminal turns each line end into CR LF, and the text read back has plain line ends only."""
 
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+
 import unittest
 
 from test_output import drain_terminal, terminal_text
@@ -28,7 +33,11 @@ class TerminalText(unittest.TestCase):
 
         leader, follower = pty.openpty()
         child = subprocess.Popen(
-            [sys.executable, "-c", "import sys; sys.stdout.write('a\\r\\nb\\n'); sys.stdout.flush()"],
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.write('a\\r\\nb\\n'); sys.stdout.flush()",
+            ],
             stdout=follower,
         )
         raw = drain_terminal(leader, follower, child, timeout=15)

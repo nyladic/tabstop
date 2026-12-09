@@ -75,7 +75,6 @@ def have_cryptography() -> bool:
     return True
 
 
-
 PROMPT = re.compile(r"[?:\]] $")
 
 

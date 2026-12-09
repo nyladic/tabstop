@@ -323,9 +323,9 @@ class Resume(Trace):
             os.close(leader)
             process.wait(timeout=60)
             process.stderr.close()
-            lines = (
-                regex.sub(r"\r+\n", "\n", regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode())).splitlines()
-            )
+            lines = regex.sub(
+                r"\r+\n", "\n", regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode())
+            ).splitlines()
             self.assertIn(f"   {command}", lines, arguments)
 
     def test_resume_json(self):

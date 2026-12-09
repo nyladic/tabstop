@@ -4,6 +4,11 @@ macOS discards input that is waiting when a program changes terminal modes, so i
 the child reads is lost there. The child below does the same on any system: it clears waiting input
 each time it asks, as it hides the typing."""
 
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+
 import os
 import sys
 import unittest
