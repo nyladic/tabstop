@@ -449,14 +449,17 @@ class Plugin(CliTest):
         self.assertIn(str(inside / ".claude" / "settings.local.json"), said)
         self.assertIn("runs Tabstop hooks beside the plugin", said)
 
-    def test_each_copy_of_a_hook_runs_so_resumes_and_calls_without_a_prompt_id_all_print(self):
+    def test_a_second_copy_of_a_session_start_stays_silent_and_a_call_without_a_source_prints(self):
         self.shim()
         self.session().ai("tabstop decided: use sqlite")
         self.run_tabstop("read")
-        stdin = self.hook_input()
-        for _ in range(3):  # no claim of any kind stands between a call and its answer
-            self.assertIn("use sqlite", self.plugin_hook("SessionStart", stdin).stdout)
-        self.assertFalse((self.dir / "claims").exists())
+        stdin = self.hook_input(source="resume")
+        shown = [self.plugin_hook("SessionStart", stdin).stdout for _ in range(3)]
+        self.assertIn("use sqlite", shown[0])
+        self.assertEqual(shown[1:], ["", ""])  # one print for one start, whatever the source
+        no_source = self.hook_input(session="sess-2")
+        for _ in range(2):  # no exact key, so no claim, and each call prints
+            self.assertIn("use sqlite", self.plugin_hook("SessionStart", no_source).stdout)
 
     def test_the_missing_command_message_names_the_tool_it_runs_under(self):
         # Codex sets PLUGIN_ROOT for a plugin hook, Claude Code does not (checked live in both)
