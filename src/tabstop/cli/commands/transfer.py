@@ -38,10 +38,11 @@ def read_secret(prompt: str) -> str:
         termios.tcsetattr(stream.fileno(), termios.TCSADRAIN, hidden)
     except (ImportError, OSError, ValueError, termios.error):
         saved = None
-    # Echo goes off before the prompt shows, as getpass does, so an answer typed or pasted the
-    # moment the prompt appears is never shown.
-    emit.err(prompt, end="", flush=True)
     try:
+        # Echo goes off before the prompt shows, as getpass does, so an answer typed or pasted
+        # the moment the prompt appears is never shown. The prompt sits inside the try, so echo
+        # comes back even when showing it fails.
+        emit.err(prompt, end="", flush=True)
         line = stream.readline()
     finally:
         if saved is not None:
