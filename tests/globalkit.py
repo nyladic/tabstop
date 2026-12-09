@@ -4,6 +4,7 @@ as the removed command did."""
 
 import os
 import pty
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -62,7 +63,7 @@ def old_global_install(env, cwd, tty=False, **override):
                 break
         _, error = process.communicate(timeout=60)
         return subprocess.CompletedProcess(
-            process.args, process.returncode, chunks.decode().replace("\r\n", "\n"), error
+            process.args, process.returncode, re.sub(r"\r+\n", "\n", chunks.decode()), error
         )
     finally:
         os.close(leader)

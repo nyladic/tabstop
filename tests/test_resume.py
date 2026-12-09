@@ -324,7 +324,7 @@ class Resume(Trace):
             process.wait(timeout=60)
             process.stderr.close()
             lines = (
-                regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode()).replace("\r\n", "\n").splitlines()
+                regex.sub(r"\r+\n", "\n", regex.sub(r"\x1b\[[0-9;]*m", "", raw.decode())).splitlines()
             )
             self.assertIn(f"   {command}", lines, arguments)
 

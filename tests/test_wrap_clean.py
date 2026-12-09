@@ -8,6 +8,7 @@ except ModuleNotFoundError:
 import io
 import os
 import pty
+import re
 import subprocess
 import sys
 import unittest
@@ -159,7 +160,7 @@ class NarrowTerminal(Screen):
         raw = drain_terminal(leader, follower, process)
         os.close(leader)
         process.wait(timeout=60)
-        return raw.decode(errors="replace").replace("\r\n", "\n")
+        return re.sub(r"\r+\n", "\n", raw.decode(errors="replace"))
 
     def test_commands_at_narrow_widths_show_no_part_of_the_name(self):
         commands = (
