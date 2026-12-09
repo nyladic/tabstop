@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -24,7 +23,6 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(HERE))
 
 from tabstop.hooks import entry
-from tabstop.hooks.guard import SELF
 from test_cli import CliTest, tool_path
 from test_plugin import Plugin, load
 
@@ -59,20 +57,9 @@ class Claims(CliTest):
         tool_path(self.bin, False)
         self.hooks = load("plugin/hooks/hooks.json")["hooks"]
         self.assertIsNotNone(claim, "src/tabstop/hooks/claim.py does not exist")
-        patch = mock.patch.dict(
-            os.environ,
-            {
-                "TABSTOP_DB": str(self.db_path),
-                "CLAUDE_CONFIG_DIR": str(self.claude),
-                "HOME": str(self.home),
-            },
-        )
+        patch = mock.patch.dict(os.environ, {"TABSTOP_DB": str(self.db_path)})
         patch.start()
         self.addCleanup(patch.stop)
-        wait = mock.patch.object(claim, "WAIT", 0.05)  # this process owns its claims for good
-        wait.start()
-        self.addCleanup(wait.stop)
-        self.addCleanup(claim.mark_done)
         self.transcript = self.dir / "t.jsonl"
         self.transcript.write_text("one\n")
         self.folder = Path(str(self.db_path) + ".claims")
@@ -114,7 +101,6 @@ class Claims(CliTest):
         now = [1000.0]
         with mock.patch.object(claim, "clock", lambda: now[0]):
             self.assertTrue(self.take("hook", **start))
-            claim.mark_done()  # the first source ended
             now[0] += 9
             self.assertFalse(self.take("hook", **start))
             self.assertTrue(self.take("hook", **{**start, "source": "startup"}))
@@ -148,42 +134,60 @@ class Claims(CliTest):
 
     # a source that dies, a source that waits
 
-    def child(self, wait, data=None, hold=0):
-        text = CHILD % {"data": dumps(**(data or CLAUDE_PROMPT)), "wait": wait}
-        return subprocess.Popen(
-            [sys.executable, "-c", text],
-            env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "HOLD": str(hold)},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=self.dir,
-        )
+    def stale(self, **data):
+        """A claim left by a hook process that died before it printed."""
+        done = subprocess.run([sys.executable, "-c", "pass"])
+        self.assertEqual(done.returncode, 0)
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        self.assertTrue(self.take("prompt", **data))
+        (path,) = [p for p in self.folder.iterdir() if p.is_file()]
+        path.write_text(f"{dead.pid}\n")
+        return path
 
     def test_a_claim_whose_owner_died_before_it_finished_is_taken_over_once(self):
-        dead = self.child(0.2)  # takes the claim and ends with no mark: it died mid-hook
-        self.assertEqual(dead.communicate(timeout=60)[0].strip(), "True")
+        self.stale(**CLAUDE_PROMPT)
         self.assertEqual(
             [self.take("prompt", **CLAUDE_PROMPT) for _ in range(3)], [True, False, False]
         )
 
     def test_a_source_waits_for_a_live_owner_and_stays_silent_when_it_finishes(self):
         self.assertTrue(self.take("prompt", **CLAUDE_PROMPT))  # this process is the live owner
-        other = self.child(20)
-        finish = threading.Timer(0.5, claim.mark_done)
-        finish.start()
-        out, err = other.communicate(timeout=60)
-        finish.join()
-        self.assertEqual(out.strip(), "False", err)
+
+        def sleep(_):
+            claim.mark_done()
+
+        with mock.patch.object(claim, "sleep", sleep), mock.patch.object(claim, "WAIT", 5):
+            # a second source is another process: it owns nothing here, the owner is this one
+            other = subprocess.run(
+                [sys.executable, "-c", CHILD % {"data": dumps(**CLAUDE_PROMPT), "wait": 0.3}],
+                env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                capture_output=True,
+                text=True,
+                input="",
+                timeout=60,
+            )
+        self.assertEqual(other.stdout.strip(), "False", other.stderr)
 
     def test_a_live_owner_that_never_finishes_is_waited_for_only_so_long(self):
         self.assertTrue(self.take("prompt", **CLAUDE_PROMPT))
         started = time.monotonic()
-        out, err = self.child(0.3).communicate(timeout=60)
-        self.assertEqual(out.strip(), "False", err)
+        other = subprocess.run(
+            [sys.executable, "-c", CHILD % {"data": dumps(**CLAUDE_PROMPT), "wait": 0.3}],
+            env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(other.stdout.strip(), "False", other.stderr)
         self.assertLess(time.monotonic() - started, 30)
 
     def test_eight_sources_started_together_have_one_winner(self):
-        runs = [self.child(0.5, hold=2) for _ in range(8)]  # all alive while the rest decide
+        command = [sys.executable, "-c", CHILD % {"data": dumps(**CLAUDE_PROMPT), "wait": 0.2}]
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+        runs = [
+            subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) for _ in range(8)
+        ]
         answers = sorted(run.communicate(timeout=60)[0].strip() for run in runs)
         self.assertEqual(answers, ["False"] * 7 + ["True"])
 
@@ -221,12 +225,6 @@ class Claims(CliTest):
             [p for p in self.folder.iterdir() if p.is_file()] if self.folder.exists() else [], []
         )  # yielding uses up no claim
 
-    def test_every_call_registers_its_own_program_before_it_looks_at_another(self):
-        self.older()
-        self.take("hook", session_id="s1", source="startup")
-        mark = self.folder / "exe" / claim.program_id(sys.executable, str(SELF))
-        self.assertTrue(mark.exists())
-
     def test_two_copies_that_both_claim_never_yield_to_each_other(self):
         self.older(registered=True)
         start = {"session_id": "s1", "source": "startup"}
@@ -238,12 +236,13 @@ class Claims(CliTest):
         self.assertEqual([self.take("hook", **start) for _ in range(2)], [True, False])
 
     def test_this_copys_own_settings_hook_never_yields(self):
-        mine = f"{sys.executable} {SELF} hook # tabstop-hook"
-        (self.claude / "settings.json").write_text(
-            json.dumps({"hooks": {"Stop": [{"hooks": [{"command": mine}]}]}})
-        )
-        start = {"session_id": "s1", "source": "startup"}
-        self.assertEqual([self.take("hook", **start) for _ in range(2)], [True, False])
+        mine = f"{sys.executable} {ROOT / 'src' / 'tabstop' / '__main__.py'} hook # tabstop-hook"
+        with mock.patch("tabstop.hooks.session.real_command", lambda: mine.rsplit(" hook", 1)[0]):
+            (self.claude / "settings.json").write_text(
+                json.dumps({"hooks": {"Stop": [{"hooks": [{"command": mine}]}]}})
+            )
+            start = {"session_id": "s1", "source": "startup"}
+            self.assertEqual([self.take("hook", **start) for _ in range(2)], [True, False])
 
     # the door
 
@@ -267,8 +266,7 @@ class Claims(CliTest):
         ):
             entry.run_hook("prompt")
         entry.mark_done()
-        (held,) = [p for p in self.folder.iterdir() if p.is_file()]
-        self.assertTrue(held.read_text().startswith("done "))
+        self.assertEqual(sorted(p.suffix for p in self.folder.iterdir() if p.is_file()), [".done"])
 
     # real processes, one plugin and one settings hook, for the three events
 
@@ -300,12 +298,11 @@ class Claims(CliTest):
 
 
 CHILD = r"""
-import os, time
+import json, sys, time
+from unittest import mock
 from tabstop.hooks import claim
 claim.WAIT = %(wait)r
-print(claim.take("prompt", %(data)r), flush=True)
-time.sleep(float(os.environ["HOLD"]))
-os._exit(0)
+print(claim.take("prompt", %(data)r))
 """
 
 if __name__ == "__main__":

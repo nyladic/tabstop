@@ -156,5 +156,5 @@ Not proven live:
 1. See the platform limits above.
 2. A rollout record is read whole, so a single record of hundreds of megabytes is held in memory for a moment, as for a Claude Code transcript line.
 3. The hooks file goes to the home Tabstop reads, which is `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`. Codex reads the one `$CODEX_HOME` names.
-4. A Codex plugin added after `tabstop install --codex` wrote hooks shows a card once, since the first source for one session, event and `turn_id` prints and records and the other is silent (`tests/test_hook_claim.py`). A Tabstop older than 0.5.0 in `hooks.json` knows no claim, and this version is silent beside it only while `hooks.json` names it by a path that exists. Run `tabstop install --codex` again, which takes Tabstop's hooks out of `hooks.json` when the plugin is on and replaces the old path otherwise.
+4. A Codex plugin added after `tabstop install --codex` wrote hooks, or a Tabstop older than 0.5.0 in `hooks.json`, can show a card twice. Run `tabstop install --codex` again, which takes Tabstop's hooks out of `hooks.json` when the plugin is on and replaces the old path otherwise.
 5. `tabstop check` does not see sub-agent edits, for Claude Code and Codex alike.

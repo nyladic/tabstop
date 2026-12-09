@@ -63,15 +63,6 @@ def reopen() -> None:
         _claim.release()
 
 
-def mark_done() -> None:
-    """Let go of the source claim, so a waiting source stays silent. Never fails."""
-    try:
-        from tabstop.hooks import claim as source_claim
-    except BaseException:
-        return
-    source_claim.mark_done()
-
-
 def finish(command: str, code: int = 0) -> None:
     """The one ordered end of a hook process: flush stdout, then stderr, each in its own try that
     logs the error to the hook error log, then `os._exit(code)`. `os._exit` skips interpreter
@@ -82,7 +73,6 @@ def finish(command: str, code: int = 0) -> None:
     Claude Code's own hook timeout owns a hook that hangs, for example on a full pipe. A hook run
     with TABSTOP_OFF=1 returns without this."""
     emit.flush_each(lambda: note_failure(command))  # a failing flush is logged, we still exit
-    mark_done()
     os._exit(code)
 
 
@@ -115,7 +105,6 @@ def run_hook(command: str) -> None:
     def fire() -> None:
         if late and claim():
             write_now(answer(event, late) + "\n")
-        mark_done()
         leave(0)  # whatever the pipe did: exit now
 
     dog = threading.Timer(seconds + MARGIN, fire)
@@ -124,10 +113,6 @@ def run_hook(command: str) -> None:
         dog.start()  # inside the try, so an interrupt right after the thread starts is cleaned up
         try:
             stdin = sys.stdin.read()
-            from tabstop.hooks import claim as source_claim
-
-            if not source_claim.take(command, stdin):
-                return  # another source runs this event, and it prints and records
             module = importlib.import_module("tabstop.hooks." + HANDLER_MODULES[command])
             getattr(module, command)(stdin)
         except (
