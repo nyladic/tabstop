@@ -82,11 +82,11 @@ class TimeKey(Case):
         expected = {
             "2026-11-12T12:00:00+00:00": noon,
             "2026-11-12T12:00:00Z": noon,
-            "20261112T120000+00:00": noon,  # basic ISO
-            "2026-W46-4T12:00:00+00:00": noon,  # ISO week date: Thursday of week 46 is 12 Nov
+            "20261112T120000+00:00": None,  # basic ISO, refused on every Python
+            "2026-W46-4T12:00:00+00:00": None,  # ISO week date, refused on every Python
             "2026-11-12T12:00:00.123456+00:00": noon + 123456,
             "2026-11-12T12:00:00.1234567+00:00": noon
-            + 123456,  # beyond six digits truncates, as fromisoformat does
+            + 123456,  # beyond six digits truncates, not rounds
             "2026-11-12T17:30:00+05:30": noon,  # offsets normalise
             "2026-11-12T12:00:00": noon,  # naive means UTC, as parse_time says
             "2099-01-01T00:00:00+00:00": micros(
@@ -124,8 +124,8 @@ class TimeKey(Case):
         db9 = old.store_connection.connect(path)
         samples = {
             "2026-11-12T12:00:00+00:00": 1794484800000000,
-            "20261112T120000+00:00": 1794484800000000,
-            "2026-W46-4T12:00:00+00:00": 1794484800000000,
+            "20261112T120000+00:00": None,
+            "2026-W46-4T12:00:00+00:00": None,
             "2026-11-12T17:30:00+05:30": 1794484800000000,
             "not a time": None,
         }
