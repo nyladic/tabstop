@@ -48,7 +48,7 @@ jobs:
       - run: python -m pip install ".[sync]"
       - name: The age tool
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get install -y age; else brew install age; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y age; else brew install age; fi
           age --version
       - name: Test
         env:
