@@ -107,6 +107,32 @@ class HostileEnvironment(unittest.TestCase):
         root = done.stdout.split(maxsplit=1)[0]
         self.assertTrue(root.startswith(given + os.sep), (root, given))
 
+    def test_a_long_tmpdir_behind_a_link_into_a_protected_tree_is_not_the_base(self):
+        # macOS: TMPDIR is /var/folders/../T, a link into /private/var, a tree the product refuses
+        # as a system folder. HOME and TMPDIR sit beside each other there. The run must put its
+        # root and its HOME together in one short real base outside that tree. /dev/shm is a
+        # protected tree on Linux that a person can write.
+        if not os.access("/dev/shm", os.W_OK):
+            self.skipTest("no writable protected tree here")
+        real = os.path.realpath(tempfile.mkdtemp(prefix="var-", dir="/dev/shm"))
+        self.addCleanup(shutil.rmtree, real, True)
+        deep = Path(real) / "folders" / "zz" / "abcdefghijklmnopqrstuvwxyz0123456789"
+        (deep / "T").mkdir(parents=True)
+        (deep / "H").mkdir()
+        link = Path(self.base) / "var"
+        link.symlink_to(real)
+        seen = link / "folders" / "zz" / "abcdefghijklmnopqrstuvwxyz0123456789"
+        self.env["TMPDIR"] = str(seen / "T")
+        self.env["HOME"] = str(seen / "H")
+        done = self.run_python("-c", PROBE, str(HERE))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        root, home, tmp, _repos, _ceiling = done.stdout.split(maxsplit=4)
+        self.assertEqual(tmp, root)
+        for folder in (root, home):
+            self.assertFalse(folder.startswith(("/dev/", real)), folder)
+        self.assertEqual(os.path.dirname(root), os.path.dirname(home))
+        self.assertLessEqual(len(root), 24, root)
+
     def test_a_repository_planted_directly_above_a_test_root_is_not_found(self):
         stray = Path(self.base) / "stray"  # stands for a /tmp/.git made while the suite runs
         stray.mkdir()
