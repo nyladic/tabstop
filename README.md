@@ -25,7 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. With the plugin on, `tabstop install` writes no hooks, so this version never prints twice. A plugin added later or an older copy can still print twice, and `tabstop status` warns about it. Status also says when no hooks cover a project that is on. When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool. When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why. `tabstop install --hooks FOLDER` and `tabstop install --codex --hooks` write the hooks without asking.
+To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. With the plugin on, `tabstop install` writes no hooks. If a plugin and settings hooks are both installed, `tabstop status` warns and gives the one clean-up command, `tabstop uninstall --hooks-only FOLDER`. Status also says when no hooks cover a project that is on. When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool. When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why. `tabstop install --hooks FOLDER` and `tabstop install --codex --hooks` write the hooks without asking.
 
 ## First run
 

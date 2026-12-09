@@ -188,6 +188,15 @@ class Runs(CliTest):
         self.claude([entry()])
         self.assertIn("beside the plugin", self.said("status"))
 
+    def test_status_with_both_sources_gives_the_warning_and_the_one_cleanup_command(self):
+        self.claude([])
+        self.run_tabstop("install", str(self.folder), tty=True)
+        self.claude([entry()])
+        said = self.said("status")
+        self.assertIn("runs Tabstop hooks beside the plugin or another Tabstop", said)
+        self.assertIn("so a call can answer twice.", said)
+        self.assertIn(f"To remove them, run tabstop uninstall --hooks-only {self.folder}.", said)
+
 
 class CodexRuns(CliTest):
     def setUp(self):

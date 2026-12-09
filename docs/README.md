@@ -3,7 +3,7 @@
 Where to find what in Tabstop's docs.
 
 - [install.md](install.md): the other way to install, the Python needs, and how to remove it
-- [plugin-spec.md](plugin-spec.md): the Claude Code plugin, how it never runs a hook twice, and the test for each check
+- [plugin-spec.md](plugin-spec.md): the Claude Code plugin, how status warns when it and settings hooks both run, and the test for each check
 - [codex-spec.md](codex-spec.md): what Tabstop does for Codex CLI, the facts it rests on, and the test for each check
 - [reference.md](reference.md): every command, how notes work, what is written where, costs and limits
 - [privacy.md](privacy.md): scope, ignore, what is stored and what leaves your computer
