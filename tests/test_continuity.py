@@ -314,6 +314,38 @@ class TheProofScript(unittest.TestCase):
             "same  export holds no project path, no user name and no planted key", done.stdout
         )
 
+    def test_it_proves_under_a_temporary_folder_in_a_protected_tree(self):
+        # macOS: TMPDIR is under /private/var, a system folder to the product unless it is the
+        # TMPDIR the machine runs with. /dev/shm is such a tree on Linux.
+        if not os.access("/dev/shm", os.W_OK):
+            self.skipTest("no writable protected tree here")
+        scratch = tempfile.mkdtemp(prefix="ts_prove.", dir="/dev/shm")
+        self.addCleanup(shutil.rmtree, scratch, True)
+        done = subprocess.run(
+            ["bash", str(SCRIPT)],
+            env={**os.environ, "TMPDIR": scratch},
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("PROVED", done.stdout)
+
+    def test_a_refused_install_is_reported_as_the_install(self):
+        stubs = tempfile.mkdtemp(prefix="ts-refuse-")
+        self.addCleanup(shutil.rmtree, stubs, True)
+        real = shutil.which("python3")
+        stub = Path(stubs) / "python3"
+        stub.write_text(
+            '#!/bin/sh\ncase " $* " in *" install "*) echo "refused: stub" >&2; exit 1;; esac\n'
+            f'exec {real} "$@"\n'
+        )
+        stub.chmod(0o755)
+        done = self.run_script(PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("FAILED: install on A", done.stderr)
+        self.assertIn("refused: stub", done.stderr)
+
     def test_a_codex_on_the_path_that_makes_its_own_session_list_changes_nothing(self):
         bin_dir = tempfile.mkdtemp(prefix="ts-codexbin-")
         self.addCleanup(shutil.rmtree, bin_dir, True)
