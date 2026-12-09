@@ -155,6 +155,7 @@ SOURCES = {
         "a configuration value, never printed as prose",
         frozenset(
             {
+                "hooks/claim.py",
                 "ingest/codex.py",
             }
         ),
@@ -191,6 +192,7 @@ SOURCES = {
         "a configuration value, never printed as prose",
         frozenset(
             {
+                "hooks/claim.py",
                 "ingest/codex.py",
             }
         ),

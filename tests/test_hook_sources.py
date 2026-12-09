@@ -229,8 +229,7 @@ class DocsNeverClaimInstallAlwaysWritesHooks(unittest.TestCase):
 class DocsKeepNoDeletedPromise(unittest.TestCase):
     def test_no_doc_promises_a_silent_second_copy(self):
         pattern = re.compile(
-            r"first copy of a call|second copy|second is silent|stayed silent|stays silent beside"
-            r"|answers? (the call )?once",
+            r"first copy of a call|answers? (the call )?once|clock window|claim file per call",
             re.IGNORECASE,
         )
         hits = []
