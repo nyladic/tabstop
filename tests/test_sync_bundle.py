@@ -352,6 +352,21 @@ class PlainInstall(Export):
         self.assertFalse(out.exists())
 
 
+class ImportIntoAFolderOfAnotherName(Export):
+    def test_a_project_nobody_has_says_nothing_was_imported_and_how_to_fix_it(self):
+        self.seed_notes()
+        done, out = self.export()
+        self.assertRan(done)
+        self.bring_b_up()
+        done = self.import_on_b(out, "yes\n", "--project", "shop")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        said = " ".join(done.stderr.split())
+        self.assertIn("Nothing was imported", said)
+        self.assertIn("no project named shop", said)
+        self.assertIn("folder", said)
+        self.assertIn("--project", said)
+
+
 class Golden(SyncCase):
     def golden(self) -> bytes:
         return (FIXTURES / "golden-bundle-body.json").read_bytes()
