@@ -10,11 +10,14 @@ import hashlib
 import json
 import os
 import pty
+import re
+import selectors
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -73,24 +76,64 @@ def have_cryptography() -> bool:
 
 
 
+PROMPT = re.compile(r"[?:\]] $")
+
+
 def pty_run(command, stdin, env, cwd, timeout=120):
-    """Run a command with a terminal as its input, holding `stdin`, as a person's is."""
+    """Run a command with a terminal as its input and answer it as a person does: start it, read
+    until it shows a prompt, send one line of `stdin`, and repeat, as pexpect's expect and send do.
+    Input written before the child reads is lost where a terminal mode change drops waiting input,
+    as on macOS. The run is bounded by `timeout`, and the child is reaped when it passes. The
+    result has `.terminal`, the text the terminal itself showed, where typing is echoed."""
+    answers = stdin.splitlines(keepends=True)
     leader, follower = pty.openpty()
+    child = subprocess.Popen(
+        command, stdin=follower, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd
+    )
+    os.close(follower)
+    chunks = {"out": b"", "err": b"", "tty": b""}
+    seen = ""  # what the child showed since the last answer
+    ends = time.monotonic() + timeout
+    watched = selectors.DefaultSelector()
+    for name, fd in (("out", child.stdout), ("err", child.stderr), ("tty", leader)):
+        watched.register(fd, selectors.EVENT_READ, name)
     try:
-        if stdin:
-            os.write(leader, stdin.encode())
-        return subprocess.run(
-            command,
-            stdin=follower,
-            text=True,
-            capture_output=True,
-            env=env,
-            cwd=cwd,
-            timeout=timeout,
-        )
+        while watched.get_map():
+            left = ends - time.monotonic()
+            if left <= 0:
+                child.kill()
+                raise subprocess.TimeoutExpired(command, timeout)
+            for key, _ in watched.select(min(left, 0.5)):
+                try:
+                    data = os.read(key.fd, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    watched.unregister(key.fileobj)
+                    continue
+                chunks[key.data] += data
+                if key.data != "tty":
+                    seen += data.decode(errors="replace")
+                if answers and PROMPT.search(seen):
+                    os.write(leader, answers.pop(0).encode())
+                    seen = ""
+        child.wait(max(ends - time.monotonic(), 0.1))
+    except subprocess.TimeoutExpired:
+        child.kill()
+        raise
     finally:
-        os.close(follower)
+        watched.close()
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+        for pipe in (child.stdout, child.stderr):
+            pipe.close()
         os.close(leader)
+    done = subprocess.CompletedProcess(
+        command, child.returncode, chunks["out"].decode(), chunks["err"].decode()
+    )
+    done.terminal = chunks["tty"].decode(errors="replace")
+    return done
 
 
 class Machine:
