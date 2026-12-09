@@ -277,7 +277,8 @@ class AskingAgainNeedsANewSession(unittest.TestCase):
         self.assertTrue(asks)
         for line in asks:
             self.assertIn("$try", line)
-            self.assertIn("$BASHPID", line)
+            self.assertIn("$sid", line)
+        self.assertIn("uuid.uuid4()", script)  # unique in every subshell, on bash 3.2 too
 
 
 @unittest.skipUnless(

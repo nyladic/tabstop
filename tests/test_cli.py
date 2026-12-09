@@ -89,7 +89,7 @@ class CliTest(unittest.TestCase):
     def setUp(self):
         # Screens wrap at 96 columns and Tabstop names every folder by its real path, so the
         # fixture is a short real folder: macOS temp folders are long and sit behind /var links.
-        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="tabstop-cli-", dir=short_base())))
+        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="cli-", dir=short_base())))
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.root = self.dir / "projects"
         self.root.mkdir()
