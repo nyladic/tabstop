@@ -346,6 +346,21 @@ class TheProofScript(unittest.TestCase):
         self.assertIn("FAILED: install on A", done.stderr)
         self.assertIn("refused: stub", done.stderr)
 
+    def test_a_failed_export_shows_the_message_export_gave(self):
+        stubs = tempfile.mkdtemp(prefix="ts-noexport-")
+        self.addCleanup(shutil.rmtree, stubs, True)
+        real = shutil.which("python3")
+        stub = Path(stubs) / "python3"
+        stub.write_text(
+            '#!/bin/sh\ncase " $* " in *" export "*) echo "This install cannot encrypt a bundle."'
+            f' >&2; exit 1;; esac\nexec {real} "$@"\n'
+        )
+        stub.chmod(0o755)
+        done = self.run_script(PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("FAILED: export", done.stderr)
+        self.assertIn("This install cannot encrypt a bundle", done.stderr)
+
     def test_a_codex_on_the_path_that_makes_its_own_session_list_changes_nothing(self):
         bin_dir = tempfile.mkdtemp(prefix="ts-codexbin-")
         self.addCleanup(shutil.rmtree, bin_dir, True)
