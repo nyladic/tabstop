@@ -4,6 +4,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Added
 
 - Known limit: if both the plugin and settings hooks are installed, each prints until the clean-up command that `tabstop status` gives is run. The reason is that Tabstop cannot stop a copy older than 0.5.0 or a plugin loaded only with `--plugin-dir`, so it warns instead.
@@ -184,3 +186,7 @@ The first public version. Tabstop shows where each project stopped, and nothing 
 
 [0.3.0]: https://github.com/nyladic/tabstop/releases/tag/v0.3.0
 [0.3.1]: https://github.com/nyladic/tabstop/releases/tag/v0.3.1
+[0.4.0]: https://github.com/nyladic/tabstop/releases/tag/v0.4.0
+[0.4.1]: https://github.com/nyladic/tabstop/releases/tag/v0.4.1
+[0.5.0]: https://github.com/nyladic/tabstop/releases/tag/v0.5.0
+[Unreleased]: https://github.com/nyladic/tabstop/compare/v0.5.0...HEAD
