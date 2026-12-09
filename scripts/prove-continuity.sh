@@ -170,7 +170,7 @@ walk(json.load(sys.stdin))')
 [ -n "$WRONG" ] && { tty_tab a "$PROJECT_A" y forget --yes "$WRONG" >/dev/null || fail "forget"; }
 
 echo "== export from A"
-tty_tab a "$PROJECT_A" "" export shop -o "$WORK/shop.tsb" --passphrase-file "$PASS" >"$WORK/export.out" 2>&1 || { cat "$WORK/export.out"; fail "export"; }
+tty_tab a "$PROJECT_A" "" export shop -o "$WORK/shop.tsb" --passphrase-file "$PASS" >"$WORK/export.out" 2>&1 || { cat "$WORK/export.out" >&2; fail "export"; }
 
 echo "== machine B: ${PROJECT_B#$WORK/}"
 mkdir -p "$(dirname "$PROJECT_B")"
