@@ -18,12 +18,12 @@ import synckit
 ASKS = r"""
 import sys, termios
 for prompt in ("Passphrase? ", "Again? "):
-    sys.stderr.write(prompt)
-    sys.stderr.flush()
     now = termios.tcgetattr(0)
     hidden = list(now)
     hidden[3] &= ~termios.ECHO
     termios.tcsetattr(0, termios.TCSAFLUSH, hidden)
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
     print(sys.stdin.readline().rstrip("\r\n"), flush=True)
     termios.tcsetattr(0, termios.TCSAFLUSH, now)
 """
