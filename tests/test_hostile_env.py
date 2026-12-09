@@ -86,7 +86,7 @@ class HostileEnvironment(unittest.TestCase):
         self.assertFalse(root.startswith(self.base + os.sep))
 
         self.assertFalse(tmp.startswith(os.path.realpath(self.env["HOME"]) + os.sep))
-        self.assertIn(os.path.dirname(root), ceiling.split(os.pathsep))
+        self.assertIn(os.path.dirname(root), ceiling.strip().split(os.pathsep))
 
     def test_a_given_tmpdir_holds_the_test_root(self):
         given = os.path.realpath(tempfile.mkdtemp(prefix="given-", dir=os.environ["TMPDIR"]))

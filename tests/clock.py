@@ -97,6 +97,19 @@ def sandbox() -> None:
                 return True
             walk = os.path.dirname(walk)
 
+    protected = (  # the trees the product refuses as system folders, kept in step with target.py
+        "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev",
+        "/var", "/run", "/opt", "/root", "/private/etc", "/private/var", "/System", "/Library",
+    )  # fmt: skip
+    throwaway = [os.path.realpath(b) for b in ("/tmp", "/var/tmp")]
+
+    def system(base: str) -> bool:
+        """Inside a protected tree that is not one of the two throwaway places."""
+        real = os.path.realpath(base)
+        if any(real == t or real.startswith(t + os.sep) for t in throwaway):
+            return False
+        return any(real == p or real.startswith(p + os.sep) for p in protected)
+
     given = os.environ.get("TMPDIR")
     if given and os.path.isdir(given) and os.access(given, os.W_OK):
         wanted = [given, "/tmp", "/var/tmp", "/dev/shm"]  # the given one first, if it is clean
@@ -105,8 +118,14 @@ def sandbox() -> None:
     bases = [b for b in wanted if b and os.path.isdir(b) and os.access(b, os.W_OK)]
     # Test folders go in the shortest clean base, because screens wrap at 80 columns. HOME goes
     # in one that is not a temporary place, as a person's is not.
-    tmp_base = next((b for b in bases if clean(b, True)), bases[0] if bases else None)
-    home_base = next((b for b in bases if clean(b, False)), tmp_base)
+    # One base holds both, outside the protected trees: macOS gives a long TMPDIR behind /var, and a
+    # HOME there is refused as a system folder.
+    shared = next((b for b in bases if clean(b, False) and not system(b)), None)
+    if shared is None:
+        shared = next((b for b in bases if clean(b, True) and not system(b)), None)
+    tmp_base = home_base = shared or next(
+        (b for b in bases if clean(b, True)), bases[0] if bases else None
+    )
     root = short_folder(tmp_base)
     fake_home = os.path.realpath(tempfile.mkdtemp(prefix="h", dir=home_base))
     atexit.register(shutil.rmtree, root, True)
