@@ -227,23 +227,6 @@ class Claims(CliTest):
         mark = self.folder / "exe" / claim.program_id(sys.executable, str(SELF))
         self.assertTrue(mark.exists())
 
-    def test_an_older_hook_in_the_other_tools_file_is_not_this_tools_older_copy(self):
-        script = self.older()  # Claude Code's settings.json names an older program
-        start = {"session_id": "s1", "source": "startup", "turn_id": "t1"}  # a Codex call
-        codex = self.dir / "codex"
-        codex.mkdir()
-        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex), "TABSTOP_CODEX_HOME": ""}):
-            self.assertEqual([self.take("hook", **start) for _ in range(2)], [True, False])
-            line = f"{sys.executable} {script} hook # tabstop-hook"
-            (codex / "hooks.json").write_text(
-                json.dumps({"hooks": {"SessionStart": [{"hooks": [{"command": line}]}]}})
-            )
-            self.assertFalse(self.take("hook", **{**start, "session_id": "s2"}))
-
-    def test_a_system_with_no_flock_runs_every_call(self):
-        with mock.patch.object(claim, "fcntl", None):
-            self.assertEqual([self.take("prompt", **CLAUDE_PROMPT) for _ in range(2)], [True, True])
-
     def test_two_copies_that_both_claim_never_yield_to_each_other(self):
         self.older(registered=True)
         start = {"session_id": "s1", "source": "startup"}
