@@ -197,6 +197,19 @@ class Runs(CliTest):
         self.assertIn("so a call can answer twice.", said)
         self.assertIn(f"To remove them, run tabstop uninstall --hooks-only {self.folder}.", said)
 
+    def test_status_with_user_settings_hooks_gives_the_global_cleanup_command(self):
+        config = self.dir / "claudecfg"
+        config.mkdir()
+        self.env["CLAUDE_CONFIG_DIR"] = str(config)
+        old = {"type": "command", "command": "python3 /old/tabstop.py hook # tabstop-hook"}
+        (config / "settings.json").write_text(
+            json.dumps({"hooks": {"SessionStart": [{"hooks": [old]}]}})
+        )
+        self.claude([entry()])
+        said = self.said("status")
+        self.assertIn("To remove them, run tabstop uninstall --hooks-only --global.", said)
+        self.assertNotIn("--hooks-only --global FOLDER", said)
+
 
 class CodexRuns(CliTest):
     def setUp(self):
@@ -226,7 +239,7 @@ class CodexRuns(CliTest):
         self.run_tabstop("install", "--codex", tty=True)  # hooks.json written
         self.assertTrue((self.home_dir / "hooks.json").exists())
         self.codex([{"name": "tabstop", "marketplaceName": "tabstop", "enabled": True}])
-        self.assertIn("run tabstop install --codex", self.said())
+        self.assertIn("To remove them, run tabstop install --codex.", self.said())
 
     def test_status_says_install_codex_when_nothing_covers_codex(self):
         self.codex([])
