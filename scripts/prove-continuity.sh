@@ -53,7 +53,7 @@ as() { # machine cwd command...
   case $m in a) dir=$A; home=$HOME_A ;; b) dir=$B; home=$HOME_B ;; c) dir=$C; home=$HOME_C ;; esac
   (
     cd "$cwd" || exit 97
-    env -i PATH="$WORK/bin:$PATH" LANG=C.UTF-8 TZ=UTC HOME="$home" \
+    env -i PATH="$WORK/bin:$PATH" LANG=C.UTF-8 TZ=UTC HOME="$home" TMPDIR="${TMPDIR:-/tmp}" \
       TABSTOP_DB="$dir/store/tabstop.db" TABSTOP_TRANSCRIPTS="$dir/transcripts" \
       TABSTOP_READER=off CODEX_HOME="$home/.codex" PYTHONPATH="$SRC" NO_COLOR=1 \
       PYTHONDONTWRITEBYTECODE=1 "$@"
@@ -121,7 +121,8 @@ echo "== machine A: ${PROJECT_A#$WORK/}"
 mkdir -p "$PROJECT_A" && git_in "$PROJECT_A" init -q -b main || fail "git init"
 echo "checkout" >"$PROJECT_A/checkout.txt"
 git_in "$PROJECT_A" add checkout.txt && git_in "$PROJECT_A" commit -q -m "feat: checkout page" || fail "commit"
-tty_tab a "$PROJECT_A" y install --here --codex >/dev/null
+tty_tab a "$PROJECT_A" y install --here --codex >"$WORK/install-a.out" 2>&1 \
+  || { cat "$WORK/install-a.out" >&2; fail "install on A"; }
 CLAUDE_REPLY=$'Wired the checkout page.\n\ntabstop now: Checkout page wired, payment step next.\ntabstop decided: The delivery fee is 40 rupees, because the owner asked for it.\ntabstop rule: Claude runs the tests before every commit.'
 FOLDER_A=$(printf %s "$PROJECT_A" | sed "s#[^A-Za-z0-9]#-#g")   # how Claude Code names a project folder
 claude_session "$A" sess-a1 "$FOLDER_A" "$PROJECT_A" "$CLAUDE_REPLY"
@@ -174,7 +175,8 @@ tty_tab a "$PROJECT_A" "" export shop -o "$WORK/shop.tsb" --passphrase-file "$PA
 echo "== machine B: ${PROJECT_B#$WORK/}"
 mkdir -p "$(dirname "$PROJECT_B")"
 git clone -q "$PROJECT_A" "$PROJECT_B" || fail "clone"
-tty_tab b "$PROJECT_B" y install --here --codex >/dev/null
+tty_tab b "$PROJECT_B" y install --here --codex >"$WORK/install-b.out" 2>&1 \
+  || { cat "$WORK/install-b.out" >&2; fail "install on B"; }
 codex_empty "$HOME_B/.codex"   # B has Codex too, with no session yet
 hook b "$PROJECT_B" hook sess-b0 >/dev/null
 if [ "$BREAK" != import ]; then
@@ -292,7 +294,8 @@ compare "older file over newer,"
 mkdir -p "$(dirname "$PROJECT_C")" && cp -R "$PROJECT_A" "$PROJECT_C" && git_in "$PROJECT_C" remote remove origin 2>/dev/null
 rm -rf "$PROJECT_C/.claude"
 codex_empty "$HOME_C/.codex"
-tty_tab c "$PROJECT_C" y install --here --codex >/dev/null
+tty_tab c "$PROJECT_C" y install --here --codex >"$WORK/install-c.out" 2>&1 \
+  || { cat "$WORK/install-c.out" >&2; fail "install on C"; }
 hook c "$PROJECT_C" hook sess-c0 >/dev/null
 tty_tab c "$PROJECT_C" yes import "$WORK/shop2.tsb" --project shop-renamed --passphrase-file "$PASS" >"$WORK/c.out" 2>&1 || { cat "$WORK/c.out"; fail "import on C"; }
 for rule in $(tab c "$PROJECT_C" rules 2>/dev/null | grep -o '\br[0-9a-f]\{14\}\b' | sort -u); do
