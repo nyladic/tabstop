@@ -17,12 +17,16 @@ that finds a settings hook run by a program that never registered here yields to
 """
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
 import time
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # no flock here: no claim is ever taken, and every call runs
+    fcntl = None  # type: ignore[assignment]
 
 WAIT = 3.0  # seconds a second source waits for a live owner
 WINDOW = 10.0  # seconds a start claim holds
@@ -86,13 +90,16 @@ def older_program_prints(data: dict) -> bool:
     import sys
 
     from tabstop.cli import settings
+    from tabstop.hooks import codex_input
     from tabstop.hooks.guard import SELF
 
     mine = f"{shlex.quote(sys.executable)} {shlex.quote(str(SELF))}"
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
-    places = [settings.settings_path(None), *settings.session_settings_files(cwd)]
-    codex = os.environ.get("TABSTOP_CODEX_HOME") or os.environ.get("CODEX_HOME")
-    places.append(Path(codex or Path.home() / ".codex") / "hooks.json")
+    if "turn_id" in data or codex_input.is_codex(data):  # Codex looks only at its own hooks file
+        codex = os.environ.get("TABSTOP_CODEX_HOME") or os.environ.get("CODEX_HOME")
+        places = [Path(codex or Path.home() / ".codex") / "hooks.json"]
+    else:
+        places = [settings.settings_path(None), *settings.session_settings_files(cwd)]
     for path in places:
         for line in settings.our_hook_lines(path):
             if settings.runs_by(line, mine):
@@ -112,6 +119,8 @@ def older_program_prints(data: dict) -> bool:
 
 def take(command: str, stdin: str) -> bool:
     """True when this call runs the hook, False when another source or an older copy has it."""
+    if fcntl is None:
+        return True
     try:
         data = json.loads(stdin)
         import sys
@@ -139,7 +148,7 @@ def sweep(root: Path) -> None:
 
 def claim(name: str, start: bool) -> bool:
     root = folder()
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         sweep(root)
     path = root / hashlib.sha256(name.encode()).hexdigest()[:32]
