@@ -28,7 +28,7 @@ from tabstop.cli import help
 from tabstop.core import textclean
 from tabstop.store import connection
 from test_cli import RECENT, ROOT
-from test_output import drain_terminal
+from test_output import drain_terminal, terminal_text
 from test_proof import KEYS, iso_z
 from v2kit import (
     BOLD,
@@ -1330,7 +1330,7 @@ class NarrowEverywhere(InstallKit):
         raw = drain_terminal(leader, follower, process)
         os.close(leader)
         process.wait(timeout=60)
-        return raw.decode().replace("\r\n", "\n")
+        return terminal_text(raw)
 
 
 class SearchFooter(World, Fake):

@@ -112,6 +112,11 @@ def plain(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
+def terminal_text(raw: bytes) -> str:
+    """The text of a whole terminal stream, with its line ends made plain."""
+    return raw.decode().replace("\r\n", "\n")
+
+
 def drain_terminal(leader, follower, process, timeout=60):
     """Read everything the child wrote to a pseudo-terminal, then close the follower.
 
@@ -172,7 +177,7 @@ class Screen(CliTest):
         os.close(leader)
         process.wait(timeout=60)
         process.stderr.close()
-        return raw.decode().replace("\r\n", "\n")
+        return terminal_text(raw)
 
     def repo(self, name="shop", commits=5):
         folder = self.dir / name
