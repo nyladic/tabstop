@@ -72,6 +72,27 @@ def have_cryptography() -> bool:
     return True
 
 
+
+def pty_run(command, stdin, env, cwd, timeout=120):
+    """Run a command with a terminal as its input, holding `stdin`, as a person's is."""
+    leader, follower = pty.openpty()
+    try:
+        if stdin:
+            os.write(leader, stdin.encode())
+        return subprocess.run(
+            command,
+            stdin=follower,
+            text=True,
+            capture_output=True,
+            env=env,
+            cwd=cwd,
+            timeout=timeout,
+        )
+    finally:
+        os.close(follower)
+        os.close(leader)
+
+
 class Machine:
     """One computer: a store, transcripts, repositories and a place to write files."""
 
@@ -150,22 +171,7 @@ class Machine:
                 cwd=cwd or self.dir,
                 timeout=120,
             )
-        leader, follower = pty.openpty()
-        try:
-            if stdin:
-                os.write(leader, stdin.encode())
-            return subprocess.run(
-                command,
-                stdin=follower,
-                text=True,
-                capture_output=True,
-                env=env,
-                cwd=cwd or self.dir,
-                timeout=120,
-            )
-        finally:
-            os.close(follower)
-            os.close(leader)
+        return pty_run(command, stdin, env, cwd or self.dir)
 
     def read(self):
         """Let a command read the transcripts, so the notes are in the store."""
