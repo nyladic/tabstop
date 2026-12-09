@@ -491,8 +491,7 @@ class Docs(unittest.TestCase):
         self.assertIn(f"claude plugin uninstall {PLUGIN_ID}", self.read("docs/reference.md"))
 
     def test_the_changelog_names_the_plugin_under_the_release_that_ships_it(self):
-        # the release workflow numbers the Unreleased section, so the plugin is named there
-        section = self.read("CHANGELOG.md").split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+        section = self.read("CHANGELOG.md").split("## [0.5.0]", 1)[1].split("\n## [", 1)[0]
         self.assertIn("plugin", section)
 
     def test_the_release_commits_every_place_that_names_the_version(self):
