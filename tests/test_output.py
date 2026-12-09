@@ -113,8 +113,10 @@ def plain(text: str) -> str:
 
 
 def terminal_text(raw: bytes) -> str:
-    """The text of a whole terminal stream, with its line ends made plain."""
-    return raw.decode().replace("\r\n", "\n")
+    """The text of a whole terminal stream, with its line ends made plain. The whole stream is
+    decoded and then cleaned, so a line end split across reads is one, and a terminal that writes
+    CR CR LF (a program's own CR LF after the terminal's) gives one line end as well."""
+    return re.sub(r"\r+\n", "\n", raw.decode())
 
 
 def drain_terminal(leader, follower, process, timeout=60):
