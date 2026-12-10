@@ -1,7 +1,17 @@
 name: test
-on: [push, pull_request]
+# Pull requests and pushes to main only. A push to a pull request branch used to start a second,
+# identical run, which doubled the macOS jobs and left them queued for the plan's few macOS runners.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+# A newer push to the same pull request cancels the older run instead of queueing behind it.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     strategy:
@@ -28,12 +38,17 @@ jobs:
       - run: pip install . && tabstop --version && python tabstop.py --version
   test-sync:
     # the optional extra installed, so the encryption tests run and are not skipped, and the age
-    # tool as an independent decoder
+    # tool as an independent decoder. Linux runs every Python; macOS runs the oldest and newest,
+    # because the sync code is plain Python and macOS runners are the scarce resource.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        exclude:
+          - {os: macos-latest, python: "3.11"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
