@@ -57,7 +57,7 @@ class EraseAsks(CliTest):
         self.assertRegex(
             result.stdout,
             r"It also removes message \S+ and the 1 note written in it\.\n"
-            r"Erase decision \w{9}, zebraword is the plan, for good\? ",
+            r"Erase decision \w{15}, zebraword is the plan, for good\? ",
         )
         self.assertIn("[y/N]", result.stdout)
         self.assertIn("Nothing was changed.", result.stdout)
@@ -184,7 +184,7 @@ class ErasePreview(Spy):
         ref = self.db.execute("SELECT ref FROM note_rows WHERE text = 'use sqlite'").fetchone()[0]
         out = self.erase(ref)
         self.assertRegex(out, r"^It also removes message \S+ and the 2 notes written in it\.\n")
-        self.assertRegex(out, r"Erase decision \w{9}, use sqlite, for good\? ")
+        self.assertRegex(out, r"Erase decision \w{15}, use sqlite, for good\? ")
 
     def test_the_allowed_message_prose_shows_but_never_the_hidden_note(self):
         ref = self.hidden_note()

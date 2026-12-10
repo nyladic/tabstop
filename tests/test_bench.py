@@ -21,6 +21,7 @@ from tabstop.hooks import session as hooks_session
 from tabstop.render import delta, since
 from tabstop.render import status as render_status
 from tabstop.store.schema import SCHEMA_VERSION
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE_COPY = (
@@ -431,7 +432,7 @@ class SourcesBySession(Case):
         again = self.E.store_connection.connect(path)
         self.addCleanup(again.close)
         self.assertTrue(set(names) <= have(again), "a store made before them gets them on connect")
-        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(again.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
 
 
 class Slim(Case):

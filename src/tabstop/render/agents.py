@@ -3,7 +3,7 @@
 import shlex
 from datetime import datetime, timedelta
 
-from tabstop.core import textclean
+from tabstop.core import isotime, textclean
 from tabstop.core.clock import at_stamp, stamp
 from tabstop.core.viewtypes import parse_known, parse_time
 from tabstop.render import text
@@ -22,7 +22,6 @@ MIN_TYPE = 5
 MIN_TASK = 12
 NARROW = 30  # a task column narrower than this moves the task and facts to the lines below
 STACK_BELOW = 60
-NOT_READ = "edits, commits and tests not read for Codex"
 WHY = {
     "error-result": "failed because the parent got an error result",
     "error-status": "failed because the parent's result status says it failed",
@@ -116,10 +115,6 @@ def changes_facts(entry: dict) -> list[str]:
     return facts
 
 
-def _note(entry: dict, column: int) -> list[str]:
-    return [" " * column + NOT_READ] if entry["tool"] == "codex" else []
-
-
 def command_for(name: str, options: dict) -> str:
     parts = ["tabstop agents", shlex.quote(name), "--all"]
     if options.get("since"):
@@ -165,13 +160,12 @@ def edit_fact(entry: dict) -> str:
 
 def run_facts(entry: dict, today) -> list[Fact]:
     """The facts under one run, in a fixed order."""
-    codex = entry["tool"] == "codex"
     away = entry["edits"].get("outside") or 0
-    inside = 0 if codex else entry["edits"]["count"] - away
-    facts = [Fact("edits", "not read for Codex" if codex else edit_fact(entry))]
-    if not codex and entry["recorded_commits"]:
+    inside = entry["edits"]["count"] - away
+    facts = [Fact("edits", edit_fact(entry))]
+    if entry["recorded_commits"]:
         facts.append(Fact("commits", f"{len(entry['recorded_commits'])} recorded"))
-    if not codex and (inside or entry["recorded_commits"]):
+    if inside or entry["recorded_commits"]:
         later = [f for f in changes_facts(entry) if not f.startswith("recorded")]
         if later:
             facts.append(Fact("changes", ", ".join(later)))
@@ -283,7 +277,7 @@ NOTHING = "No agents recorded. To turn Tabstop on for a project, run tabstop ins
 
 
 def when_of(moment: str, today) -> str:
-    local = datetime.fromisoformat(moment.replace("Z", "+00:00")).astimezone()
+    local = isotime.parse(moment).astimezone()
     days = (today - local.date()).days
     word = "today" if days == 0 else "yesterday" if days == 1 else text.short_day(moment, today)
     return f"{word} {local.strftime('%H:%M')}"
@@ -298,7 +292,7 @@ def worktree_line(entry: dict) -> str:
 def changes_line(entry: dict) -> str:
     found = entry["changes"]
     if not found["known"]:
-        return "not read for Codex" if entry["tool"] == "codex" else UNKNOWN[found["reason"]]
+        return UNKNOWN[found["reason"]]
     if found["uncommitted"]:
         return f"{len(found['uncommitted'])} uncommitted ({', '.join(found['uncommitted'])})"
     later = [f for f in changes_facts(entry) if f.startswith("later")]
@@ -307,8 +301,6 @@ def changes_line(entry: dict) -> str:
 
 def tests_line(entry: dict) -> str:
     found = entry["tests"]
-    if not found["known"]:
-        return "not read for Codex"
     at = f" {at_stamp(found['run_at'])}" if found["run_at"] else ""
     # With no code edit, any edit of its own with a path is docs, covered by a run or not.
     if found["state"] == "none" and (found.get("docs_edits") or entry["edits"].get("files")):
@@ -375,8 +367,6 @@ def parent_line(entry: dict, rows: dict) -> str:
 def edit_points(entry: dict, everything: bool) -> tuple[list[Point], str]:
     """The Edits section's points, then the hint for the files left out."""
     found = entry["edits"]
-    if not found["known"]:
-        return [Point("Not read for Codex.")], ""
     away = found.get("outside") or 0
     files = found["files"]
     shown_ = files if everything else files[:ROWS]
@@ -392,8 +382,6 @@ def edit_points(entry: dict, everything: bool) -> tuple[list[Point], str]:
 
 
 def commit_points(entry: dict) -> list[Point]:
-    if entry["tool"] == "codex":
-        return [Point("Not read for Codex.")]
     points = [Point(f"Recorded commit {c['sha']}.") for c in entry["recorded_commits"]]
     points = points or [Point("None recorded.")]
     changes = changes_line(entry)
@@ -455,7 +443,7 @@ def detail_view(
         hints.append(f"To list every child, run tabstop agents {entry['id']} --all.")
     if after:
         hints.append(after_note(after))
-    if entry["kind"] == "subagent" and not codex:
+    if entry["kind"] == "subagent":
         hints.append("Tabstop check does not see subagent edits.")
     if listing.rereading and entry["active_ms"] is None and not codex:
         hints.append(REREADING)

@@ -114,11 +114,11 @@ The sentences never contain stored text, paths, counts or exception text. A clos
 
 ## Codex
 
-Codex CLI has hooks, but Tabstop installs none for it yet, so Codex sessions are read from their rollout files on disk and get no start-up card. `tabstop install --codex` registers one Codex home in Tabstop's own database and changes no file in that home.
+Codex CLI runs the same three hooks as Claude Code, and `hooks/codex_input.py` names a Codex session as the store does, from strings alone, before the hooks run unchanged. `tabstop install --codex` registers one Codex home in Tabstop's own database. When the Codex plugin is off, it also adds the hooks to that home's `hooks.json`. The sessions are read from their rollout files on disk.
 
 `ingest/codex.py` does not walk the folder looking for sessions. Codex keeps its own list of sessions in `state_N.sqlite`. Tabstop opens that file read-only through SQLite's authorizer set to deny by default, allowing only six columns of its `threads` table, plus the table names and that table's column list. A rollout file is opened only after that list says the session started in a project you installed.
 
-Of each session it keeps your messages, the agent's replies and their `tabstop` notes, plus a run record of times, status, duration, token count and folder, and for a spawned agent its name and parent. It keeps no commands, file changes or test runs. Reading runs when you run a command, or in the background when a Claude Code hook starts the reader.
+Of each session it keeps your messages, the agent's replies and their `tabstop` notes, plus a run record of times, status, duration, token count and folder, and for a spawned agent its name and parent. From a main thread it also keeps the test commands and successful `apply_patch` files (`ingest/codextools.py`), as the same work and test run rows a Claude Code session gives. Reading runs when you run a command, or in the background when a Claude Code hook starts the reader.
 
 Codex sessions are stored in the same tables as Claude Code sessions, tagged by tool, so the same code reads both.
 
@@ -151,7 +151,7 @@ Tabstop's rule is that it stores nothing until you say so, and then only what yo
 
 The store is one SQLite file, by default `tabstop.db` in `~/.local/share/tabstop` (or the path in `TABSTOP_DB`). It runs in WAL mode, with `secure_delete` on and owner-only file modes, which are 0600 for the files and 0700 for the default folder. A folder named by `TABSTOP_DB` that already exists keeps its own permissions (`store/connection.py`). A `-wal` and `-shm` file sit next to it, plus a `.reader.lock` file so only one background reader runs.
 
-The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_15`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
+The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_17`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
 
 An older one is upgraded in place, and your messages and notes stay. Each migration checks what already exists before it changes anything, so a run interrupted halfway can be repeated. The upgrade runs in whichever hook opens the store first, so a step whose work grows with your history only leaves a mark. Schema 14 adds its columns and the `relist_14` mark, and the readers that read the whole history (the background reader, and `tabstop agents` and `check`) list the subagent files it owes a read from their first byte, 64 sessions per committed batch, carrying on from the last batch after a kill.
 
@@ -186,6 +186,8 @@ TABSTOP_DB=/tmp/tabstop-test.db python3 tests/tagrun.py all
 ```
 
 `tests/tagrun.py` runs the whole suite or only the tests with one tag, and prints one line per failure class instead of every trace.
+
+A worker that goes 15 minutes without finishing a test is stuck. A watchdog prints every thread's stack and exits it, so the run fails with the test's name in the log in place of waiting for the CI limit. `TAGRUN_TIMEOUT` sets the seconds, and tagrun refuses a value that is not a finite number above 0.
 
 With `-j auto` it runs the suite in parallel, and CI runs it that way. Each test module goes to one of several worker processes, one for each CPU less two. Each worker is `tagrun.py` itself running its share, with its own database next to the one in `TABSTOP_DB` and its own temporary folder, so no two workers share a store or a temporary folder. The shares are balanced by how long each module took in the last run, and by test counts on the first run. A module that would take longer than an even share is split by test class over several workers. The tests that must have the machine to themselves run alone after the others. Most of them have time limits that a busy machine would miss, and `test_public_hygiene` reads the scratch folders other tests make in the checkout. `SERIAL` in `tagrun.py` names these modules and says why for each. The summary is the same as a run in one process, with one more line giving the wall time and the number of workers.
 

@@ -60,6 +60,9 @@ def remembered(key: tuple, work):
     return kept[key]
 
 
+SYSTEM_TEMP = ("/tmp", "/var/tmp", "/dev/shm")
+
+
 @lru_cache(maxsize=512)
 def git_root(folder: str) -> str:
     """Find a folder's main repository, so worktrees and subfolders count as one place.
@@ -74,8 +77,15 @@ def git_root(folder: str) -> str:
         if git.is_file():
             pointer = git.read_text(errors="replace").strip()
             match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            return os.path.realpath(match.group(1)) if match else str(candidate)
+            return pointed_folder(match.group(1), str(candidate)) if match else str(candidate)
     return ""
+
+
+def pointed_folder(target: str, base: str) -> str:
+    """The real path a git pointer names. A relative one (git 2.48 and later, with
+    `worktree.useRelativePaths`) is read from the folder of the file that holds it, never from the
+    folder the process happens to be in."""
+    return os.path.realpath(target if os.path.isabs(target) else os.path.join(base, target))
 
 
 class Facts:
@@ -121,7 +131,7 @@ class Facts:
             with open(git, errors="replace") as file:
                 pointer = file.read().strip()
             match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            found = self.realpath(match.group(1)) if match else folder
+            found = self.realpath(pointed_folder(match.group(1), folder)) if match else folder
         else:
             parent = os.path.dirname(folder)
             found = "" if parent == folder else self.git_root(parent)
@@ -145,6 +155,29 @@ def is_throwaway(path: str) -> bool:
     )
 
 
+def broad_places() -> frozenset[str]:
+    """Folders no repository may stand for: the filesystem root, the user's home folder and the
+    top-level system temporary folders. Their `.git`, when there is one, is a stray."""
+    return _broad(str(Path.home()), tempfile.gettempdir())
+
+
+@lru_cache(maxsize=8)
+def _broad(home: str, temp: str) -> frozenset[str]:
+    places = {"/", os.path.realpath(home), *(os.path.realpath(one) for one in SYSTEM_TEMP)}
+    temp = os.path.realpath(temp)
+    # a system temp, top-level or the per-user folder macOS gives (/private/var/folders/xx/yy/T),
+    # not a scratch folder somebody made under a home
+    if os.path.dirname(temp) == "/" or temp.startswith(("/private/var/folders/", "/var/folders/")):
+        places.add(temp)
+    return frozenset(places)
+
+
+def stray_git(folder: str) -> str:
+    """The `.git` that makes a broad place the project of `folder`, or '' when it is not one."""
+    root = git_root(os.path.realpath(folder))
+    return os.path.join(root, ".git") if root and root in broad_places() else ""
+
+
 def no_project_place(path: str) -> bool:
     """Name the places that say nothing about what is being worked on."""
     return path in (os.path.realpath(Path.home()), Path(path).anchor) or is_throwaway(path)
@@ -162,6 +195,8 @@ def attribute(cwd: str, current: str = "", facts: "Facts | None" = None, db=None
         return current
     path = facts.realpath(cwd) if facts is not None else os.path.realpath(cwd)
     root = facts.git_root(path) if facts is not None else git_root(path)
+    if root and root in broad_places():  # a stray .git: file nothing under it, as for no project
+        return current
     if root:
         return root
     if current and is_inside(path, current):
@@ -199,6 +234,9 @@ def base_name(root: str) -> str:
 
 HOOK_MARK = "# tabstop-hook"
 HOOK_MARKS = (HOOK_MARK,)
+# The three hooks, with their timeouts in seconds: the one list Claude Code's install, Codex's
+# install and the plugin file are all made from.
+HOOKS = (("SessionStart", "hook", 15), ("UserPromptSubmit", "prompt", 5), ("Stop", "stop", 5))
 # The scope entry that means every folder. A folder entry is always an absolute path, so the two
 # never meet.
 EVERYTHING = "*"
@@ -216,6 +254,11 @@ def has_our_hook(settings: Path) -> bool:
         hooks = jsontext.loads(settings.read_text()).get("hooks", {})
     except (OSError, ValueError, AttributeError):
         return False
+    return hooks_have_ours(hooks)
+
+
+def hooks_have_ours(hooks: object) -> bool:
+    """Say whether a settings `hooks` value holds a command Tabstop wrote."""
     if not isinstance(hooks, dict):
         return False
     for groups in hooks.values():
@@ -266,7 +309,9 @@ def pointed_tree(pointer: Path) -> str:
         text = pointer.read_text(errors="replace").strip()
     except OSError:
         return ""
-    return os.path.realpath(text[: -len("/.git")]) if text.endswith("/.git") else ""
+    return (
+        pointed_folder(text[: -len("/.git")], str(pointer.parent)) if text.endswith("/.git") else ""
+    )
 
 
 SKIPPED_FOLDERS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -280,7 +325,8 @@ def project_root(folder: str) -> str:
     This is the only unit a scope holds.
     """
     path = os.path.realpath(folder)
-    return git_root(path) or path
+    root = git_root(path)
+    return path if root in broad_places() else root or path  # a stray repository is no project
 
 
 def listing(folder: str) -> list[str]:

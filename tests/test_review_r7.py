@@ -88,8 +88,9 @@ class GitReach(Repos):
         home.mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(home)}):
             self.assertFalse(gitrun.owns_repository(str(home)))
-            self.assertEqual(
-                gitrun.clean_environment()["GIT_CEILING_DIRECTORIES"], str(home.parent)
+            self.assertIn(
+                str(home.parent),
+                gitrun.clean_environment()["GIT_CEILING_DIRECTORIES"].split(os.pathsep),
             )
 
 

@@ -25,11 +25,24 @@ class Codex(unittest.TestCase):
             with self.subTest(doc=name):
                 self.assertNotRegex(text, NO_HOOKS)
 
-    def test_the_readme_says_tabstop_installs_no_codex_hooks_yet(self):
+    def test_the_changelog_does_not_promise_more_than_the_terminal_check(self):
+        """Install asks at a terminal, and a program that opens its own terminal can answer. The
+        notes say what holds, not that an agent can never trust the hooks."""
+        for name in ("CHANGELOG.md", "src/tabstop/CHANGELOG.md"):
+            text = " ".join((ROOT / name).read_text().split())
+            self.assertNotIn("must never be able", text)
+            if name == "CHANGELOG.md":  # the shipped copy gets the Unreleased notes at release
+                self.assertIn("only when its input is a terminal and the answer is yes", text)
+                self.assertIn("a program with no terminal cannot record it", text)
+
+    def test_the_readme_says_codex_hooks_need_a_trust_review(self):
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("Tabstop installs no Codex hooks yet", readme)
+        self.assertIn("also trusts Tabstop's three hooks in Codex", readme)
+        self.assertIn("Codex skips hooks you have not trusted", readme)
         reference = (ROOT / "docs" / "reference.md").read_text()
-        self.assertIn("| Start-up card | yes, through hooks | not yet", reference)
+        self.assertIn(
+            "| Start-up card | yes, through hooks | yes, through hooks you trust", reference
+        )
 
 
 class Readme(unittest.TestCase):
@@ -39,6 +52,7 @@ class Readme(unittest.TestCase):
         "Install",
         "First run",
         "Works with our other tools",
+        "Move to another machine",
         "Privacy",
         "Status and limits",
         "Updating",
@@ -203,11 +217,11 @@ class Readme(unittest.TestCase):
 class SourceArchive(unittest.TestCase):
     def test_every_test_fixture_goes_in_the_source_archive(self):
         manifest = (ROOT / "MANIFEST.in").read_text()
-        self.assertIn("recursive-include tests/fixtures *.json *.db", manifest)
+        self.assertIn("recursive-include tests/fixtures *.json *.jsonl *.db", manifest)
         for path in (ROOT / "tests" / "fixtures").rglob("*"):
             if path.is_file():
                 with self.subTest(fixture=path.name):
-                    self.assertIn(path.suffix, (".json", ".db"))
+                    self.assertIn(path.suffix, (".json", ".jsonl", ".db"))
 
 
 class Examples(unittest.TestCase):

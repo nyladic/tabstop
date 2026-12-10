@@ -38,7 +38,7 @@ def between(text: str, old: str, new: str) -> list[tuple[str, str, str]]:
 
 def plain(body: str, width: int) -> str:
     """A section as plain prose lines wrapped to `width`. A heading loses its marks, a bullet is
-    wrapped under its first letter, and the colon that opens a reason is said in words."""
+    wrapped under its first letter."""
     lines = []
     for raw in body.splitlines():
         line = raw.strip()
@@ -47,7 +47,6 @@ def plain(body: str, width: int) -> str:
         elif line.startswith("#"):
             lines.append(line.lstrip("# "))
         else:
-            line = line.replace(" Why: ", " The reason is that ")
             lead = "- " if line.startswith("- ") else ""
             wrapped = textwrap.wrap(
                 line[len(lead) :],

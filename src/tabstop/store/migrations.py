@@ -17,6 +17,7 @@ from tabstop.core.projects import (
 )
 
 from . import actions, importfiles, transactions
+from .errors import SchemaMismatch
 from .meta import AWAY, PARKED, PARKED_MARK, REPAIRS, meta_value, refile_key, set_meta
 from .schema import (
     AGENT_INDEXES,
@@ -33,6 +34,7 @@ from .schema import (
     NEW_COLUMNS_12,
     NEW_COLUMNS_13,
     NEW_COLUMNS_14,
+    PEER_TABLES,
     REPAIR_INDEXES,
     REPORT_SCHEMA,
     SCHEMA_2,
@@ -357,10 +359,123 @@ def migrate(db: sqlite3.Connection) -> int:
     return version
 
 
+# The one final shape of each sync table, written out and never computed from a store: its CREATE
+# statement, each named index's CREATE statement, and the names of the indexes SQLite makes for its
+# keys, all with runs of whitespace as one space. Comparing the statements compares everything they
+# say (types, defaults, constraints, collation, partial-index conditions), so nothing is left to a
+# list of properties. A store that claims schema 16 or 17 and holds any of these in another form,
+# or any trigger on them, was made by a development build. A test holds this literal to what a new
+# store and an upgraded one really make, so it cannot drift from the migrations.
+FINAL_SHAPES = {
+    "peer_notes": (
+        (
+            "CREATE TABLE peer_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, project TEXT NOT "
+            "NULL, named TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, text TEXT NOT NULL DEFAULT"
+            " '', target TEXT NOT NULL DEFAULT '', target_key TEXT NOT NULL DEFAULT '', at TEXT "
+            "NOT NULL, origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, origin_session "
+            "TEXT NOT NULL, received_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN "
+            "('stored', 'suggested', 'accepted')), event_ref TEXT NOT NULL, accepted_ref TEXT NOT "
+            "NULL DEFAULT '', via_device TEXT NOT NULL DEFAULT '')"
+        ),
+        {
+            "peer_notes_ref": ("CREATE INDEX peer_notes_ref ON peer_notes (ref)"),
+            "peer_notes_event": ("CREATE INDEX peer_notes_event ON peer_notes (event_ref)"),
+        },
+        ("sqlite_autoindex_peer_notes_1",),
+    ),
+    "peer_todos": (
+        (
+            "CREATE TABLE peer_todos (id TEXT PRIMARY KEY, origin_device TEXT NOT NULL, "
+            "received_at TEXT NOT NULL)"
+        ),
+        {},
+        ("sqlite_autoindex_peer_todos_1",),
+    ),
+    "erased_messages": (
+        ("CREATE TABLE erased_messages (event_ref TEXT PRIMARY KEY)"),
+        {},
+        ("sqlite_autoindex_erased_messages_1",),
+    ),
+    "erased_notes": (
+        (
+            "CREATE TABLE erased_notes (key TEXT PRIMARY KEY, ref TEXT NOT NULL, event_ref TEXT "
+            "NOT NULL, position INTEGER NOT NULL, project TEXT NOT NULL, hlc_ms INTEGER NOT NULL,"
+            " origin_device TEXT NOT NULL, origin_tool TEXT NOT NULL, origin_session TEXT NOT "
+            "NULL)"
+        ),
+        {},
+        ("sqlite_autoindex_erased_notes_1",),
+    ),
+    "project_links": (
+        ("CREATE TABLE project_links (link TEXT PRIMARY KEY, project TEXT NOT NULL)"),
+        {},
+        ("sqlite_autoindex_project_links_1",),
+    ),
+}
+
+
+def shape_of(db: sqlite3.Connection, table: str) -> tuple:
+    """A table's CREATE statement, its named indexes' statements and its key indexes' names, in
+    FINAL_SHAPES's form."""
+
+    def one_line(sql: str) -> str:
+        return " ".join(sql.split())
+
+    sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()["sql"]
+    named, keys = {}, []
+    for row in db.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?", (table,)
+    ):
+        if row["sql"] is None:
+            keys.append(row["name"])
+        else:
+            named[row["name"]] = one_line(row["sql"])
+    return one_line(sql), named, tuple(sorted(keys))
+
+
+def matches_final(db: sqlite3.Connection, table: str) -> bool:
+    return shape_of(db, table) == FINAL_SHAPES[table]
+
+
+def has_trigger_on_sync_tables(db: sqlite3.Connection) -> bool:
+    marks = ",".join("?" for _ in FINAL_SHAPES)
+    return (
+        db.execute(
+            f"SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ({marks})",
+            tuple(FINAL_SHAPES),
+        ).fetchone()
+        is not None
+    )
+
+
+def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
+    """A store that claims schema 16 or 17 was made by a development build when any sync table it
+    holds is not in the final shape (FINAL_SHAPES), at 17 when one is missing, when a trigger sits
+    on one, or when it holds the quarantine table. Refuse it plainly rather than read it as
+    something it is not."""
+    if version not in (16, 17):
+        return
+    tables = {
+        row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    needed = set(FINAL_SHAPES) if version == 17 else set()
+    final = (
+        needed <= tables
+        and all(matches_final(db, table) for table in FINAL_SHAPES if table in tables)
+        and not has_trigger_on_sync_tables(db)
+    )
+    if "peer_quarantine" in tables or not final:
+        raise SchemaMismatch(
+            f"This store claims schema {version} but was made by a development build of Tabstop, "
+            "and this one cannot read it. Move the file aside to start a new store."
+        )
+
+
 def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
     """Run each step the stored version still needs. Return the version after them and whether the
     search text moved.
     """
+    refuse_development_shape(db, version)
 
     def due(until: int) -> bool:
         return version in (0, *range(2, until))
@@ -389,6 +504,8 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (13, upgrade_13),
         (14, upgrade_14),
         (15, upgrade_15),
+        (16, upgrade_16),
+        (17, upgrade_17),
     )
     for until, step in later:
         if due(until):
@@ -477,6 +594,47 @@ def upgrade_15(db: sqlite3.Connection) -> None:
     for statement in TODO_TABLES:
         db.execute(statement)
     db.execute("PRAGMA user_version = 15")
+
+
+def upgrade_16(db: sqlite3.Connection) -> None:
+    """Schema 15 to 16, inside the caller's transaction: note IDs go from a letter and 8 hex to a
+    letter and 14 hex of the same sha1. No table changes and no note is dropped.
+
+    A note's ref is rewritten only when it is that note's own old ID, so a hand-edited row stays as
+    it was. An action or saved-report row follows only when exactly one note held its old ID.
+    """
+    import hashlib
+
+    from tabstop.core.notes import LEGACY_HEX, REF_HEX
+
+    renamed: dict[str, set[str]] = {}
+    for row in db.execute("SELECT session, event_ref, position, ref FROM note_rows").fetchall():
+        old = row["ref"]
+        full = hashlib.sha1(f"{row['event_ref']}\0{row['position']}".encode()).hexdigest()
+        if len(old) == 1 + LEGACY_HEX and old[1:] == full[:LEGACY_HEX]:
+            new = old[0] + full[:REF_HEX]
+            db.execute(
+                "UPDATE note_rows SET ref = ? WHERE session = ? AND event_ref = ? AND position = ?",
+                (new, row["session"], row["event_ref"], row["position"]),
+            )
+            renamed.setdefault(old, set()).add(new)
+    for old, news in renamed.items():
+        if len(news) == 1:
+            new = next(iter(news))
+            db.execute("UPDATE actions SET ref = ? WHERE ref = ?", (new, old))
+            db.execute(
+                "UPDATE report_deps SET value = ? WHERE kind = 'note' AND value = ?", (new, old)
+            )
+    db.execute("PRAGMA user_version = 16")
+
+
+def upgrade_17(db: sqlite3.Connection) -> None:
+    """Schema 15 or 16 to 17, inside the caller's transaction: the tables for what a bundle from
+    another machine brought, and for the messages an erase scrubbed. Nothing that is read today
+    changes, and every row stays."""
+    for statement in PEER_TABLES:
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 17")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

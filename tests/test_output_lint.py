@@ -15,6 +15,7 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
+import itertools
 import json
 import os
 import re
@@ -336,6 +337,56 @@ class RoutesRunWhatTheyName(unittest.TestCase):
             lint_routes.ROUTES = saved
 
 
+def unreleased(text: str) -> str:
+    """The body of the `## [Unreleased]` section, or "" when there is none."""
+    found = re.search(r"(?m)^## \[Unreleased\][ \t]*$", text)
+    if not found:
+        return ""
+    stop = re.search(r"(?m)^## ", text[found.end() :])
+    end = found.end() + stop.start() if stop else len(text)
+    return text[found.end() : end].strip("\n")
+
+
+class UnreleasedChangelog(unittest.TestCase):
+    """`update changes` prints a released section as prose. The [Unreleased] section becomes one at
+    the release, so it is held to the same text rules before then."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def breaches(self, text: str) -> list[str]:
+        from tabstop.core import changelog
+
+        body = unreleased(text)
+        return prose_breaches("unreleased", changelog.plain(body, 80))
+
+    def test_the_unreleased_section_of_the_repository_is_plain_prose(self):
+        text = (self.ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(self.breaches(text), [])
+
+    def test_a_colon_inside_a_sentence_in_unreleased_fails(self):
+        text = "## [Unreleased]\n\n- It starts no timer: a hook stuck.\n\n## [0.4.0] - 2026-12-06\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_semicolon_in_unreleased_fails(self):
+        text = "## [Unreleased]\n\n- One thing; another thing.\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_why_label_in_unreleased_fails(self):
+        text = "## [Unreleased]\n\n- It does a thing. Why: a person asked.\n"
+        self.assertEqual(len(self.breaches(text)), 1)
+
+    def test_a_reason_in_words_passes(self):
+        text = "## [Unreleased]\n\n- It does a thing. The reason is that a person asked.\n"
+        self.assertEqual(self.breaches(text), [])
+
+    def test_a_bad_line_in_a_released_section_is_not_read_as_unreleased(self):
+        text = "## [Unreleased]\n\n- Fine.\n\n## [0.4.0] - 2026-12-06\n\n- Bad: line.\n"
+        self.assertEqual(self.breaches(text), [])
+
+    def test_no_unreleased_section_is_nothing_to_check(self):
+        self.assertEqual(self.breaches("## [0.4.0] - 2026-12-06\n\n- Bad: line.\n"), [])
+
+
 class LintCatchesMutants(unittest.TestCase):
     """Each mutant output must fail the check it targets."""
 
@@ -395,6 +446,8 @@ SEEDED = tuple(
 
 
 class OutputLint(textcanary.TextCase):
+    hook_runs = itertools.count(1)
+
     def fill(self, part: str, info: dict) -> str:
         for key, value in info.items():
             part = part.replace("{" + key + "}", value)
@@ -423,6 +476,8 @@ class OutputLint(textcanary.TextCase):
     def run_any(self, route: lint_routes.Route, info: dict, lint: bool = False) -> str:
         argv = [self.fill(part, info) for part in route.argv]
         stdin = self.fill(route.stdin, info)
+        # each run is a new Claude Code session, so no run is another copy of the last one's hook
+        stdin = stdin.replace("cnry-hook", f"cnry-hook-{next(self.hook_runs)}")
         process = subprocess.Popen(
             [sys.executable, str(textcanary.ROOT / "tabstop.py"), *argv],
             stdin=subprocess.PIPE,

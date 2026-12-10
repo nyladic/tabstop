@@ -12,6 +12,7 @@ import re
 import shlex
 import sqlite3
 import stat
+import sys
 import time
 import unicodedata
 import uuid
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from tabstop.core import jsontext, textclean
 from tabstop.core.projects import EVERYTHING, event_in_scope, locate
+from tabstop.ingest import codextools, runscan
 from tabstop.ingest.transcript import Event, OutOfTime, is_automated, without_footer
 
 ROLLOUT = re.compile(
@@ -28,8 +30,8 @@ ROLLOUT = re.compile(
 STATE_DB = re.compile(r"state_(\d+)\.sqlite")
 INJECTED = ("<environment_context", "<user_instructions", "<turn_aborted", "# AGENTS.md")
 COLUMNS = ("id", "rollout_path", "cwd", "originator", "source", "archived")
-CAP = 4 << 20  # the longest record the scanner holds; a longer one is drained without being kept
-CHUNK = 1 << 20
+CHUNK = 1 << 20  # a record is read in pieces this long, so a huge one cannot pass the deadline
+CAP = 16 << 20  # the longest record the scanner holds; a longer one is drained without being kept
 FIRST = 1 << 20  # the first record is at most this long, newline included
 AUTH_LOG = None  # a test sets a list to see every request the authorizer answers
 
@@ -134,7 +136,11 @@ def open_index(path: str) -> sqlite3.Connection:
 
 
 def inside(path: str, folder: str) -> bool:
-    return path.startswith(folder.rstrip("/") + "/")
+    """Whether a path is under a folder, by whole components, with the case rule of the platform."""
+    base = folder.rstrip("/") + "/"
+    if sys.platform == "darwin":
+        return path.casefold().startswith(base.casefold())
+    return path.startswith(base)
 
 
 def index_chunks(home: str, size: int = 200):
@@ -357,12 +363,18 @@ def home_admissions(home, scope, notes, only, deadline) -> list[Admission]:
 
 
 def home_of(db: sqlite3.Connection, path) -> sqlite3.Row | None:
-    """The consented home whose stored path is a lexical prefix of the candidate, with the candidate
-    under its sessions folder. Only strings are compared: nothing on disk is asked.
+    """The consented home whose sessions folder holds the candidate. Only strings of the candidate
+    are compared and nothing on disk is asked about it. A home is known by its stored real path and
+    by the spelling the environment selects for it (a link such as ~/.codex), since that is how
+    Codex names its files. The platform's case rule applies.
     """
     candidate = os.path.abspath(os.fspath(path))
+    chosen = os.path.abspath(default_home())
     for home in consented_homes(db):
-        if inside(candidate, home["path"].rstrip("/") + "/sessions"):
+        names = [home["path"]]
+        if os.path.realpath(chosen) == home["path"]:
+            names.append(chosen)  # the selected home's own spelling, resolved once
+        if any(inside(candidate, name.rstrip("/") + "/sessions") for name in names):
             return home
     return None
 
@@ -452,7 +464,8 @@ def read_line(
     ('ok', bytes, end); ('oversized', b'', end) when it is longer than `cap` (only `cap` bytes are
     ever held); ('draining', b'', position) when an oversized record has no newline before `upto` or
     the deadline; ('pending', b'', start) when a record within the cap has no newline before `upto`
-    yet.
+    yet. A record the deadline cuts short never restarts: what is read of it is dropped as it goes
+    and the next batch carries on from where this one stopped.
     """
     cap = CAP if cap is None else cap
     file.seek(start)
@@ -475,10 +488,8 @@ def read_line(
 
 
 def drain(file, position: int, upto: int, deadline: float | None) -> tuple[int, bool]:
-    """Discard the rest of an oversized record.
-
-    Returns where it got to and whether it found the newline.
-    """
+    """Discard the rest of an oversized record. Returns where it got to and whether it found the
+    newline."""
     file.seek(position)
     while position < upto:
         chunk = file.readline(min(CHUNK, upto - position))
@@ -497,13 +508,13 @@ class CodexState:
     """What a scan carries from one batch to the next."""
 
     fmt: str = ""  # '' until the first message line, then 'items' or 'plain' for good
-    draining: bool = False
     here: str = ""
     here_valid: bool = False
     turn: int = 0
     root: str = ""
     scripted: bool = False
     session8: str = ""
+    draining: bool = False  # the cursor is inside an oversized record that is being skipped
 
 
 TASKS = {"task_started": "started", "task_complete": "complete", "turn_aborted": "aborted"}
@@ -566,16 +577,21 @@ class CodexScan:
 
     settled: int = 0
     fmt: str = ""
-    draining: bool = False
     here: str = ""
     here_valid: bool = False
     turn: int = 0
     root: str = ""
     scripted: bool = False
     session8: str = ""
+    draining: bool = False
+    skipped: int = 0  # records not read: over the size cap, or holding a NUL byte
     events: list = field(default_factory=list)
+    work: list = field(default_factory=list)  # files changed, as Claude's scan lists them
+    calls: list = field(default_factory=list)  # test commands run
+    results: list = field(default_factory=list)  # what they answered
+    unplaced: list = field(default_factory=list)
+    runs: runscan.RunFacts = field(default_factory=runscan.RunFacts)  # edits and commits per call
     injected: int = 0
-    skipped_oversized: int = 0
     partial: bool = False
     more: bool = False
     facts: CodexFacts = field(default_factory=CodexFacts)
@@ -583,13 +599,13 @@ class CodexScan:
     def state(self) -> CodexState:
         return CodexState(
             self.fmt,
-            self.draining,
             self.here,
             self.here_valid,
             self.turn,
             self.root,
             self.scripted,
             self.session8,
+            self.draining,
         )
 
 
@@ -674,7 +690,7 @@ def keep_message(scan: CodexScan, kind, payload, at: str, line_start: int) -> No
         )
 
 
-def scan_codex(
+def scan_codex(  # noqa: PLR0912 (one loop that keeps, skips, drains and counts)
     file,
     start: int,
     upto: int,
@@ -685,19 +701,19 @@ def scan_codex(
 ) -> CodexScan:
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
-    file. A doubtful folder, or any oversized record, shuts `here` until the next valid
-    turn_context, and nothing is kept while it is shut.
+    file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
+    while it is shut. A record over the size cap is skipped and counted, and shuts `here` too.
     """
     scan = CodexScan(
         start,
         state.fmt,
-        state.draining,
         state.here,
         state.here_valid,
         state.turn,
         state.root,
         state.scripted,
         state.session8,
+        state.draining,
     )
     offset, lines = start, 0
     if scan.draining:
@@ -717,7 +733,7 @@ def scan_codex(
         if kind == "pending":
             break
         if kind in ("draining", "oversized"):
-            scan.skipped_oversized += 1
+            scan.skipped += 1
             scan.here_valid = False
             scan.draining = kind == "draining"
             scan.settled = offset = end
@@ -739,6 +755,10 @@ def scan_codex(
             enter_folder(scan, payload, where)
         else:
             keep_message(scan, entry.get("type"), payload, at, line_start)
+            try:
+                codextools.keep(scan, entry, payload, at, line_start, where)
+            except ValueError:  # a NUL byte in a path: the record is skipped and counted
+                scan.skipped += 1
     return scan
 
 

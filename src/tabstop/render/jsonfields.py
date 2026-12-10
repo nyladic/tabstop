@@ -267,9 +267,17 @@ version count
 everything flag
 folders[].project name
 folders[].folder path
-folders[].settings path
+folders[].plugin name
+folders[].plugin_reason name
+folders[].settings path?
 folders[].settings_more[] path
 folders[].worktrees[] path
+codex[].home path
+codex[].read flag
+codex[].plugin name
+codex[].plugin_reason name
+codex[].hooks path?
+codex[].trust name?
 """,
     "search": """
 version count

@@ -1,0 +1,7 @@
+# Every change needs the owner's review. The sensitive paths are listed so a later co-owner
+# can be added to the rest without touching them.
+*                    @yatysh
+/.github/            @yatysh
+/scripts/            @yatysh
+/pyproject.toml      @yatysh
+/CODEOWNERS          @yatysh

@@ -11,7 +11,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 import canary
 import outside
@@ -59,7 +61,13 @@ class HomePaths(Case):
         self.message = self.sql("SELECT ref FROM event_rows WHERE text LIKE 'open%'")[0][0]
 
     def env(self):
-        return {**BASE_ENV(self), "HOME": self.home, "PATH": os.environ["PATH"]}
+        stubs = Path(tempfile.mkdtemp(prefix="stub-"))
+        self.addCleanup(shutil.rmtree, stubs, True)
+        for name, answer in (("claude", "[]"), ("codex", '{"installed": []}')):
+            (stubs / name).write_text(f"#!/bin/sh\nprintf '%s\\n' '{answer}'\n")  # plugin is off
+            (stubs / name).chmod(0o755)
+        path = f"{stubs}{os.pathsep}{os.environ['PATH']}"
+        return {**BASE_ENV(self), "HOME": self.home, "PATH": path}
 
     def run_cli(self, *args, tty=False, answer="y\n", cwd=None):
         if tty:

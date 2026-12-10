@@ -61,6 +61,12 @@ Keep notes and a to-do list (no model call)
 todo        a small to-do list for a project
 add         record a now, decided or rule note
 
+Move a project to another machine (no network)
+export      write a project's notes to an encrypted file
+import      read that file on the other machine
+rules       list rules that came from a file
+accept      make a suggested rule your own
+
 Set up
 install     turn it on
 uninstall   turn it off, your notes stay
@@ -104,6 +110,13 @@ stuck       https://github.com/nyladic/tabstop/issues
 
 def plain(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def terminal_text(raw: bytes) -> str:
+    """The text of a whole terminal stream, with its line ends made plain. The whole stream is
+    decoded and then cleaned, so a line end split across reads is one, and a terminal that writes
+    CR CR LF (a program's own CR LF after the terminal's) gives one line end as well."""
+    return re.sub(r"\r+\n", "\n", raw.decode())
 
 
 def drain_terminal(leader, follower, process, timeout=60):
@@ -166,7 +179,7 @@ class Screen(CliTest):
         os.close(leader)
         process.wait(timeout=60)
         process.stderr.close()
-        return raw.decode().replace("\r\n", "\n")
+        return terminal_text(raw)
 
     def repo(self, name="shop", commits=5):
         folder = self.dir / name

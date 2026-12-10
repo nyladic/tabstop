@@ -24,12 +24,41 @@ TEXT_COLUMNS = {
     "reports": ("points", "facts", "name"),
     "project_paths": ("project",),
     "todos": ("text",),
+    "peer_notes": ("text", "named", "target"),
 }
 FLAG_ACTIONS = {"store_true", "store_false", "version", "count", "help"}
 MODEL_WORDS = ("run_claude", "ask_model", "model reply", "model's reply", "reply_points")
 # Text columns that hold machine values: IDs, times, paths, hashes, enums and counters. They
 # are printed only as names or IDs, never as prose, and a new column must go in one of the lists.
 MACHINE_COLUMNS = {
+    "erased_messages": ("event_ref",),
+    "project_links": ("link", "project"),
+    "erased_notes": (
+        "key",
+        "ref",
+        "event_ref",
+        "project",
+        "origin_device",
+        "origin_tool",
+        "origin_session",
+    ),
+    "peer_notes": (
+        "event_ref",
+        "key",
+        "ref",
+        "project",
+        "type",
+        "target_key",
+        "at",
+        "origin_device",
+        "origin_tool",
+        "origin_session",
+        "received_at",
+        "state",
+        "accepted_ref",
+        "via_device",
+    ),
+    "peer_todos": ("id", "origin_device", "received_at"),
     "todos": ("id", "project", "who", "added_at", "touched_at", "done_at"),
     "actions": ("ref", "at", "action"),
     "agent_commits": ("run_id", "sha", "event_ref", "at"),

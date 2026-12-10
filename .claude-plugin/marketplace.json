@@ -1,0 +1,15 @@
+{
+  "name": "tabstop",
+  "owner": {
+    "name": "Nyladic Labs",
+    "url": "https://nyladic.com"
+  },
+  "description": "Tabstop for Claude Code. Press Tab, see where you stopped.",
+  "plugins": [
+    {
+      "name": "tabstop",
+      "source": "./plugin",
+      "description": "Press Tab, see where you stopped. Hooks for the tabstop command."
+    }
+  ]
+}

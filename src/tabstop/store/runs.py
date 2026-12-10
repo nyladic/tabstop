@@ -13,7 +13,7 @@ import stat as stat_module
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tabstop.core import jsontext
+from tabstop.core import isotime, jsontext
 from tabstop.core.projects import Scope, is_ignored, project_id
 from tabstop.ingest.runscan import RunFacts, top_of
 
@@ -232,7 +232,7 @@ def inside(db: sqlite3.Connection, cwd: str) -> int:
 
 def moment(at: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(at.replace("Z", "+00:00"))
+        return isotime.parse(at)
     except ValueError:
         return None
 

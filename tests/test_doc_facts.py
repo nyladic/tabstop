@@ -150,20 +150,29 @@ class PrivacyWords(unittest.TestCase):
             self.assertIn("recent messages to the Claude Code session", text, path)
             self.assertNotIn("so no text of yours goes to one", text, path)
 
+    def test_export_claims_stay_as_narrow_as_what_export_does(self):
+        for path in ("README.md", "docs/privacy.md", "docs/reference.md"):
+            text = " ".join((ROOT / path).read_text().split())
+            self.assertIn("keep secrets out of", text, path)
+        for path in ("README.md", "CHANGELOG.md", "docs/privacy.md", "docs/reference.md"):
+            text = " ".join((ROOT / path).read_text().split())
+            for wide in ("holds no path, user name or secret", "holds no messages, paths or test"):
+                self.assertNotIn(wide, text, path)
+
     def test_messages_are_said_to_be_stored_whole(self):
         for path in ("README.md", "CHANGELOG.md", "docs/reference.md"):
             self.assertIn("Conversation messages are stored whole", (ROOT / path).read_text(), path)
 
 
 def install_timeouts() -> dict[str, float]:
-    """The timeout `install` writes for each hook event, from its (event, command, seconds) loop."""
-    for node in ast.walk(tree("cli/commands/install.py")):
-        if isinstance(node, ast.FunctionDef) and node.name == "install":
-            for loop in ast.walk(node):
-                if isinstance(loop, ast.For) and isinstance(loop.iter, ast.Tuple):
-                    rows = ast.literal_eval(loop.iter)
-                    return {event: seconds for event, _, seconds in rows}
-    raise AssertionError("cli/commands/install.py install() no longer loops over its hooks")
+    """The timeout `install` writes for each hook event: the one `HOOKS` list in core/projects.py
+    that both installs and the plugin file are made from."""
+    for node in ast.walk(tree("core/projects.py")):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(one, ast.Name) and one.id == "HOOKS" for one in node.targets
+        ):
+            return {event: seconds for event, _, seconds in ast.literal_eval(node.value)}
+    raise AssertionError("core/projects.py no longer holds the HOOKS list")
 
 
 class HookLimits(Facts):
@@ -177,7 +186,7 @@ class HookLimits(Facts):
         ):
             self.assertEqual(constant(relative, name), dog[event], f"{relative} {name}")
         killed = install_timeouts()
-        source = "hooks/entry.py HOOKS, cli/commands/install.py install()"
+        source = "hooks/entry.py HOOKS, core/projects.py HOOKS"
         for label, event in (
             ("session start", "SessionStart"),
             ("each prompt", "UserPromptSubmit"),
@@ -616,6 +625,24 @@ class ReleaseDocClaims(unittest.TestCase):
         self.assertNotIn("names any others it can find", text)
         self.assertIn("`--json --rich` keeps `replacement_version`", text)
         self.assertIn("to message results in `search`", text)
+
+    def test_the_reference_says_how_codex_trust_and_moving_a_project_work(self):
+        text = (ROOT / "docs" / "reference.md").read_text()
+        flat = " ".join(text.split())
+        # the code that records trust after a person at a terminal says yes, and the export and
+        # import commands: the reference may not deny either
+        self.assertIn("def trusted_after_asking", (SRC / "cli/commands/codex.py").read_text())
+        self.assertIn("def export", (SRC / "cli/commands/transfer.py").read_text())
+        self.assertNotIn("only after you review and trust it with `/hooks` in Codex", flat)
+        self.assertNotIn("Codex runs a hook only after you trust it with `/hooks`", flat)
+        self.assertNotIn("yes, through hooks you trust with `/hooks`", flat)
+        self.assertNotIn("There is no move or backup command yet", flat)
+        self.assertIn("after it shows the three hooks and you say yes at your terminal", flat)
+        moved = next(
+            line for line in text.splitlines() if line.startswith("- **A moved folder starts")
+        )
+        self.assertIn("`tabstop export`", moved)
+        self.assertIn("`tabstop import`", moved)
 
     def test_the_privacy_docs_say_what_is_hidden_and_what_is_not(self):
         privacy = (ROOT / "docs" / "privacy.md").read_text()

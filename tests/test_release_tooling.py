@@ -34,6 +34,8 @@ COPIED = (
     "CHANGELOG.md",
     "README.md",
     "src/tabstop/__init__.py",
+    "plugin/.claude-plugin/plugin.json",
+    "plugin/.codex-plugin/plugin.json",
     "src/tabstop/CHANGELOG.md",
     "scripts/version_sync.py",
 )
@@ -69,6 +71,8 @@ class Places(Tree):
         want = sync.source_version(self.copy)
         cases = {
             "src/tabstop/__init__.py": (f'__version__ = "{want}"', '__version__ = "9.9.9"'),
+            "plugin/.claude-plugin/plugin.json": (f'"version": "{want}"', '"version": "9.9.9"'),
+            "plugin/.codex-plugin/plugin.json": (f'"version": "{want}"', '"version": "9.9.9"'),
             "CHANGELOG.md": (f"## [{want}]", "## [9.9.9]"),
             "src/tabstop/CHANGELOG.md": ("All notable", "All the notable"),
         }
@@ -99,7 +103,12 @@ class Places(Tree):
         changed = sync.sync(self.copy)
         self.assertEqual(
             sorted(changed),
-            ["src/tabstop/CHANGELOG.md", "src/tabstop/__init__.py"],
+            [
+                "plugin/.claude-plugin/plugin.json",
+                "plugin/.codex-plugin/plugin.json",
+                "src/tabstop/CHANGELOG.md",
+                "src/tabstop/__init__.py",
+            ],
         )
         self.assertEqual(sync.disagreements(self.copy), [])
 

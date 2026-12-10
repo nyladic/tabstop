@@ -4,9 +4,10 @@ import contextlib
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 
-from tabstop.cli.output import fail, say
+from tabstop.cli.output import command_path, fail, say
 from tabstop.core import jsontext
 from tabstop.core.projects import HOOK_MARKS, claude_home, is_inside
 from tabstop.render import text as render_text
@@ -146,3 +147,116 @@ def without_ours(hooks: dict) -> dict:
         if left or not groups or not isinstance(groups, list):  # an event that was empty stays
             kept[event] = left if isinstance(groups, list) else groups
     return kept
+
+
+def session_settings_files(folder: str | None) -> list[Path]:
+    """Every project and local settings file Claude Code loads hooks from for a session started in
+    `folder`, and nothing else. Checked live (Claude Code 2.1.339) in a repository root, a
+    subfolder, a linked worktree and a worktree subfolder: the starting folder's own
+    `.claude/settings.json` and `.claude/settings.local.json`, plus the main checkout's root
+    `.claude/settings.local.json`, which is shared by the repository and all its worktrees. A
+    folder between the root and the start, and a worktree's own root when the start is below it,
+    are not read. Outside a repository, or where the root is a broad place, only the folder's own
+    files count. Install, status and folders all ask this one function."""
+    if not folder:
+        return []
+    from tabstop.core import projects
+
+    here = os.path.realpath(folder)
+    files = [Path(here) / ".claude" / name for name in ("settings.local.json", "settings.json")]
+    root = projects.project_root(here)
+    if root != here:
+        files.append(Path(root) / ".claude" / "settings.local.json")
+    return files
+
+
+def owned_settings_files(folder: str | None) -> list[Path]:
+    """The files of `session_settings_files` that belong to the checkout `folder` is in. In a linked
+    worktree the main checkout's local file is read by the session too, but it is the main
+    repository's own, so a change made from the worktree never touches it."""
+    from tabstop.core import projects
+
+    files = session_settings_files(folder)
+    if not folder or not in_linked_worktree(os.path.realpath(folder)):
+        return files
+    root = Path(projects.project_root(folder)) / ".claude"
+    return [one for one in files if one.parent != root]
+
+
+def in_linked_worktree(path: str) -> bool:
+    """Whether the nearest repository above `path` is a linked worktree (its `.git` is a file)."""
+    here = Path(path)
+    for candidate in (here, *here.parents):
+        if (candidate / ".git").is_file():
+            return True
+        if (candidate / ".git").is_dir():
+            return False
+    return False
+
+
+def our_hook_lines(path: Path) -> list[str]:
+    """The commands of the Tabstop hooks a settings file holds. A file that is missing or cannot be
+    read holds none."""
+    try:
+        hooks = jsontext.loads(path.read_text()).get("hooks", {})
+        lines = [
+            str(one.get("command", ""))
+            for groups in hooks.values()
+            for group in groups
+            for one in group.get("hooks", [])
+        ]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [line for line in lines if line.endswith(HOOK_MARKS)]
+
+
+def runs_by(line: str, mine: str) -> bool:
+    """Whether a hook line starts the program `mine` names, by the real path of its executable and
+    its script, not by how the command is spelled (a link, `python -m`, a dev copy)."""
+    try:
+        theirs, ours = shlex.split(line)[:2], shlex.split(mine)[:2]
+    except ValueError:
+        return False
+    return len(theirs) == len(ours) == 2 and [os.path.realpath(one) for one in theirs] == [
+        os.path.realpath(one) for one in ours
+    ]
+
+
+def stale_hook_files(folder: str | None, with_plugin: bool = False) -> list[Path]:
+    """The settings files, of the folder and of the user, that hold a Tabstop hook which can answer
+    beside the plugin: one run by another program than this one (an older copy takes no part in
+    anything newer), and, when the plugin is on, any Tabstop hook at all, since a plugin and a
+    settings hook both run. A file that cannot be read has nothing to say here."""
+    from tabstop.hooks.session import real_command
+
+    mine = real_command()
+    places = [settings_path(None)]
+    places += session_settings_files(folder)
+    found = []
+    for path in places:
+        ours = our_hook_lines(path)
+        if ours and (with_plugin or any(not runs_by(line, mine) for line in ours)):
+            found.append(path)
+    return found
+
+
+def stale_hook_warning(folder: str | None) -> str:
+    """Name each settings file that holds hooks beside the plugin, or another Tabstop's hooks, and
+    the one command that removes them, or give an empty string when there are none."""
+    from tabstop.cli import coverage
+
+    lines = []
+    if not stale_hook_files(folder, True):
+        return ""  # no settings hook of ours, so the plugin is not asked
+    for path in stale_hook_files(folder, coverage.claude_plugin(folder or "").state == coverage.ON):
+        shown = render_text.printable(render_text.home_path(str(path)))
+        if path == settings_path(None):
+            fix = "tabstop uninstall --hooks-only --global"
+        else:
+            holder = str(path.parent.parent)  # the folder whose settings file holds the hook
+            fix = f"tabstop uninstall --hooks-only {command_path(holder)}"
+        lines.append(
+            f"{shown} runs Tabstop hooks beside the plugin or another Tabstop, so a call can "
+            f"answer twice. To remove them, run {fix}."
+        )
+    return "\n".join(lines)

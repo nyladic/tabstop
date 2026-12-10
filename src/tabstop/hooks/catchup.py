@@ -10,7 +10,7 @@ from pathlib import Path
 from tabstop.core import jsontext
 from tabstop.core.projects import claude_home
 from tabstop.core.safewalk import walk_subagents, walk_transcripts  # noqa: F401 - shared walk
-from tabstop.hooks import guard
+from tabstop.hooks import codex_input, guard
 from tabstop.ingest.transcript import OutOfTime
 from tabstop.store import (
     connection,
@@ -194,7 +194,7 @@ def _follows_stored(db, entry: dict, row, session: str) -> bool:
     ).fetchone()
 
 
-def read_own(
+def read_own(  # noqa: PLR0911 (one return per reason nothing is read)
     db, data: dict, deadline: float, request: dict | None = None, skip_tail: bool = False
 ) -> str:
     """Read the new bytes of this session's own transcript and nothing else, stopping at the
@@ -203,12 +203,21 @@ def read_own(
     once here; `request`, when given, receives that admission for the rest of this request.
     """
     transcript = data.get("transcript_path")
+    if not transcript and "turn_id" in data and "prompt_id" not in data:
+        return ""  # Codex may give no rollout for a session, and says nothing about it every prompt
     if not transcript:
         return (
             "Tabstop was not given this session's transcript path, "
             "so it read nothing from this session."
         )
     path = Path(transcript)
+    if codex_input.is_codex(data):
+        named = data.get("session_id")
+        thread = codex_input.ROLLOUT.match(path.name)[1]  # type: ignore[index]
+        if isinstance(named, str) and named not in ("", thread) and not named.startswith("codex:"):
+            _record_mismatch(db, data, path, named, deadline)
+        codex_input.adapt(db, data)
+        return read_codex(db, path, deadline)
     session = data.get("session_id") or path.stem
     if session != path.stem:
         _record_mismatch(db, data, path, session, deadline)
@@ -227,6 +236,23 @@ def read_own(
         )
         assert isinstance(batch, tuple)  # only a strict read answers with an Outcome
         _, more = batch
+        if not more:
+            break
+    return ""
+
+
+def read_codex(db, path: Path, deadline: float) -> str:
+    """Read the new bytes of this Codex session's rollout, when Codex's own session list and the
+    person's choices admit it. Nothing is said for one they do not: it is simply not read."""
+    from tabstop.ingest import codex
+    from tabstop.store import codex_store
+
+    adm = codex.admission_for(db, path)
+    if adm is None:
+        return ""
+    state: dict = {}
+    while time.monotonic() < deadline:
+        _, more = codex_store.read_batch(db, adm, deadline=deadline, state=state)
         if not more:
             break
     return ""

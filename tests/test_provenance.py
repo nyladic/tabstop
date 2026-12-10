@@ -96,6 +96,7 @@ class Surfaces(Canary):
         target.close()
         shutil.rmtree(self.root)
         shutil.copytree(seed_root, self.root)
+        shutil.rmtree(Path(self.db_path).parent / "claims", ignore_errors=True)  # a store's state
         self.db = self.E.store_connection.connect(self.db_path)
         self.addCleanup(self.db.close)
         for (path,) in self.db.execute(
@@ -228,7 +229,7 @@ class Surfaces(Canary):
             )
             if with_excluded:
                 excluded = canary.cli_tty(self, "erase", self.ref("decided", "er-1", 1))
-                unknown = canary.cli_tty(self, "erase", "o00000000")
+                unknown = canary.cli_tty(self, "erase", "o00000000000000")
 
                 def swap(o, ref_):
                     return (
@@ -239,7 +240,7 @@ class Surfaces(Canary):
 
                 self.assertEqual(
                     swap(excluded, self.ref("decided", "er-1", 1)),
-                    swap(unknown, "o00000000"),
+                    swap(unknown, "o00000000000000"),
                     "a ref whose source is excluded answers exactly as an unknown ref (status, "
                     "both streams)",
                 )

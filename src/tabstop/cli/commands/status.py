@@ -143,7 +143,33 @@ def status(
 
     if readctx.read_surface(db, build) is None:
         fail("something changed while this ran", "Nothing was shown. Run it again.")
+    from tabstop.cli.settings import stale_hook_warning
+    from tabstop.cli.target import stray_line
+    from tabstop.core.projects import stray_git
+
+    # every check is on the project that was read: the folder it resolved to, and only with no name
+    # given the current folder
+    where = outcome.get("folder") or ("" if name else os.getcwd())
+    if not as_json and where and (stray := stray_git(where)):
+        emit.line(stray_line(where, stray), file=emit.stderr())
+    started = where if name else os.getcwd()  # the session's folder, not the project's root
+    if not as_json and where and (warning := stale_hook_warning(started)):
+        emit.line(warning, file=emit.stderr())  # before the screen, which may end the command
+    if not as_json and where:
+        for line in coverage_lines(db, where, started):
+            emit.line(line, file=emit.stderr())
     print_status(outcome)
+
+
+def coverage_lines(db, folder: str, started: str) -> list[str]:
+    """What status says about hooks: a project that is on with none covering it, and two sources
+    in Codex. The project says whether it is on, the session's folder `started` says which settings
+    files can cover it. The one coverage function answers, and each tool is asked once."""
+    from tabstop.cli import coverage
+    from tabstop.store import scope as store_scope
+
+    on = bool(store_scope.scope_entries(db, folder))
+    return coverage.lines(started, on, coverage.codex_homes_to_check(db))
 
 
 def status_screen(db, project: str, now: datetime, options: tuple, ctx=None) -> str:
@@ -180,6 +206,7 @@ def read_status(db, ctx, name, now, as_json: bool, options: tuple, outcome: dict
     project, on, same = settle(
         db, named, target, found if found and refs.has_project(db, found) else ""
     )
+    outcome["folder"] = named.get(project) or (on["folder"] if on else "")  # the project's own
     if same:
         outcome["on_matches"] = same
         return readtypes.Rendered("")

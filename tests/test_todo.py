@@ -13,6 +13,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from tabstop.store import connection
@@ -231,7 +233,7 @@ class Notes(TodoTest):
     def test_add_note_types(self):
         added = self.run_tabstop("add", "The export works", cwd=self.shop)
         self.assertReturned(added, 0)
-        self.assertRegex(added.stdout, r"^Added now s[0-9a-f]{8} to shop\.\n$")
+        self.assertRegex(added.stdout, r"^Added now s[0-9a-f]{14} to shop\.\n$")
         self.assertReturned(
             self.run_tabstop("add", "rule", "Never touch the real store", cwd=self.shop), 0
         )
@@ -356,7 +358,7 @@ class Store(TodoTest):
         upgraded = connection.connect(self.db_path)
         self.addCleanup(upgraded.close)
         self.assertEqual([tuple(r) for r in upgraded.execute("PRAGMA table_info(todos)")], want)
-        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
 
 
 class Review(TodoTest):

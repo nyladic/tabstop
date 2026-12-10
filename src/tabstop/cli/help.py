@@ -37,8 +37,9 @@ COMMANDS = {
     ),
     "check": (
         "were the tests run after the last edit",
-        "Say whether a recorded passing test run came after the last recorded Claude Code edit, "
-        "which is evidence, not proof, and Codex edits are not seen. Exits 0 when it did or no "
+        "Say whether a recorded passing test run came after the last recorded edit, from "
+        "Claude Code or Codex, which is evidence, not proof, and edits a shell command made are "
+        "not seen. Exits 0 when it did or no "
         "code edit is recorded, 1 when a code edit has no passing run after it or the newest run "
         "after the last edit failed, and 2 on an error.",
         "tabstop check\n  tabstop check shop --json",
@@ -59,8 +60,8 @@ COMMANDS = {
     ),
     "folders": (
         "list the folders Tabstop is turned on for",
-        "List each project Tabstop is turned on for, with the settings file that holds its hooks "
-        "and how many git worktrees it has.",
+        "List each project Tabstop is turned on for, with whether the plugin or a settings file "
+        "runs its hooks and how many git worktrees it has.",
         "tabstop folders\n  tabstop folders --all",
     ),
     "search": (
@@ -79,7 +80,7 @@ COMMANDS = {
         "read the whole turn a message belongs to",
         "Print the whole turn a message from search belongs to, without tool calls, and the "
         "command that resumes its session.",
-        "tabstop show d1a2b3c4d",
+        "tabstop show d1a2b3c4d5e6f70",
     ),
     "todo": (
         "a small to-do list for a project",
@@ -103,7 +104,8 @@ COMMANDS = {
     ),
     "install": (
         "turn on for one project folder",
-        "Add Tabstop's hooks to Claude Code for one project folder. From then on Tabstop copies "
+        "Turn Tabstop on for one project folder, and add its hooks to Claude Code unless the "
+        "plugin runs them. From then on Tabstop copies "
         "the text of your conversations there into its store on this computer.",
         "tabstop install ~/projects/shop\n  tabstop install -- -odd",
     ),
@@ -118,21 +120,44 @@ COMMANDS = {
         "stored, and what was already stored stops showing but is not deleted.",
         "tabstop ignore ~/projects/private",
     ),
+    "export": (
+        "write one project's notes to an encrypted file",
+        "Write a project's notes, rules, erases and to-do items to a file that only its passphrase "
+        "opens, and print a made passphrase once. Messages, paths and test commands never go.",
+        "tabstop export shop\n  tabstop export shop -o shop.tsb --passphrase-file pass.txt",
+    ),
+    "import": (
+        "read an exported file into the matching project",
+        "Open a file made by tabstop export, show what it would add to the project here with the "
+        "same git remote, and write only after you type yes.",
+        "tabstop import tabstop-2026-12-05.tsb\n  tabstop import shop.tsb --project shop",
+    ),
+    "rules": (
+        "list the rules that came from a file",
+        "List the rules an import brought and where each says it came from. None binds a session "
+        "until you accept it.",
+        "tabstop rules\n  tabstop rules shop",
+    ),
+    "accept": (
+        "make a suggested rule your own",
+        "Make one rule from tabstop rules a standing rule of its project, here only.",
+        "tabstop accept r1a2b3c4d",
+    ),
     "forget": (
         "a note is wrong",
         "Hide a wrong note and undo what it did. Its record stays, so unforget can bring it back.",
-        "tabstop forget d1a2b3c4d",
+        "tabstop forget d1a2b3c4d5e6f70",
     ),
     "unforget": (
         "bring a forgotten note back",
         "Bring a forgotten note back, along with what it did.",
-        "tabstop unforget d1a2b3c4d",
+        "tabstop unforget d1a2b3c4d5e6f70",
     ),
     "erase": (
         "remove a note's text for good",
         "Remove a note's or message's text from Tabstop's store for good, with every note "
         "written in the same message. This cannot be undone.",
-        "tabstop erase d1a2b3c4d",
+        "tabstop erase d1a2b3c4d5e6f70",
     ),
 }
 
@@ -149,6 +174,10 @@ SECTIONS = {
     "whats-new": "json-contract-2",
     "todo": "todo-and-add",
     "add": "todo-and-add",
+    "export": "export-and-import",
+    "import": "export-and-import",
+    "rules": "export-and-import",
+    "accept": "export-and-import",
 }
 
 
@@ -165,6 +194,9 @@ PERSON_ONLY = (
     "uninstall",
     "ignore",
     "update",
+    "export",
+    "import",
+    "accept",
 )
 
 
@@ -185,6 +217,15 @@ GUIDE = (
         [
             ("todo", "a small to-do list for a project"),
             ("add", "record a now, decided or rule note"),
+        ],
+    ),
+    (
+        "Move a project to another machine (no network)",
+        [
+            ("export", "write a project's notes to an encrypted file"),
+            ("import", "read that file on the other machine"),
+            ("rules", "list rules that came from a file"),
+            ("accept", "make a suggested rule your own"),
         ],
     ),
     (

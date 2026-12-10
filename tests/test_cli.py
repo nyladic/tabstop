@@ -53,6 +53,11 @@ def tool_path(folder, with_tabstop):
         found = shutil.which(tool)
         if found and not (folder / tool).exists():
             make_link(folder / tool, found)
+    for tool, answer in (("claude", "[]"), ("codex", '{"installed": []}')):
+        asker = folder / tool  # a tool that answers "no plugin", so install can decide
+        if not asker.exists():
+            asker.write_text(f"#!/bin/sh\nprintf '%s\\n' '{answer}'\n")
+            asker.chmod(0o755)
     stub = folder / "tabstop"
     if with_tabstop and not stub.exists():
         stub.write_text("#!/bin/sh\n")
@@ -62,9 +67,20 @@ def tool_path(folder, with_tabstop):
     return str(folder)
 
 
+def path_without_agents(path: str) -> str:
+    """The inherited PATH minus every folder that holds a real claude or codex, so a test that
+    removes its stubs finds no such tool on a machine that has one, as on CI."""
+    kept = [
+        folder
+        for folder in path.split(os.pathsep)
+        if not any(os.access(os.path.join(folder, tool), os.X_OK) for tool in ("claude", "codex"))
+    ]
+    return os.pathsep.join(kept)
+
+
 def short_base() -> str | None:
     """A folder whose real path is short, so paths printed in screens stay on one line."""
-    return "/tmp" if os.path.isdir("/tmp") else None
+    return os.environ.get("TABSTOP_TEST_SANDBOX")  # the run's own short root, not the shared /tmp
 
 
 class CliTest(unittest.TestCase):
@@ -73,7 +89,7 @@ class CliTest(unittest.TestCase):
     def setUp(self):
         # Screens wrap at 96 columns and Tabstop names every folder by its real path, so the
         # fixture is a short real folder: macOS temp folders are long and sit behind /var links.
-        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="tabstop-cli-", dir=short_base())))
+        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="cli-", dir=short_base())))
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.root = self.dir / "projects"
         self.root.mkdir()
@@ -86,6 +102,10 @@ class CliTest(unittest.TestCase):
             # agent-snapshot's trace file: none, so no test reads the real one
             "TABSTOP_SNAPSHOT_TRACE": str(self.dir / "no-trace.jsonl"),
         }
+        stubs = tool_path(self.dir / "stub-bin", False)  # claude and codex that say "no plugin"
+        for name in ("git", "sh", "tabstop"):  # only the two tools, so nothing else changes
+            (Path(stubs) / name).unlink(missing_ok=True)
+        self.env["PATH"] = f"{stubs}{os.pathsep}{path_without_agents(self.env['PATH'])}"
         if self.seeded:
             fake_seed(self.db_path)
 
@@ -345,6 +365,89 @@ class Install(CliTest):
         self.run_tabstop("uninstall", str(self.dir), tty=True)
         self.assertEqual(self.settings().get("hooks", {}), {})
 
+    def test_hooks_only_removes_the_settings_hooks_and_keeps_the_project_on(self):
+        other = {"matcher": "x", "hooks": [{"type": "command", "command": "mine hook"}]}
+        (self.dir / ".claude").mkdir()
+        (self.dir / ".claude" / "settings.local.json").write_text(
+            json.dumps({"hooks": {"SessionStart": [other]}})
+        )
+        self.run_tabstop("install", str(self.dir), tty=True)
+        self.assertIn("tabstop", json.dumps(self.settings()["hooks"]["Stop"]))
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.settings()["hooks"], {"SessionStart": [other]})
+        listed = self.run_tabstop("folders").stdout
+        self.assertIn(self.dir.name, listed)  # still on: only the hooks went
+        self.assertIn("tabstop uninstall", " ".join(done.stdout.split()))
+        again = self.run_tabstop(
+            "uninstall", str(self.dir), tty=True
+        )  # the full uninstall still works
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn(self.dir.name, self.run_tabstop("folders").stdout)
+
+    def test_hooks_only_leaves_the_shared_file_alone_when_only_the_local_one_had_hooks(self):
+        local = self.dir / ".claude" / "settings.local.json"
+        shared = self.dir / ".claude" / "settings.json"
+        shared.parent.mkdir()
+        local.write_text(json.dumps({"hooks": {"Stop": []}}))
+        text = '{"model":   "x"}\n'
+        shared.write_text(text)
+        self.run_tabstop("install", str(self.dir), tty=True)
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(shared.read_bytes(), text.encode())
+        old = {"type": "command", "command": "python3 /old/tabstop.py hook # tabstop-hook"}
+        shared.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [old]}]}}))
+        local.write_text(json.dumps({"hooks": {"Stop": []}}))
+        self.run_tabstop("install", str(self.dir), tty=True)
+        self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertNotIn("Stop", json.loads(shared.read_text()).get("hooks", {}))
+
+    def test_hooks_only_removes_an_older_tabstops_hook_from_the_shared_settings_too(self):
+        shared = self.dir / ".claude" / "settings.json"
+        shared.parent.mkdir()
+        mine = {"type": "command", "command": "mine hook"}
+        old = {"type": "command", "command": "python3 /old/place/tabstop.py hook # tabstop-hook"}
+        shared.write_text(
+            json.dumps({"model": "x", "hooks": {"SessionStart": [{"hooks": [old, mine]}]}})
+        )
+        self.run_tabstop("install", str(self.dir), tty=True)
+        asked = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="n\n")
+        self.assertIn("/old/place/tabstop.py", asked.stdout)  # shown before anything changes
+        self.assertIn("settings.json", asked.stdout)
+        self.assertIn("/old/place/tabstop.py", shared.read_text())  # no yes, no change
+        done = self.run_tabstop("uninstall", "--hooks-only", str(self.dir), tty=True, stdin="yes\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        kept = json.loads(shared.read_text())
+        self.assertEqual(kept["model"], "x")
+        self.assertEqual(kept["hooks"], {"SessionStart": [{"hooks": [mine]}]})
+        self.assertNotIn("tabstop-hook", json.dumps(self.settings().get("hooks", {})))
+        again = self.run_tabstop("status")
+        self.assertNotIn("another Tabstop", again.stdout + again.stderr)
+
+    def test_an_older_tabstops_settings_hooks_are_named_by_install_and_status(self):
+        shared = self.dir / ".claude" / "settings.json"
+        shared.parent.mkdir()
+        old = {"type": "command", "command": "python3 /old/place/tabstop.py hook # tabstop-hook"}
+        shared.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [old]}]}}))
+        installed = self.run_tabstop("install", str(self.dir), tty=True)
+        flat = " ".join(installed.stdout.split())
+        self.assertIn("settings.json runs Tabstop hooks beside the plugin or another Tabstop", flat)
+        self.assertIn(f"run tabstop uninstall --hooks-only {self.dir}", flat)
+        self.assertIn(str(shared), flat)  # the exact file
+        first = self.run_tabstop("status")
+        shown = " ".join((first.stdout + first.stderr).split())
+        self.assertIn(
+            "settings.json runs Tabstop hooks beside the plugin or another Tabstop", shown
+        )
+        shared.write_text("{}")
+        last = self.run_tabstop("status")
+        self.assertNotIn("another Tabstop", last.stdout + last.stderr)
+
+    def test_hooks_only_needs_a_folder_or_global(self):
+        result = self.run_tabstop("uninstall", "--hooks-only", tty=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_a_broken_settings_file_is_left_alone(self):
         (self.dir / ".claude").mkdir()
         (self.dir / ".claude" / "settings.local.json").write_text("{not json")
@@ -356,7 +459,7 @@ class Install(CliTest):
             **self.env,
             "HOME": str(self.dir),
             "CLAUDE_CONFIG_DIR": str(self.dir / ".claude"),
-            "PATH": os.environ["PATH"],
+            "PATH": f"{self.dir / 'stub-bin'}{os.pathsep}{os.environ['PATH']}",
         }
         return self.dir / ".claude" / "settings.json"
 
@@ -1476,7 +1579,7 @@ class SafeDisplay(CliTest):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn(
-            "This store is from a newer Tabstop (schema 999, and this one reads 15). Install the "
+            "This store is from a newer Tabstop (schema 999, and this one reads 17). Install the "
             "matching Tabstop, or move this file aside to start a new store.",
             " ".join(result.stderr.split()),
         )

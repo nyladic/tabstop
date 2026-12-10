@@ -23,6 +23,7 @@ except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import collections
 import contextlib
+import faulthandler
 import json
 import math
 import os
@@ -49,6 +50,9 @@ SERIAL = {
     "cut off by its deadline must return within 0.6 seconds",
     "test_reader": "a hook over a 40,000-line transcript must finish inside HOOK_SECONDS and a "
     "read behind a locked store must give up within 1 second",
+    "test_continuity.TheProofScript": "the proof starts real hooks, and a hook gives up after "
+    "HOOK_SECONDS (5) with a sentence in place of the card, which a machine busy with other "
+    "workers can cause three times running",
     "test_hook_imports": "the nightly check (READPATH_NIGHTLY=1) times importing the hook entry "
     "in a new process against a 45 ms budget",
     "test_card": "the nightly check times building the card against a 0.3 second budget",
@@ -61,6 +65,63 @@ SERIAL = {
     "test_public_hygiene": "it reads every untracked file in the checkout, which includes the "
     "scratch folders tests/outside.py makes there while other workers run",
 }
+
+
+# A worker that goes this long without finishing a test, or starting its first, is stuck. It prints
+# every thread's stack and exits, so the run fails in minutes and the log names the test, in place
+# of waiting for the CI limit. This is what CPython's own runner does (`-m test --timeout` dumps
+# the stacks with faulthandler.dump_traceback_later(exit=True)) and pytest-timeout's thread method.
+# The slowest test is test_readview_equiv's randomized one, 127 seconds alone and over 300 beside
+# nine other workers on a 16 core Linux machine, and a CI runner is slower, so 15 minutes without a
+# test ending is seven times its time alone. TAGRUN_TIMEOUT changes it, in seconds, and tagrun
+# refuses a value that is not a finite number above 0, since nan and inf would turn it off.
+STUCK_SECONDS = 900.0
+
+
+def stuck_seconds() -> float:
+    text = os.environ.get("TAGRUN_TIMEOUT")
+    if text is None:
+        return STUCK_SECONDS
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = math.nan
+    if not (math.isfinite(seconds) and seconds > 0):
+        raise SystemExit(
+            f"tagrun: TAGRUN_TIMEOUT wants a finite number of seconds above 0, not {text!r}"
+        )
+    return seconds
+
+
+def arm() -> None:
+    seconds = stuck_seconds()
+    if seconds > 0:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.stderr)
+
+
+def disarm() -> None:
+    faulthandler.cancel_dump_traceback_later()
+
+
+class Watched(unittest.TextTestResult):
+    """A result that arms the watchdog at each test's start and end, so the clock is the time since
+    the last progress, and names a test that starts in the log of a hung run."""
+
+    def startTest(self, test):
+        arm()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        arm()
+
+
+def watched_runner(verbose: bool, devnull):
+    return unittest.TextTestRunner(
+        stream=sys.stderr if verbose else devnull,
+        verbosity=2 if verbose else 0,
+        resultclass=Watched,
+    )
 
 
 MARK = ".tagrun-worker"  # in a worker folder: its run's id, and the lock its worker holds
@@ -156,6 +217,7 @@ def take_options(argv):
 
 
 def main(argv):
+    stuck_seconds()
     jobs, report, argv = take_options(argv)
     if report:
         return worker(argv, Path(report))
@@ -174,9 +236,8 @@ def main(argv):
         suite.addTests(loader.discover(str(HERE), pattern=pattern, top_level_dir=str(HERE)))
     chosen = unittest.TestSuite(t for t in flatten(suite) if want == "all" or tag_of(t) == want)
     with open(os.devnull, "w") as devnull:
-        result = unittest.TextTestRunner(
-            stream=sys.stderr if verbose else devnull, verbosity=2 if verbose else 0
-        ).run(chosen)
+        result = watched_runner(verbose, devnull).run(chosen)
+        disarm()
     print_details(details_of(result))
     summary(want, result.testsRun, len(result.failures), len(result.errors), classes_of(result))
     return 0 if result.wasSuccessful() else 1
@@ -204,15 +265,16 @@ def worker(argv, report: Path) -> int:
         for name in [a for a in argv[1:] if not a.startswith("-")]:
             began = time.monotonic()
             module, _, part = name.partition("#")
+            print(f"tagrun: {os.getpid()} starts {name}", file=sys.stderr, flush=True)
+            arm()
             tests = [
                 t
                 for t in flatten(loader.loadTestsFromName(module))
                 if (want == "all" or tag_of(t) == want) and runs_alone(t) == alone
             ]
             chosen = unittest.TestSuite(one_part(tests, part) if part else tests)
-            result = unittest.TextTestRunner(
-                stream=sys.stderr if verbose else devnull, verbosity=2 if verbose else 0
-            ).run(chosen)
+            result = watched_runner(verbose, devnull).run(chosen)
+            disarm()
             spent = time.monotonic() - began
             totals["seconds"][module] = round(totals["seconds"].get(module, 0) + spent, 3)
             totals["ran"] += result.testsRun
@@ -386,7 +448,10 @@ class Run:
         """Worker number: this script on names, with its own store folder and TMPDIR."""
         folder = Path(f"{self.store}.w{number}")
         mark = self.claim(folder)
-        tmpdir = Path(tempfile.mkdtemp(prefix=f"ts{number}-", dir=self.temp))
+        # a short name, as screens wrap at 80 columns
+        tmpdir = self.temp / f"w{number}"
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        tmpdir.mkdir(mode=0o700)
         report = folder / "report.json"
         env = {**os.environ, "TABSTOP_DB": str(folder / self.store.name), "TMPDIR": str(tmpdir)}
         extra = {}

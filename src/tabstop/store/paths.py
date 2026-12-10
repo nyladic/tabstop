@@ -40,6 +40,19 @@ def refuse_real_claude(path: Path) -> Path:
     return path
 
 
+def refuse_real_codex(path: Path) -> Path:
+    """As refuse_real_claude, for the real home's Codex folder (~/.codex and its siblings)."""
+    real = os.environ.get("TABSTOP_TEST_REAL_HOME")
+    if not os.environ.get("TABSTOP_TEST_GUARD") or not real:
+        return path
+    target = os.path.realpath(path)
+    for name in os.listdir(real) if os.path.isdir(real) else ():
+        folder = os.path.realpath(os.path.join(real, name))
+        if name.startswith(".codex") and (target == folder or target.startswith(folder + os.sep)):
+            raise RealStoreInTest(f"a test tried to use the real Codex folder at {target}")
+    return path
+
+
 def tilde(path: Path) -> str:
     """As render.text.tilde: the home folder and the path count under their real path too."""
     home = str(Path.home())

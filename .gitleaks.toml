@@ -4,6 +4,9 @@
 useDefault = true
 
 [allowlist]
+paths = [
+  '''^tests/fixtures/golden-bundle-body\.json$''',  # note IDs, hex hashes of a scratch store's notes
+]
 description = "Fake values in tests that the default rules read as keys, SQL meta keys, the secret corpus placeholders and run times"
 regexes = [
   '''^normalized_\d+$''',

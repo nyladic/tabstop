@@ -18,6 +18,8 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -26,7 +28,7 @@ from tabstop.cli import help
 from tabstop.core import textclean
 from tabstop.store import connection
 from test_cli import RECENT, ROOT
-from test_output import drain_terminal
+from test_output import drain_terminal, terminal_text
 from test_proof import KEYS, iso_z
 from v2kit import (
     BOLD,
@@ -788,6 +790,8 @@ class Folders(InstallKit):
                 {
                     "project": "api",
                     "folder": self.under_home(folder),
+                    "plugin": "off",
+                    "plugin_reason": "",
                     "settings": self.under_home(folder / ".claude" / "settings.local.json"),
                     "settings_more": [],
                     "worktrees": [],
@@ -845,14 +849,11 @@ class Codex(InstallKit):
             line(
                 None,
                 "hooks",
-                "none, so sessions are read when you run a tabstop command",
+                "~/.codex/hooks.json, written but not trusted by Codex yet",
                 named=False,
             ),
             line(
-                None,
-                "not read",
-                "tests and file changes, which come from Claude Code sessions only",
-                named=False,
+                None, "trust", "In Codex, run /hooks and trust Tabstop's three hooks.", named=False
             ),
             line(None, "next", "choose projects with tabstop install <folder>", named=False),
         ]
@@ -910,6 +911,7 @@ class Codex(InstallKit):
         self.run_tabstop("install", "--codex", tty=True)
         lines = [
             line(None, "home", "~/.codex", named=False),
+            line(None, "hooks", "removed from hooks.json, other hooks kept", named=False),
             line(None, "kept", "your notes stay in ~", named=False),
         ]
         self.assertEqual(
@@ -1189,7 +1191,7 @@ class Migration(World):
     def test_a_fresh_store_is_schema_13_with_failed_tests(self):
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", {r[1] for r in db.execute("PRAGMA table_info(test_runs)")})
 
     def test_a_populated_schema_12_store_keeps_everything_and_backfills_on_reread(self):
@@ -1210,7 +1212,7 @@ class Migration(World):
         self.assertGreaterEqual(len(runs), 2)
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", {r[1] for r in db.execute("PRAGMA table_info(test_runs)")})
         after = db.execute("SELECT ref, project, result FROM test_runs ORDER BY ref").fetchall()
         self.assertEqual([tuple(r) for r in after], [tuple(r) for r in runs])
@@ -1260,7 +1262,10 @@ class FoldersMore(InstallKit):
         bin_dir.mkdir()
         marker = self.dir / "model-ran"
         script = bin_dir / "claude"
-        script.write_text(f"#!/bin/sh\necho ran > '{marker}'\nexit 9\n")
+        script.write_text(
+            "#!/bin/sh\n[ \"$1\" = plugin ] && echo '[]' && exit 0\n"
+            f"echo ran > '{marker}'\nexit 9\n"
+        )
         script.chmod(0o755)
         self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
         digest = hashlib.sha256(self.db_path.read_bytes()).hexdigest()
@@ -1272,7 +1277,9 @@ class FoldersMore(InstallKit):
 
     def test_json_on_an_empty_store(self):
         self.no_global()
-        self.assertEqual(self.data("folders"), {"version": 1, "everything": False, "folders": []})
+        self.assertEqual(
+            self.data("folders"), {"version": 1, "everything": False, "folders": [], "codex": []}
+        )
 
     def test_a_long_path_is_never_wrapped(self):
         folder = self.folder("a-project-folder-with-a-rather-long-name-for-sixty-columns")
@@ -1323,7 +1330,7 @@ class NarrowEverywhere(InstallKit):
         raw = drain_terminal(leader, follower, process)
         os.close(leader)
         process.wait(timeout=60)
-        return raw.decode().replace("\r\n", "\n")
+        return terminal_text(raw)
 
 
 class SearchFooter(World, Fake):
@@ -1441,7 +1448,7 @@ class MigrationAgents(World):
         self.old_store()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", self.columns(db, "test_runs"))
         self.assertIn("agent", self.columns(db, "test_runs"))
         named = "SELECT COUNT(*) FROM test_runs WHERE failed_tests IS NOT NULL"
@@ -1474,7 +1481,7 @@ class MigrationAgents(World):
         db.close()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertIn("failed_tests", self.columns(db, "test_runs"))
         self.assertEqual(self.agent_rows(db), before)
         after = [

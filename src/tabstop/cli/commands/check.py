@@ -1,5 +1,6 @@
 """`tabstop check`: whether a passing test run came after the last recorded Claude Code edit."""
 
+import shlex
 import sys
 from datetime import datetime, timezone
 
@@ -83,7 +84,7 @@ def print_check(name: str, found, note: str) -> None:
         )
         doc.paragraph(f"{lead}, so no test run is needed.")
         doc.hint(
-            f"To see it, run tabstop status {shown}.",
+            f"To see it, run tabstop status {shlex.quote(shown)}.",
             *(["Edits made by subagents are not counted here."] if note else []),
         )
         emit.line(doc.render())

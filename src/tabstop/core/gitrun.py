@@ -60,9 +60,12 @@ def clean_environment(extra: dict | None = None) -> dict:
     """The environment git runs in. Every GIT_* variable is removed, since any of them can change
     which repository git reads or what it shows. Git is told not to look above the home folder, and
     not to take optional locks, so a read never writes to the repository."""
+    given = os.environ.get("GIT_CEILING_DIRECTORIES", "")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     parent = os.path.expanduser("~").rstrip(os.sep) or os.sep
     ceilings = {str(Path(parent).parent), str(home_folder().parent)}
+    if os.environ.get("TABSTOP_TEST_GUARD"):  # a test run keeps the ceilings its helper set
+        ceilings |= {one for one in given.split(os.pathsep) if one}
     env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(sorted(ceilings))
     env["GIT_OPTIONAL_LOCKS"] = "0"  # a status here never takes the index lock from the user's git
     env.update(extra or {})

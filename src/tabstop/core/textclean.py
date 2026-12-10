@@ -9,7 +9,7 @@ import functools
 import os
 import re
 
-from tabstop.core import secrets
+from tabstop.core import pathmatch, secrets
 
 LINT_OPEN, LINT_CLOSE = "\ufdd0", "\ufdd1"  # around cleaned user text, only in lint mode
 PROFILES = ("NOTE", "EXCERPT", "FULL", "COMMAND", "DETAIL", "POINT", "LABEL", "COMMIT")
@@ -154,6 +154,7 @@ def home(text: str) -> str:
     account's under /home or /Users, and a Windows account's under Users, so no user name
     shows. A path in single quotes keeps its tilde outside them, so a command that holds one
     still runs, as in ~/'my notes/x'."""
+    text = pathmatch.swap(text, home_folders(), "~", quoted=False, spaced=False)
     if "users" in text.lower():
         text = WINDOWS_HOME.sub("~", text)
     if "~" in text:

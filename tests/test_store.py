@@ -951,9 +951,9 @@ class NoteParsing(unittest.TestCase):
             note = self.one(f"tabstop {kind}: something here")
             self.assertEqual((note.type, note.ref[0], note.text), (kind, letter, "something here"))
 
-    def test_id_is_stable_and_nine_characters(self):
+    def test_id_is_stable_and_fifteen_characters(self):
         self.assertEqual(note_ref("decided", "e1", 0), note_ref("decided", "e1", 0))
-        self.assertEqual(len(note_ref("decided", "e1", 0)), 9)
+        self.assertEqual(len(note_ref("decided", "e1", 0)), 15)
         self.assertNotEqual(note_ref("decided", "e1", 0), note_ref("decided", "e1", 1))
         self.assertNotEqual(note_ref("decided", "e1", 0), note_ref("decided", "e2", 0))
 

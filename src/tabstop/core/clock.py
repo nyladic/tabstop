@@ -2,13 +2,14 @@
 
 from datetime import date, datetime
 
+from tabstop.core import isotime
 from tabstop.render.text import MONTHS
 
 
 def _local(at: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone()
-    except ValueError:
+        return isotime.parse(at).astimezone()
+    except (ValueError, OverflowError, OSError):  # a year the local zone cannot show
         return None
 
 

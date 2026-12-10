@@ -39,14 +39,15 @@ How Tabstop keeps your own tools from running code while it reads.
 Where Tabstop reads and writes, and how to move each place.
 
 - **Claude Code transcripts:** read from `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects`.
-- **Codex sessions:** read from `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`, only after `tabstop install --codex`.
-- **Hooks:** written to `.claude/settings.local.json` inside each project you install.
+- **Codex sessions:** read from `$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`, only after `tabstop install --codex`. When the Codex plugin is off, that also writes the three hooks to `$CODEX_HOME/hooks.json` and changes nothing else in the file. When the plugin is on or cannot be asked, it writes none. `tabstop uninstall --codex` removes only those hooks again.
+- **Hooks:** written to `.claude/settings.local.json` inside each project you install, when the Claude Code plugin is off. When the plugin is on or cannot be asked, install writes none there.
 - **The record:** written to `~/.local/share/tabstop/tabstop.db`, or the file `$TABSTOP_DB` names.
 - **Git:** your own `git` runs in your project folders, to see commits and uncommitted files.
 
 ## What leaves your computer
 
 - **Tabstop itself.** It imports no network library. It has no telemetry, no sync and no update check. `tabstop update` runs your package manager, uv or pipx, and the package manager downloads the new version. Tabstop makes no call itself, and runs it only when you ask.
+- **A bundle you export.** `tabstop export` writes one file you name. It is encrypted before it is written, with a passphrase that only you hold, and nothing is sent anywhere. It holds the project's notes, rules, erases and to-do items, with text cleaned as screens clean it. The text of a note is carried as written, apart from the masking screens apply to the key shapes Tabstop knows and to your home folder, and apart from the project's root and its linked worktrees, as typed and as resolved, which become `<tabstop:project-folder>` (a folder below the root that Tabstop was turned on for is not swapped on its own, so `<root>/frontend` is carried as `<tabstop:project-folder>/frontend`) and is put back by the import. Any other absolute path in a note stays as written, so keep secrets out of your notes. It never holds message text, transcript offsets, inodes, project folder fields, test commands, agent tasks or problem details, and its file name and its bytes hold no project name, remote or device name outside the encryption. Inside it the device name is the fixed words "this device", never the machine's own name. `docs/sync-classes.json` says which table and column is which, and a test fails when one has no class. The first export makes this device's signing keys in a `sync` folder beside the store, mode 0700, with each key file at 0600. `tabstop import` shows what it would add and writes only after you type yes. A rule in a file is a suggestion and binds nothing until you run `tabstop accept`. An erase of yours is final, so an older file never brings the note back.
 - **Git.** It runs your own `git` in your project folders to see commits and uncommitted files.
 - **No model of its own.** Tabstop calls no model itself.
 - **Hooks.** They never call a model, but they add your saved notes and recent messages to the Claude Code session as context. That goes wherever Claude Code sends it, which is to its provider.

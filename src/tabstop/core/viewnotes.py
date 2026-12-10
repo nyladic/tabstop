@@ -1,7 +1,9 @@
 """File each note under a project, follow its was: and done: references and name its status."""
 
+import bisect
 import sqlite3
 
+from tabstop.core.notes import NOTE_ID, REF_HEX
 from tabstop.core.projects import ensure_allowed, ensure_init
 from tabstop.core.viewprojects import first_seen, resolve_named
 from tabstop.core.viewtypes import WORK_NOTES, Finding, Status, finding_refs
@@ -160,6 +162,32 @@ def _wrong_type(row, target) -> str:
     )
 
 
+def _short_names(rows, edges, by_ref, colliding_refs) -> dict[str, set[str]]:
+    """The notes each short target (an ID made before schema 16, a prefix of the wide ID) starts."""
+    wanted = {
+        row["target"]
+        for row in (rows if edges is None else edges)
+        if row["target"] not in by_ref
+        and row["target"] not in colliding_refs
+        and NOTE_ID.fullmatch(row["target"])
+        and len(row["target"]) < 1 + REF_HEX
+    }
+    if not wanted:
+        return {}
+    known = sorted({row["ref"] for row in rows})
+    found: dict[str, set[str]] = {}
+    for short in wanted:
+        low = bisect.bisect_left(known, short)
+        matches = set()
+        for ref in known[low:]:
+            if not ref.startswith(short):
+                break
+            matches.add(ref)
+        if matches:
+            found[short] = matches
+    return found
+
+
 def apply_references(
     rows: list,
     destination: dict[tuple, str],
@@ -178,11 +206,19 @@ def apply_references(
     followed.
     """
     by_ref = {row["ref"]: row for row in rows if row["ref"] not in colliding_refs}
+    colliding_refs = set(colliding_refs)
+    named_by = _short_names(rows, edges, by_ref, colliding_refs)
     retired_refs = {row["ref"] for row in rows if row["type"] in RETIRED_TYPES}
     replaced_by: dict[str, list[str]] = {}
     closed: dict[str, list[str]] = {}
     for row in rows if edges is None else edges:
         target_ref = row["target"]
+        if target_ref in named_by:  # an ID made before schema 16 names the notes it starts
+            found = named_by[target_ref]
+            if len(found) == 1:
+                target_ref = next(iter(found))
+            else:
+                colliding_refs.add(target_ref)  # two notes start with it: it names neither
         if not target_ref or not _reference_counts(row, states, erased, unresolved, colliding_refs):
             continue
         ref, project = row["ref"], destination[note_key(row)]

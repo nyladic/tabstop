@@ -43,6 +43,105 @@ def pin_noon() -> None:
 pin_noon()
 
 
+def short_folder(base: str) -> str:
+    """Make a new folder with a three-character name, because the suite's screens wrap at 80
+    columns and its paths sit on that edge. A name taken is not used, and another is tried."""
+    import secrets
+    import tempfile
+
+    for _ in range(200):
+        path = os.path.join(base, "t" + secrets.token_hex(2)[:3])
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            continue
+        return os.path.realpath(path)
+    return os.path.realpath(tempfile.mkdtemp(prefix="t", dir=base))
+
+
+def git_ceilings(root, home):
+    """Where git must not look: the parent of the test root and of the fake home, so a repository
+    made right above either, such as a stray /tmp/.git, is never found from a test folder."""
+    return os.pathsep.join(dict.fromkeys([os.path.dirname(root), os.path.dirname(home)]))
+
+
+def sandbox() -> None:
+    """Give the run one known root that the machine cannot spoil. The root is the TMPDIR, and a
+    clean HOME sits in another folder, so a path in a test never prints as `~`. Neither is inside
+    any git repository, so a stray /tmp/.git or a HOME in a repo changes nothing. Git is told not to
+    look above the root's parent as well, for a base that cannot be chosen better. Worker processes
+    inherit the choice (TABSTOP_TEST_SANDBOX) and keep it."""
+    import atexit
+    import shutil
+    import tempfile
+
+    inherited = os.environ.get("TABSTOP_TEST_SANDBOX")
+    if inherited:
+        os.environ["TMPDIR"] = inherited  # the product reads TMPDIR as the throwaway place
+        tempfile.tempdir = None
+        return
+    home = os.path.realpath(os.path.expanduser("~"))
+
+    def clean(base: str, throwaway_ok: bool) -> bool:
+        base = os.path.realpath(base)
+        if base == home or base.startswith(home + os.sep):
+            return False
+        tmp = os.path.realpath("/tmp")
+        if not throwaway_ok and (base == tmp or base.startswith(tmp + os.sep)):
+            return False  # the product reads /tmp as a throwaway place, and HOME is not one
+        walk = base
+        while True:
+            if os.path.lexists(os.path.join(walk, ".git")):
+                return False
+            if walk == os.path.dirname(walk):
+                return True
+            walk = os.path.dirname(walk)
+
+    protected = (  # the trees the product refuses as system folders, kept in step with target.py
+        "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev",
+        "/var", "/run", "/opt", "/root", "/private/etc", "/private/var", "/System", "/Library",
+    )  # fmt: skip
+    throwaway = [os.path.realpath(b) for b in ("/tmp", "/var/tmp")]
+
+    def system(base: str) -> bool:
+        """Inside a protected tree that is not one of the two throwaway places."""
+        real = os.path.realpath(base)
+        if any(real == t or real.startswith(t + os.sep) for t in throwaway):
+            return False
+        return any(real == p or real.startswith(p + os.sep) for p in protected)
+
+    given = os.environ.get("TMPDIR")
+    if given and os.path.isdir(given) and os.access(given, os.W_OK):
+        wanted = [given, "/tmp", "/var/tmp", "/dev/shm"]  # the given one first, if it is clean
+    else:
+        wanted = ["/tmp", "/var/tmp", "/dev/shm", given, tempfile.gettempdir()]
+    bases = [b for b in wanted if b and os.path.isdir(b) and os.access(b, os.W_OK)]
+    # Test folders go in the shortest clean base, because screens wrap at 80 columns. HOME goes
+    # in one that is not a temporary place, as a person's is not.
+    # One base holds both, outside the protected trees: macOS gives a long TMPDIR behind /var, and a
+    # HOME there is refused as a system folder.
+    shared = next((b for b in bases if clean(b, False) and not system(b)), None)
+    if shared is None:
+        shared = next((b for b in bases if clean(b, True) and not system(b)), None)
+    tmp_base = home_base = shared or next(
+        (b for b in bases if clean(b, True)), bases[0] if bases else None
+    )
+    root = short_folder(tmp_base)
+    fake_home = os.path.realpath(tempfile.mkdtemp(prefix="h", dir=home_base))
+    atexit.register(shutil.rmtree, root, True)
+    atexit.register(shutil.rmtree, fake_home, True)
+    os.environ.update(
+        TABSTOP_TEST_SANDBOX=root,
+        HOME=fake_home,
+        TMPDIR=root,
+        GIT_CEILING_DIRECTORIES=git_ceilings(root, fake_home),
+    )
+    tempfile.tempdir = None  # the next gettempdir() reads the new TMPDIR
+
+
+sandbox()
+
+
 def guard_real_store() -> None:
     """Make any test that would open the real data folders fail loudly instead. The real home comes
     from the account database, not
@@ -83,11 +182,18 @@ def guard_real_claude_and_clipboard() -> None:
     os.environ["TABSTOP_TRANSCRIPTS"] = os.path.join(folder, "transcripts")
     os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "claude")
     log = os.path.join(folder, "calls.log")
+    # A `codex` of the host would start its app-server in a test, make its own session list and
+    # wait on a busy machine. The stand-in refuses at once, as a Codex that is not there does; a
+    # test that wants a Codex puts its own first on PATH.
+    with open(os.path.join(folder, "codex"), "w") as handle:
+        handle.write("#!/bin/sh\nexit 127\n")
+    os.chmod(os.path.join(folder, "codex"), 0o755)
     for tool in ("wl-copy", "xclip", "xsel", "pbcopy", "clip.exe"):
         stub = os.path.join(folder, tool)
         with open(stub, "w") as handle:
             handle.write(f"#!/bin/sh\necho {tool} >> '{log}'\ncat > /dev/null\nexit 1\n")
         os.chmod(stub, 0o755)
+    os.environ["TABSTOP_TEST_HOST_PATH"] = os.environ.get("PATH", "")  # for the one real-Codex test
     os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
     os.environ["TABSTOP_TEST_CLIPBOARD_LOG"] = log
 

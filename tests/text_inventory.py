@@ -24,6 +24,36 @@ SOURCES = {
         "the user's own option value, echoed only through printable",
         frozenset({"cli/main.py"}),
     ),
+    ("sql", "peer_notes.text"): Source(
+        "NOTE",
+        "a suggested rule's words, cleaned when the file was made and again when it was read",
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
+    ),
+    ("sql", "peer_notes.named"): Source(
+        "NOTE",
+        "the project name a suggested rule's line gave, cleaned like its text",
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
+    ),
+    ("sql", "peer_notes.target"): Source(
+        "NOTE",
+        "the ID a suggested rule says it replaces",
+        frozenset({"cli/commands/transfer.py", "store/peer.py"}),
+    ),
+    ("argument", "--passphrase-file"): Source(
+        "LABEL",
+        "a file name the user gave, opened and never echoed",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "-o"): Source(
+        "LABEL",
+        "a file name the user gave, echoed only through home_path",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "file"): Source(
+        "LABEL",
+        "a file name the user gave, opened and never echoed",
+        frozenset({"cli/main.py"}),
+    ),
     ("sql", "todos.text"): Source(
         "NOTE",
         "a to-do item's words, cleaned once when it is stored",
@@ -220,8 +250,14 @@ SOURCES = {
         frozenset(
             {
                 "store/paths.py",
+                "core/gitrun.py",
             }
         ),
+    ),
+    ("config", "GIT_CEILING_DIRECTORIES"): Source(
+        "LABEL",
+        "a configuration value, never printed as prose",
+        frozenset({"core/gitrun.py"}),
     ),
     ("config", "TABSTOP_TEST_REAL_HOME"): Source(
         "LABEL",
@@ -328,6 +364,7 @@ SOURCES = {
         "message text; FULL in show, EXCERPT on every other screen",
         frozenset(
             {
+                "sync/items.py",
                 "cli/commands/contract.py",
                 "core/evidence.py",
                 "core/reportstore.py",
@@ -339,6 +376,7 @@ SOURCES = {
                 "store/actions.py",
                 "store/codex_store.py",
                 "store/ingest.py",
+                "store/peer.py",
                 "store/refs.py",
             }
         ),
@@ -357,6 +395,7 @@ SOURCES = {
         "the project a note names in brackets",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "core/projects.py",
                 "core/reportstore.py",
@@ -369,6 +408,7 @@ SOURCES = {
         "the ID a note closes or replaces",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "core/reportstore.py",
                 "store/refs.py",
@@ -380,6 +420,7 @@ SOURCES = {
         "note, agent task and init fact text",
         frozenset(
             {
+                "sync/items.py",
                 "core/evidence.py",
                 "store/actions.py",
                 "core/reportstore.py",
@@ -529,12 +570,17 @@ SOURCES = {
         "COMMIT",
         "git subjects, branches and authors, and clipboard tools. install.py only compares git's "
         "stderr and exit code to decide tracking and never prints them. update.py shows what the "
-        "package manager said, through printable",
+        "package manager said, through printable. codex_trust.py reads the JSON answers of `codex "
+        "app-server` and only compares hook keys, hashes and trust statuses, printing none of it. "
+        "plugins.py reads the JSON of the two plugin list commands and compares only names and "
+        "enabled flags",
         frozenset(
             {
                 "ask/ask.py",
                 "cli/commands/init.py",
                 "cli/commands/install.py",
+                "cli/codex_trust.py",
+                "cli/plugins.py",
                 "cli/commands/update.py",
                 "core/agentgit.py",
                 "core/gitrun.py",

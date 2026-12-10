@@ -202,6 +202,11 @@ ROUTES = (
         why=ACTION,
     ),
     Route(
+        "install hooks",
+        ("install", "--here", "--hooks"),
+        why=ACTION,
+    ),
+    Route(
         "uninstall",
         ("uninstall", "--here"),
         why=ACTION,
@@ -209,6 +214,11 @@ ROUTES = (
     Route(
         "uninstall codex",
         ("uninstall", "--codex"),
+        why=ACTION,
+    ),
+    Route(
+        "uninstall hooks only",
+        ("uninstall", "--hooks-only", "--here"),
         why=ACTION,
     ),
     Route(
@@ -265,6 +275,17 @@ ROUTES = (
         why=COUNTS,
     ),
     # last, since an added note becomes the newest one and moves what the hook shows
+    Route("export", ("export", "x", "-o", "y"), why=ERROR),
+    Route("export overwrite", ("export", "x", "--overwrite"), why=ERROR),
+    Route("export generate", ("export", "x", "--generate-passphrase"), why=ERROR),
+    Route("export typed", ("export", "x", "--type-passphrase"), stdin="a\na\n", why=ERROR),
+    Route("export output", ("export", "x", "--output", "y"), why=ERROR),
+    Route("export file", ("export", "x", "--passphrase-file", "z"), why=ERROR),
+    Route("import", ("import", "m", "--project", "p"), why=ERROR),
+    Route("import file", ("import", "m", "--passphrase-file", "z"), why=ERROR),
+    Route("rules", ("rules", "nosuch"), why=ERROR),
+    Route("rules project", ("rules", "cnryproj"), why=COUNTS),
+    Route("accept", ("accept", "r00000000", "--yes"), why=ERROR),
     Route("todo", ("todo", "--project", "cnryproj"), why=COUNTS),
     Route("todo done", ("todo", "--done", "--project", "cnryproj"), why=COUNTS),
     Route("todo json", ("todo", "--json", "--project", "cnryproj"), json=True, why=JSON),

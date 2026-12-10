@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
+from tabstop.store.schema import SCHEMA_VERSION as CURRENT_SCHEMA
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -505,7 +507,7 @@ class Codex(Agents):
         self.assertEqual(len(found), 1)
         return found[0]
 
-    def test_a_codex_subagent_is_listed_with_its_unknowns_visible(self):
+    def test_a_codex_subagent_is_listed_with_its_edits_commits_and_tests_known(self):
         self.codex_world([cf.task_started(), cf.token_count(4200), cf.task_complete(90_000)])
         run = self.sub()
         self.assertEqual((run["state"], run["type"]), ("done", "codex/internal_contract"))
@@ -514,9 +516,10 @@ class Codex(Agents):
         self.assertEqual(run["duration_ms"], 90_000)
         self.assertEqual(run["tokens"], {"known": True, "total": 4200, "source": "codex"})
         for part in ("edits", "changes", "tests"):
-            self.assertFalse(run[part]["known"], part)
-        self.assertIn("not read for Codex", "\n".join(self.lines()))
-        self.assertIn("Not read for Codex.", self.agents(run["id"]).stdout)
+            self.assertTrue(run[part]["known"], part)
+        self.assertEqual(run["recorded_commits"], [])
+        self.assertNotIn("not read for Codex", "\n".join(self.lines()).lower())
+        self.assertNotIn("Not read for Codex.", self.agents(run["id"]).stdout)
 
     def test_an_aborted_codex_subagent_is_stopped_not_failed(self):
         self.codex_world([cf.task_started(), cf.turn_aborted(5_000)])
@@ -1696,9 +1699,6 @@ class Json(Codex):
                     self.assertTrue(all(part[k] is not None for k in explained), (where, name))
             else:
                 self.assertTrue(all(part[k] is None for k in explained), (where, name))
-        if found["tool"] == "codex":
-            self.assertFalse(found["edits"]["known"])
-            self.assertIsNone(found["recorded_commits"])
         for commit in found["changes"]["later_commits"] or []:
             self.assertEqual(set(commit), {"sha", "files"})
             self.assertIs(type(commit["sha"]), str)
@@ -1840,7 +1840,8 @@ class Reading(Agents):
         raw.commit()
         raw.close()
         main.typed("typed after the table was lost")
-        self.context(stdin)
+        # a later start of the same session, not another copy of the first one
+        self.context(json.dumps({**json.loads(stdin), "source": "resume"}))
         texts = [r[0] for r in self.db().execute("SELECT text FROM events")]
         self.assertIn("typed after the table was lost", texts)
 
@@ -1909,7 +1910,7 @@ class Schema(Agents):
         self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 11)
 
     def test_schema_twelve_has_the_agent_tables(self):
-        self.assertEqual(SCHEMA_VERSION, 15)
+        self.assertEqual(SCHEMA_VERSION, CURRENT_SCHEMA)
         db = self.db()
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue(set(AGENT_TABLES) | {"agent_replay"} <= tables)
@@ -1921,7 +1922,7 @@ class Schema(Agents):
         self.old_store()
         db = connection.connect(self.db_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 15)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], CURRENT_SCHEMA)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_runs").fetchone()[0], 0)
         self.assertIn("historic", self.agents("--since", "2020-01-01").stdout)
         self.assertEqual(self.entry(run, "--since", "2020-01-01")["edits"]["files"], ["a.py"])

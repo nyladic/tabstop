@@ -2,10 +2,9 @@
 erase by fingerprint, and count what was read so a session's outcome never needs a second look at
 the file.
 
-Launch scope: sessions, messages (you, ai, script), turns and tabstop[...] notes. No test runs and
-no file changes."""
+Scope: sessions, messages (you, ai, script), turns and tabstop[...] notes, and, for a main thread,
+the test runs and file changes its rollout records (ingest/codextools.py)."""
 
-import hashlib
 import os
 import sqlite3
 import time
@@ -16,7 +15,18 @@ from pathlib import Path
 from tabstop.core.projects import Scope, locate, project_id, project_root
 from tabstop.ingest import codex
 from tabstop.ingest.transcript import OutOfTime
-from tabstop.store import actions, ingest, meta, reader, runcodex, sources, states, transactions
+from tabstop.store import (
+    actions,
+    ingest,
+    meta,
+    paths,
+    reader,
+    runcodex,
+    runs,
+    sources,
+    states,
+    transactions,
+)
 from tabstop.store import scope as store_scope
 
 TOOL = "codex"
@@ -95,22 +105,16 @@ def prepare_batch(
         carried = carried_state(adm, row, code, start, detail, originator)
         scan = codex.scan_codex(file, start, opened.st_size, carried, deadline, sources.BATCH_BYTES)
         more = scan.more and scan.settled > start
-        if scan.draining:
-            # the cursor is inside a record: keep the digest of the verified part, take no stamp,
-            # and never hash against the deadline
-            head = (digest if digest else hashlib.sha1()).hexdigest()
-            seen, more, verified_to = (0, 0), False, start
-        else:
-            hashed = sources.prefix_digest(
-                file,
-                scan.settled,
-                digest.copy() if digest else None,
-                start if digest else 0,
-                deadline,
-            )
-            state["digest"], state["at"] = hashed, (opened.st_ino, scan.settled)
-            head, verified_to = hashed.hexdigest(), scan.settled
-            seen = (0, 0) if more else stamp
+        hashed = sources.prefix_digest(
+            file,
+            scan.settled,
+            digest.copy() if digest else None,
+            start if digest else 0,
+            deadline,
+        )
+        state["digest"], state["at"] = hashed, (opened.st_ino, scan.settled)
+        head, verified_to = hashed.hexdigest(), scan.settled
+        seen = (0, 0) if more else stamp
         return Prepared(
             adm,
             row,
@@ -133,19 +137,7 @@ def resume_point(db, file, opened, row, code, state, adm, deadline):
     rewritten since the last read)."""
     if not (row and code and row["read_to"] > 0):
         return 0, None, False
-    if code["draining"]:
-        # the cursor is inside a record, so the byte before it is not a newline
-        rewritten = (
-            row["inode"] != opened.st_ino
-            or opened.st_size < row["read_to"]
-            or (
-                bool(row["sample_head"])
-                and sources.samples_of(file, row["read_to"])
-                != (row["sample_head"], row["sample_tail"])
-            )
-        )
-    else:
-        rewritten = sources.sample_rewritten(row, file, opened)
+    rewritten = sources.sample_rewritten(row, file, opened)
     if rewritten:
         return 0, None, True
     kept = state.get("digest")
@@ -164,16 +156,16 @@ def carried_state(adm, row, code, start, detail, originator) -> codex.CodexState
     if start:
         return codex.CodexState(
             code["fmt"],
-            bool(code["draining"]),
             row["current_cwd"],
             bool(code["here_valid"]),
             row["turn"],
             row["current_root"],
             scripted,
             session8,
+            bool(code["draining"]),
         )
     here, root = locate(detail, "")
-    return codex.CodexState("", False, here, True, 0, root, scripted, session8)
+    return codex.CodexState("", here, True, 0, root, scripted, session8)
 
 
 def still_admitted(db: sqlite3.Connection, adm: codex.Admission, fresh: dict | None = None) -> bool:
@@ -211,9 +203,7 @@ def commit(
     generation, or the admission of the session itself.
     """
     now = now or datetime.now(timezone.utc)
-    scan = prepared.scan
-    # a draining batch must be able to commit its progress
-    transactions.begin(db, None if scan is not None and scan.draining else deadline)
+    transactions.begin(db, deadline)
     try:
         if store_moved(db, prepared):
             db.execute("ROLLBACK")
@@ -286,21 +276,12 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
         store_scope.ignored_paths(db),
         Scope(store_scope.scope_folders(db)),
     )
-    fingerprints = {r[0] for r in db.execute("SELECT fingerprint FROM codex_erased")}
     if prepared.rewritten:
         wipe(db, adm.session)
     stamp = sources.Stamp(db, len(scan.events))
     for number, event in enumerate(scan.events):
-        if (
-            deadline is not None
-            and not scan.draining  # a draining batch commits fully
-            and number % 256 == 255
-            and time.monotonic() > deadline
-        ):
+        if deadline is not None and number % 256 == 255 and time.monotonic() > deadline:
             raise OutOfTime
-        role = codex.role_of(event.who, event.how)
-        if codex.fingerprint(adm.home_id, adm.id, role, event.text) in fingerprints:
-            continue
         ingest.store_event(db, adm.session, event, erased, ignored, scope, stamp)
     stamp.flush()
     store_scope.note_skips(db, Path(adm.path), scope)
@@ -308,6 +289,38 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
     return db.execute(
         "SELECT COUNT(*) FROM event_rows WHERE session = ?", (adm.session,)
     ).fetchone()[0]
+
+
+def store_tools(db: sqlite3.Connection, adm: codex.Admission, scan) -> None:
+    """Store the file changes, commits and test runs a batch found, as the Claude reader does. A
+    subagent thread's go to its own run under its agent id, and its conversation and its project
+    changes are not kept, as for a Claude Code subagent."""
+    if not (scan.work or scan.calls or scan.results or scan.runs.edits or scan.runs.commit_calls):
+        return
+    erased, ignored, scope = (
+        states.erased_refs(db),
+        store_scope.ignored_paths(db),
+        Scope(store_scope.scope_folders(db)),
+    )
+    stamp = sources.Stamp(db, 0 if adm.subagent else len(scan.work))
+    for work in [] if adm.subagent else scan.work:
+        ingest.store_work(db, adm.session, work, ignored, scope, stamp, erased)
+    if scan.calls or scan.results:
+        paths.testruns_module().keep(
+            db,
+            adm.session,
+            adm.path,
+            scan,
+            erased,
+            ignored,
+            scope,
+            None if adm.subagent else stamp,
+            agent=adm.id if adm.subagent else "",
+        )
+    stamp.flush()
+    if db.execute("SELECT 1 FROM agent_runs WHERE run_id = ?", (f"codex:{adm.id}",)).fetchone():
+        runs.keep_edits(db, f"codex:{adm.id}", scan.runs, erased, ignored, scope)
+        runs.keep_commits(db, f"codex:{adm.id}", scan.runs, erased)
 
 
 def store_scan(
@@ -320,6 +333,7 @@ def store_scan(
     fresh = prepared.rewritten or not (prepared.row and code)
     real = 0 if adm.subagent else store_events(db, prepared, deadline)
     runcodex.keep_codex(db, adm, scan, fresh, store_scope.ignored_paths(db))
+    store_tools(db, adm, scan)
     old = (
         (0, 0, 0, 0)
         if fresh
@@ -362,7 +376,7 @@ def store_scan(
             int(scan.here_valid),
             old[0] + real,
             old[1] + scan.injected,
-            old[2] + scan.skipped_oversized,
+            old[2] + scan.skipped,  # the column's name is old: it counts every record not read
             int(bool(old[3] or scan.partial)),
         ),
     )
@@ -446,8 +460,7 @@ def read_strict(
 def note_progress(state: dict, prepared: Prepared) -> None:
     """Remember where a committed batch ended, for the next batch of the same read."""
     state["at"] = (prepared.inode, prepared.scan.settled if prepared.scan else 0)
-    if prepared.scan is None or prepared.scan.draining:
-        # no digest was taken to this cursor, so none may be kept for it
+    if prepared.scan is None:
         state.pop("digest", None)
 
 
@@ -541,26 +554,27 @@ def read_all(
     return notes
 
 
-def erase(db: sqlite3.Connection, ref: str) -> bool:
-    """Erase the Codex messages an ID names (a message, or the message a note was written in),
-    inside the caller's transaction. Each is remembered by fingerprint so no later read restores it,
-    and every identical message of the same session goes with it. False when the ID names no Codex
-    message."""
-    rows = db.execute(
-        "SELECT session, ref, who, how, text FROM event_rows WHERE session LIKE 'codex:%' AND text "
-        "!= '' "
-        "AND (ref = ? OR ref IN (SELECT event_ref FROM note_rows WHERE ref = ?))",
-        (ref, ref),
-    ).fetchall()
-    if not rows:
-        return False
+# two lookups by the ref index, joined, so an erase costs its own rows and not a pass over every
+# message of the store (an OR across them is a full scan)
+DOOMED_ROWS = (
+    "SELECT session, ref, who, how, text FROM event_rows WHERE ref = ?1 "
+    "AND session LIKE 'codex:%' AND text != '' UNION "
+    "SELECT session, ref, who, how, text FROM event_rows WHERE ref IN "
+    "(SELECT event_ref FROM note_rows WHERE ref = ?2) AND session LIKE 'codex:%' AND text != ''"
+)
+
+
+def doomed_for(db: sqlite3.Connection, ref: str) -> tuple[list, dict]:
+    """The Codex messages an ID names, and every identical message of the same session (by
+    fingerprint, whatever project each carries: one session can span projects after a cd). The
+    only place that decides which rows an erase of this ID takes."""
+    rows = db.execute(DOOMED_ROWS, (ref, ref)).fetchall()
     doomed: dict[int, sqlite3.Row] = {}
     for row in rows:
         _, home_id, ident = row["session"].split(":", 2)
         fingerprint = codex.fingerprint(
             home_id, ident, codex.role_of(row["who"], row["how"]), row["text"]
         )
-        db.execute("INSERT OR IGNORE INTO codex_erased (fingerprint) VALUES (?)", (fingerprint,))
         for other in db.execute(
             "SELECT id, session, ref, who, how, text FROM event_rows WHERE session = ?",
             (row["session"],),
@@ -572,6 +586,38 @@ def erase(db: sqlite3.Connection, ref: str) -> bool:
                 == fingerprint
             ):
                 doomed[other["id"]] = other
+    return rows, doomed
+
+
+def remember(db: sqlite3.Connection, rows) -> None:
+    """Remember these Codex rows by fingerprint, before their text is blanked, so no later read
+    brings them back under any ID. The one writer of `codex_erased`."""
+    for row in rows:
+        if not row["text"] or not row["session"].startswith("codex:"):
+            continue
+        _, home_id, ident = row["session"].split(":", 2)
+        fingerprint = codex.fingerprint(
+            home_id, ident, codex.role_of(row["who"], row["how"]), row["text"]
+        )
+        db.execute("INSERT OR IGNORE INTO codex_erased (fingerprint) VALUES (?)", (fingerprint,))
+
+
+def remember_messages(db: sqlite3.Connection, event_refs) -> None:
+    """`remember` for the Codex messages these message IDs name, and their identical siblings."""
+    for ref in event_refs:
+        rows, doomed = doomed_for(db, ref)
+        remember(db, [*rows, *doomed.values()])
+
+
+def erase(db: sqlite3.Connection, ref: str) -> bool:
+    """Erase the Codex messages an ID names (a message, or the message a note was written in),
+    inside the caller's transaction. Each is remembered by fingerprint so no later read restores it,
+    and every identical message of the same session goes with it. False when the ID names no Codex
+    message."""
+    rows, doomed = doomed_for(db, ref)
+    if not rows:
+        return False
+    remember(db, rows)
     actions.drop_reports(db, {one["ref"] for one in doomed.values()})
     gone: dict[str, int] = {}
     for ident, one in doomed.items():

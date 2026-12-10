@@ -1,10 +1,9 @@
 """Turn Tabstop on or off for one project folder."""
 
 import contextlib
+import copy
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -12,11 +11,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from tabstop.cli import emit, style
+from tabstop.cli import coverage, emit, style
 from tabstop.cli.commands import folders as folders_module
 from tabstop.cli.commands.codex import install_codex, uninstall_codex
 from tabstop.cli.commands.folders import installed
-from tabstop.cli.output import fail, screen_width, styler
+from tabstop.cli.output import command_path, fail, screen_width, styler
 from tabstop.cli.settings import (
     read_settings,
     refuse_new_link,
@@ -27,8 +26,8 @@ from tabstop.cli.settings import (
     write_settings,
 )
 from tabstop.cli.target import refuse_target
-from tabstop.core import gitrun, projects, textclean
-from tabstop.core.projects import HOOK_MARK, is_inside
+from tabstop.core import gitrun, projects
+from tabstop.core.projects import HOOK_MARK, HOOK_MARKS, hooks_have_ours, is_inside
 from tabstop.hooks.session import real_command
 from tabstop.render import grid, text
 from tabstop.store import connection, paths
@@ -70,11 +69,14 @@ def welcome(
     project: str | None = None,
     width: int = grid.MAX_WIDTH,
     extra: Sequence[tuple] = (),
+    hooks_said: str | None = None,
 ) -> str:
-    """Return what `tabstop install` prints."""
+    """Return what `tabstop install` prints. `hooks_said` is what was done to the settings file,
+    taken from the write itself, and None when nothing was done to it."""
+    done = hooks_said if hooks_said is not None else f"hooks in {settings}"
     items = [
-        ("changed", f"hooks in {settings}"),
-        ("", f"your record in {store}"),
+        *([("changed", done)] if done else []),
+        ("" if done else "changed", f"your record in {store}"),
         ("reads", reads_text(folder, project)),
         *more_items("worktrees", list(trees)),
         ("stores", "the text of your conversations, on this computer only"),
@@ -145,7 +147,41 @@ def ignored_folder(folder: str) -> str:
     return ""
 
 
-def install(folder: str | None, status_style: bool = False, codex_too: bool = False) -> None:
+PLUGIN_ROW = (
+    "The Tabstop plugin is on in Claude Code, so it runs the hooks and none were written here. "
+    "If you remove the plugin, run this install again."
+)
+
+
+def take_out_session_copies(folder: str, target: Path, retry: str) -> None:
+    """With the plugin on, a Tabstop hook of ours in any other settings file the session reads
+    (see `session_settings_files`) would run beside the plugin. It is taken out of the files this
+    checkout owns, and every other key and hook stays. A file outside that set, another worktree's
+    or the main repository's own, is never opened."""
+    from tabstop.cli.settings import our_hook_lines, owned_settings_files
+
+    for path in owned_settings_files(folder):
+        if path == target or not our_hook_lines(path):
+            continue
+        base = str(path.parent.parent)
+        file = refuse_outside_link(path, base, retry)  # a link out of the folder is left alone
+        if file == target:
+            continue
+        data = read_settings(file, retry)
+        hooks = without_ours(data.get("hooks", {}))
+        if hooks or data.get("hooks") == {}:
+            data["hooks"] = hooks
+        else:
+            data.pop("hooks", None)
+        write_settings(file, data, base, retry)
+
+
+def install(  # noqa: PLR0912, PLR0915 - one linear walk over the settings, split would hide the order
+    folder: str | None,
+    status_style: bool = False,
+    codex_too: bool = False,
+    force_hooks: bool = False,
+) -> None:
     """Add the three hooks, replacing any older Tabstop path and keeping everything else. With
     `status_style`, also turn on the status reply style for this folder."""
     from tabstop.ingest import codex  # loaded when a command needs it, not when a hook starts
@@ -158,34 +194,58 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
     style_target = check_style(named, settings, retry) if status_style else None
     made = style_target is not None and style.is_ours(style_target) is None
     was = style_before(settings)
+    before = copy.deepcopy(settings)
     hooks = without_ours(settings.get("hooks", {}))
-    for event, command, seconds in (
-        ("SessionStart", "hook", 15),
-        ("UserPromptSubmit", "prompt", 5),
-        ("Stop", "stop", 5),
-    ):
+    answer = (  # --hooks asks nothing and writes them, as an owner who knows
+        coverage.Plugin(coverage.OFF) if force_hooks else coverage.claude_plugin(folder or "")
+    )
+    by_plugin = answer.state == coverage.ON  # when on, the plugin is the one source
+    unknown = answer.state == coverage.UNKNOWN  # never read as off: nothing is decided here
+    if unknown:
+        hooks = settings.get("hooks", {})  # as they stand: neither added to nor taken out
+    for event, command, seconds in projects.HOOKS:
+        if by_plugin or unknown:
+            break  # the plugin runs the hooks, or nobody could say, so none are written
         line = f"{real_command()} {command} {HOOK_MARK}"
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": line, "timeout": seconds}]}
         )
+    fresh = not hooks_have_ours(
+        settings.get("hooks")
+    )  # else an earlier install's record still holds
     was_empty = store_scope.empty_bits(settings.get("hooks"), settings.get("hooks") == {})
-    settings["hooks"] = hooks
+    if unknown:
+        pass  # the hooks setting is left as it was
+    elif hooks or settings.get("hooks") == {}:  # not left behind empty, unless it was the owner's
+        settings["hooks"] = hooks
+    else:
+        settings.pop("hooks", None)
     db = connection.connect()  # a store that cannot be opened is found before any file changes
     try:
         if style_target:
             write_style(style_target, named, retry)
             settings["outputStyle"] = style.STYLE_NAME
             store_scope.record_style(db, os.path.realpath(named), made, was)
-        write_settings(target, settings, folder, retry)
+        if settings != before or style_target:  # nothing is created that nothing was put in
+            write_settings(target, settings, folder, retry)
+        if by_plugin and folder:
+            take_out_session_copies(folder, target, retry)
         root = store_scope.add_scope(db, folder)
         if folder:
-            store_scope.record_install(db, os.path.realpath(folder), root, was_empty)
+            store_scope.record_install(db, os.path.realpath(folder), root, was_empty, fresh=fresh)
     finally:
         db.close()
     from tabstop.hooks.guard import SELF
     from tabstop.ingest import reader
 
     reader.start(SELF)  # past sessions are read now, so the first session and command find them
+    wrote = hooks_have_ours(settings.get("hooks"))
+    if wrote and not by_plugin and not unknown:
+        hooks_said = f"hooks in {text.printable(text.tilde(str(path)))}"
+    elif settings != before and not wrote:
+        hooks_said = f"hooks taken out of {text.printable(text.tilde(str(path)))}"
+    else:
+        hooks_said = ""
     screen = welcome(
         text.printable(text.tilde(str(path))),
         text.printable(text.tilde(str(paths.default_db_path().parent))),
@@ -195,12 +255,29 @@ def install(folder: str | None, status_style: bool = False, codex_too: bool = Fa
         text.printable(text.tilde(root)),
         screen_width(),
         [*([] if codex_too else codex_items(codex)), *([STYLE_ROW] if status_style else [])],
+        hooks_said=hooks_said,
     )
     lines = screen.split("\n")
     hint = ""
     if not shutil.which("tabstop"):
         hint = f"tabstop is not a command in this terminal yet, so run it as {real_command()}"
-    emit.line("\n".join([*lines, *([hint] if hint else [])]))
+    from tabstop.cli.settings import stale_hook_warning
+
+    warning = stale_hook_warning(folder)
+    plugin = [PLUGIN_ROW] if by_plugin else []
+    if unknown:
+        plugin = [
+            coverage.could_not_ask(
+                "Claude Code",
+                answer.reason,
+                f"tabstop install --hooks {command_path(named)}"
+                if folder
+                else "tabstop install --hooks <folder>",
+            )
+        ]
+    emit.line(
+        "\n".join([*lines, *plugin, *([hint] if hint else []), *([warning] if warning else [])])
+    )
 
 
 def codex_items(codex) -> list[tuple]:
@@ -216,22 +293,6 @@ def codex_items(codex) -> list[tuple]:
         return []
     home = text.tilde(codex.default_home())
     return [("codex", f"found at {home}. Read it with tabstop install --codex")]
-
-
-def command_path(root: str) -> str:
-    """A folder as a command shows it: the home folder as ~, which the shell expands, and the
-    rest quoted when it needs that, so the command runs and never prints the home path. A folder
-    that masking would change, such as another account's home, shows as a placeholder."""
-    shown = text.tilde(root)
-    home = shown == "~" or shown.startswith("~/")
-    rest = shown[2:] if shown.startswith("~/") else ("" if home else shown)
-    safe = re.fullmatch(r"[\w@%+=:,./-]+", rest) if rest else True
-    lead = ("~/" if rest else "~") if home else ""
-    shown = lead + (rest if safe else shlex.quote(rest))
-    masked = textclean.home(text.printable(shown))
-    # Masking another account's folder writes it as ~, which a shell expands to this account's
-    # home, so a command that names it would act on the wrong folder. A placeholder is honest.
-    return shown if masked == shown else "<folder>"
 
 
 def uninstalled_text(
@@ -446,7 +507,73 @@ def uninstall_targets(folder: str) -> tuple[list[str], dict[str, list[str]]]:
     return list(dict.fromkeys([*recorded, os.path.realpath(folder)])), empty
 
 
-def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
+def keep_scope_screen(folder: str, hooks_removed: bool) -> None:
+    """Say what `uninstall --hooks-only` did: the settings hooks went, the project stays on."""
+    if not folder:  # the user-level settings: reading stays as it is
+        done = (
+            "Removed Tabstop's hooks from your Claude Code settings."
+            if hooks_removed
+            else "Your Claude Code settings held no Tabstop hooks, so nothing changed."
+        )
+        emit.line(
+            "\n".join(
+                grid.wrapped(
+                    f"{done} Tabstop still reads what you turned on, so a plugin's hooks keep "
+                    f"working. To turn it off, run tabstop uninstall --global.",
+                    screen_width(),
+                )
+            )
+        )
+        return
+    shown = text.printable(text.tilde(os.path.realpath(folder)))
+    done = (
+        f"Removed Tabstop's hooks from the settings of {shown}."
+        if hooks_removed
+        else f"The settings of {shown} held no Tabstop hooks, so nothing changed."
+    )
+    emit.line(
+        "\n".join(
+            grid.wrapped(
+                f"{done} Tabstop still reads this project, so a plugin's hooks keep working. "
+                f"To turn it off, run tabstop uninstall {command_path(folder)}.",
+                screen_width(),
+            )
+        )
+    )
+
+
+def confirmed_removal(loaded: list) -> bool:
+    """Show each settings file that holds Tabstop's hooks, with the hooks, and take a yes before
+    `uninstall --hooks-only` changes any of them. Only a y or yes answers it, and no answer is a
+    no. With no hook of Tabstop's anywhere there is nothing to ask."""
+    shown = []
+    for _, target, settings in loaded:
+        found = []
+        for event, groups in settings.get("hooks", {}).items():
+            for group in groups if isinstance(groups, list) else []:
+                inner = group.get("hooks") if isinstance(group, dict) else None
+                for one in inner if isinstance(inner, list) else []:
+                    line = str(one.get("command", "")) if isinstance(one, dict) else ""
+                    if line.endswith(HOOK_MARKS):
+                        found.append((event, line))
+        if found:
+            shown.append(f"{text.printable(text.home_path(str(target)))} holds")
+            shown += [f"  {event}  {text.printable(command)}" for event, command in found]
+    if not shown:
+        return True
+    emit.line("\n".join(shown))
+    try:
+        answer = emit.ask("Remove only these Tabstop hooks? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    emit.line()
+    emit.line("Nothing was changed.")
+    return False
+
+
+def uninstall(folder: str | None, hooks_only: bool = False) -> None:  # noqa: C901,PLR0912,PLR0915 - one linear walk over the settings folders, split would hide the order
     """Remove only Tabstop's hooks, from every settings file install changed for the project.
     Notes stay until the user deletes them."""
     retry = f"tabstop uninstall {command_path(folder)}" if folder else "tabstop uninstall --global"
@@ -455,38 +582,54 @@ def uninstall(folder: str | None) -> None:  # noqa: PLR0912,PLR0915 - one linear
     if folder:
         found_places, empty = uninstall_targets(folder)
         places = [*found_places]
+        if hooks_only:  # only the named folder's own files, never another folder of the project
+            places = [os.path.realpath(folder)]
+            empty = {one: events for one, events in empty.items() if one in places}
     else:
         places = [None]
         connection.connect().close()  # a store that cannot be opened is found before any change
     loaded = []
     for place in places:
-        path = settings_path(place)
-        target = refuse_outside_link(path, place, retry) if place else path
-        if place and place != os.path.realpath(folder or "") and not target.exists():
-            continue  # a file install changed that is gone has nothing to take out
-        loaded.append((place, target, read_settings(target, retry, strict=False)))
+        # --hooks-only also takes out the hooks an older install or a person put in the folder's
+        # shared settings, which the plugin's hooks would otherwise answer beside
+        shared = [Path(place) / ".claude" / "settings.json"] if place and hooks_only else []
+        for path in [settings_path(place), *shared]:
+            target = refuse_outside_link(path, place, retry) if place else path
+            named = place == os.path.realpath(folder or "")
+            if place and (path in shared or not named) and not target.exists():
+                continue  # a file install changed that is gone has nothing to take out
+            loaded.append((place, target, read_settings(target, retry, strict=False)))
     if folder and not was_on(folder, [settings for _, _, settings in loaded]):
         shown = text.printable(text.tilde(projects.project_root(folder)))
         fail(
             f"Tabstop was not on for {shown}, so nothing changed",
             "To see the folders that are on, run tabstop folders.",
         )
+    if hooks_only and not confirmed_removal(loaded):
+        return
     hooks_removed, said = False, []
     for place, target, settings in loaded:
         hooks_removed |= without_ours(settings.get("hooks", {})) != settings.get("hooks", {})
         original = json.loads(json.dumps(settings))
-        said += drop_style(place, settings, retry) if place else []
+        said += drop_style(place, settings, retry) if place and not hooks_only else []
         before = settings.get("hooks", {})
         hooks = without_ours(before)
+        # only the file install changed (the local one) gets its empty events back, never a
+        # shared settings.json
+        own = target.name == settings_path(place).name if place else True
+        own_empty = empty.get(place, []) if own else []
         if hooks != before:  # a file with none of Tabstop's hooks keeps its hooks as they are
-            for event in empty.get(place, []):
+            for event in own_empty:
                 hooks.setdefault(event, [])  # an event that was an empty list comes back
-            if hooks or place in empty:
+            if hooks or (own and place in empty):
                 settings["hooks"] = hooks
             else:
                 settings.pop("hooks", None)
         if target.exists() and settings != original:
             write_settings(target, settings, place, retry)
+    if hooks_only:
+        keep_scope_screen(folder or "", hooks_removed)
+        return
     db = connection.connect()
     try:
         if folder:
@@ -518,12 +661,20 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
     """Turn Tabstop on or off for one explicit folder, refusing what the user cannot mean."""
     folders = list(options.folder or [])
     if options.codex and not (folders or options.here or getattr(options, "everywhere", False)):
-        (install_codex if command == "install" else uninstall_codex)()
+        if command == "install":
+            install_codex(force_hooks=getattr(options, "hooks", False))
+        else:
+            uninstall_codex()
         return
+    if command == "uninstall" and options.hooks_only and options.codex:
+        fail(
+            "The --hooks-only option goes with one folder or --global alone",
+            "Run tabstop uninstall --hooks-only <folder>.",
+        )
     if command == "uninstall" and options.everywhere:
         if folders or options.here:
             fail("The --global option takes no folder", "Run tabstop uninstall --global.")
-        uninstall(None)
+        uninstall(None, options.hooks_only)
         if options.codex:  # --global and --codex together do both, the older install first
             emit.line()  # a blank line, so the two screens read as two
             uninstall_codex()
@@ -554,12 +705,17 @@ def switch(command: str, options) -> None:  # noqa: PLR0912 - one linear walk, s
             "Ignoring has no undo, so turn Tabstop on for another folder.",
         )
     if command == "install":
-        install(folder, options.status_style, codex_too=options.codex)
+        install(
+            folder,
+            options.status_style,
+            codex_too=options.codex,
+            force_hooks=getattr(options, "hooks", False),
+        )
     else:
-        uninstall(folder)
+        uninstall(folder, getattr(options, "hooks_only", False))
     if options.codex:  # a folder and --codex together do both, the folder first
         emit.line()  # a blank line, so the two screens read as two
         if command == "install":
-            install_codex(folder_too=True)
+            install_codex(folder_too=True, force_hooks=getattr(options, "hooks", False))
         else:
             uninstall_codex()

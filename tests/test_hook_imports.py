@@ -20,6 +20,13 @@ HEAVY = (
     "tabstop.ingest.codex",
     "tabstop.core.testruns",
     "argparse",
+    # sync: a hook never loads the bundle, crypto or key code (specs/sync.md G13)
+    "tabstop.sync",
+    "tabstop.sync.bundle",
+    "tabstop.sync.cipher",
+    "tabstop.sync.signing",
+    "tabstop.sync.device",
+    "cryptography",
 )
 CHILD = r"""
 import io, json, os, runpy, sys, threading
@@ -272,8 +279,10 @@ class Imports(Child):
         finally:
             db.close()
 
-    def session_data(self):
-        return {"cwd": str(self.dir), "session_id": "sess", "transcript_path": ""}
+    def session_data(self, session="sess"):
+        """A hook answers one call once for a minute, so a test that runs a hook again in its
+        folder names a session of its own each time."""
+        return {"cwd": str(self.dir), "session_id": session, "transcript_path": ""}
 
     @new
     def test_the_record_follows_the_print_with_no_wait(self):
@@ -353,7 +362,8 @@ class Imports(Child):
             for place, body in places.items():
                 with self.subTest(signal=number.name, place=place):
                     setup = f"import time\nSIG = {int(number)}\n" + body
-                    out, _, info = self.run_hook("hook", setup, data=self.session_data())
+                    data = self.session_data(f"sess-{number.name}-{place}")
+                    out, _, info = self.run_hook("hook", setup, data=data)
                     self.assertEqual((out, info["returncode"]), ("", -int(number)))
                     self.assertEqual(self.delivered(), [])
 
@@ -369,7 +379,8 @@ class Imports(Child):
                     f"g.Watchdog.say = lambda d, l: (os.kill(os.getpid(), {int(number)}), "
                     "time.sleep(10))\n"
                 )
-                out, _, info = self.run_hook("hook", setup, data=self.session_data(), blocked=True)
+                data = self.session_data(f"sess-blocked-{number.name}")
+                out, _, info = self.run_hook("hook", setup, data=data, blocked=True)
                 self.assertEqual((out, info["returncode"]), ("", -int(number)))
 
     @new

@@ -1,5 +1,6 @@
 """Forget, unforget and erase, each with a preview and a confirmation."""
 
+import shlex
 from datetime import datetime, timezone
 
 from tabstop.cli import emit
@@ -173,7 +174,19 @@ def erase_preview(db, ref: str) -> str:
         text = textclean.clean(sentence, "NOTE") or "only notes"
         described = f"message {render_text.printable(refs.short_ref(ref))}, {text}"
         warning = f"It also removes {notes}." if count else ""
-    return f"{warning}\n{described}".lstrip("\n")
+    return "\n".join(part for part in (warning, accepted_line(db, ref), described) if part)
+
+
+def accepted_line(db, ref: str) -> str:
+    """The rules this erase also blanks because they were accepted from the erased message, each by
+    ID, or an empty string. The yes the person gives covers them, so they are named."""
+    named = sorted(store_actions.accepted_copies(db, store_actions.scrub_targets(db, ref)))
+    if not named:
+        return ""
+    ids = ", ".join(render_text.printable(refs.short_ref(one)) for one in named)
+    return (
+        f"It also blanks the {render_text.counted(len(named), 'rule')} you accepted from it, {ids}."
+    )
 
 
 def erased_notes(db, source) -> int:
@@ -221,7 +234,8 @@ def correct(db, command: str, ref: str, yes: bool = False) -> bool:
             return True
         *warning, described = text.split("\n")
         if warning and not yes:
-            say(warning[0])
+            for line in warning:
+                say(line)
         if not agreed("erase", described, yes, ", for good"):
             return True
     else:
@@ -251,7 +265,7 @@ def correct(db, command: str, ref: str, yes: bool = False) -> bool:
     def build(seen) -> str:
         what = named(db, seen, ref)
         return {
-            "forget": f"Forgot {what}.\nTo undo it, run tabstop unforget {shown}.",
+            "forget": f"Forgot {what}.\nTo undo it, run tabstop unforget {shlex.quote(shown)}.",
             "unforget": f"Brought back {what}.",
             "erase": erased_words(shown, journal_clean, files_pending),
         }[command]
