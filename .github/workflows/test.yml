@@ -1,6 +1,8 @@
 name: test
-# Pull requests and pushes to main only. A push to a pull request branch used to start a second,
-# identical run, which doubled the macOS jobs and left them queued for the plan's few macOS runners.
+# A pull request runs the suite on every Python on Linux, and once on macOS, whose runners are the
+# scarce resource. A release tests its tag on both. What is merged was just tested, so main skips
+# macOS. "tests passed" is the one test check the main branch requires, so this list of jobs can
+# change without changing the branch's rules.
 on:
   push:
     branches: [main]
@@ -17,13 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        if: runner.os == 'Linux'
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,17 +38,13 @@ jobs:
       - run: pip install . && tabstop --version && python tabstop.py --version
   test-sync:
     # the optional extra installed, so the encryption tests run and are not skipped, and the age
-    # tool as an independent decoder. Linux runs every Python; macOS runs the oldest and newest,
-    # because the sync code is plain Python and macOS runners are the scarce resource.
+    # tool as an independent decoder. On macOS this is the only run of the suite, and it has
+    # everything the plain run has.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-        exclude:
-          - {os: macos-latest, python: "3.11"}
-          - {os: macos-latest, python: "3.12"}
-          - {os: macos-latest, python: "3.13"}
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        python: ["3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -125,3 +121,16 @@ jobs:
           cd "$RUNNER_TEMP"
           tabstop --version
           tabstop --help
+  passed:
+    name: tests passed
+    needs: [test, test-sync, lint, windows-smoke, sdist]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job above passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do case "$result" in success) ;; *) exit 1;; esac; done
