@@ -44,7 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-        python: ["3.14"]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        exclude:
+          - {os: macos-latest, python: "3.10"}
+          - {os: macos-latest, python: "3.11"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
