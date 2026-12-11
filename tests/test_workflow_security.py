@@ -20,7 +20,7 @@ WRITERS = {
     ("release.yml", "pull-request"): {"contents", "pull-requests"},
     ("release.yml", "tag"): {"contents"},
     ("release.yml", "mark-failed"): {"contents"},
-    ("release.yml", "ready"): {"actions", "contents"},
+    ("release.yml", "ready"): {"actions", "contents", "statuses"},
     ("publish.yml", "publish"): {"id-token"},
     ("publish.yml", "report"): {"contents"},
     ("codeql.yml", "analyze"): {"security-events"},

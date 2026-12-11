@@ -105,7 +105,10 @@ class Triggers(unittest.TestCase):
         self.assertNotIn("\n    if:", block)  # so a failed test run stops it
         self.assertIn("--prerelease=false", block)
         self.assertIn("gh workflow run publish.yml", block)
-        self.assertLess(block.index("--prerelease=false"), block.index("gh workflow run"))
+        # the mark and the notice come before anything that can fail half way
+        steps = ["statuses/${SHA}", "NOT ON PYPI YET.", "--prerelease=false", "gh workflow run"]
+        self.assertEqual(sorted(steps, key=block.index), steps)
+        self.assertIn('-f context="release tests"', block)
 
     def test_this_workflow_never_holds_the_pypi_identity(self):
         self.assertNotIn("id-token", TEXT)
@@ -125,10 +128,12 @@ class Publishing(unittest.TestCase):
             '[ "$(git rev-parse HEAD)" = "$SHA" ]',
             'git merge-base --is-ancestor "$SHA" origin/main',
             '[ "$(git rev-parse "refs/tags/v${VERSION}^{commit}")" = "$SHA" ]',
-            '--json isPrerelease --jq .isPrerelease)" = false ]',
+            "commits/${SHA}/statuses",
+            '.context == "release tests" and .creator.login == "github-actions[bot]"',
+            '[ "$tested" = success ]',
         ):
             self.assertIn(check, block)
-        self.assertLess(block.index("isPrerelease"), block.index("python -m build"))
+        self.assertLess(block.index('"$tested" ='), block.index("python -m build"))
         for run in re.findall(r"(?s)run: \|(.*?)(?=\n      - |\Z)", block):
             self.assertNotIn("${{", run)  # what a person types reaches the shell through env only
 

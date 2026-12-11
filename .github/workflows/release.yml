@@ -151,6 +151,7 @@ jobs:
     permissions:
       actions: write
       contents: write
+      statuses: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -162,7 +163,12 @@ jobs:
           SHA: ${{ needs.tag.outputs.sha }}
         run: |
           set -euo pipefail
-          gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          # publish.yml looks for this mark on the commit itself, so a tag that moves proves nothing
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state=success -f context="release tests" -f description="The suite passed on the released commit" >/dev/null
+          # said until publish.yml has finished the upload, so a start that fails is seen too
+          gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          echo "NOT ON PYPI YET. The upload has not finished." | cat - "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/notes.md"
+          gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest --notes-file "$RUNNER_TEMP/notes.md"
           gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" -f sha="$SHA"
   mark-failed:
     needs: [tag, test-tag]

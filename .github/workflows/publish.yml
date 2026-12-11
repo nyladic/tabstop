@@ -29,7 +29,7 @@ jobs:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Refuse anything but a released commit that passed its tests
+      - name: Refuse anything but the released commit that passed its tests
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -41,8 +41,9 @@ jobs:
           [ "$(git rev-parse HEAD)" = "$SHA" ]
           git merge-base --is-ancestor "$SHA" origin/main
           [ "$(git rev-parse "refs/tags/v${VERSION}^{commit}")" = "$SHA" ]
-          # a release that failed its tests, or is still running them, is a pre-release
-          [ "$(gh release view "v${VERSION}" --json isPrerelease --jq .isPrerelease)" = false ]
+          # the release workflow marks the exact commit its tests passed on, and nothing else does
+          tested=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/statuses" --jq '[.[] | select(.context == "release tests" and .creator.login == "github-actions[bot]")][0].state // ""')
+          [ "$tested" = success ]
           grep -qx "version = \"${VERSION}\"" pyproject.toml
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
