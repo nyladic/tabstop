@@ -4,6 +4,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
 ### Added
 
 - A note is now filed under the project it was about. A project named in square brackets before the colon comes first, then the projects whose files the turn worked on, then the folder the session started in. A note about two projects shows in both under one ID, marked `cross-project`, and one filed by its start folder is marked `fallback`. A name Tabstop does not know is never guessed at, and the next prompt says so. The reason is that a session often works in another project's files, and its notes were lost under the wrong one.
