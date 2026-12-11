@@ -145,7 +145,8 @@ jobs:
           EXPECTED: ${{ github.event_name == 'push' && 13 || 14 }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | select(.name != "tests passed") | "\(.conclusion)\t\(.name)"' | sort | tee "$RUNNER_TEMP/jobs"
+          # every attempt, and of each job its newest, so a rerun of the failed jobs keeps the ones that passed
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+            | jq -rs '[.[].jobs[] | select(.name != "tests passed")] | group_by(.name) | map(max_by(.run_attempt))[] | "\(.conclusion)\t\(.name)"' | tee "$RUNNER_TEMP/jobs"
           [ "$(wc -l < "$RUNNER_TEMP/jobs")" -eq "$EXPECTED" ] || { echo "Expected $EXPECTED jobs."; exit 1; }
           ! grep -vP '^success\t' "$RUNNER_TEMP/jobs"
