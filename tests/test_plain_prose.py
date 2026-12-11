@@ -106,6 +106,8 @@ EXEMPT = {
     # Note lines in the syntax a reply writes (`tabstop decided: text`), which Tabstop parses.
     ("store/importfiles.py", ": (erased)"): "the note-line syntax",
     ("core/examples.py", ": "): "the note-line syntax of an example note",
+    ("core/notes.py", "tabstop {}: {}"): "the note-line syntax, filled in to be parsed",
+    ("store/replay.py", ":(literal)"): "Git's mark for a path that is not a pattern",
     # The YAML front matter of the status reply style, which Claude Code reads.
     (
         "cli/style.py",

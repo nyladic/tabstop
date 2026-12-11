@@ -163,7 +163,15 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
     add_action_arguments(subs)
     add_todo_arguments(subs)
     add_transfer_arguments(subs)
+    add_attribution_arguments(subs)
     return parser, subs
+
+
+def add_attribution_arguments(subs: dict[str, Parser]) -> None:
+    actions = subs["attribution"].add_subparsers(dest="attribution_action", required=True)
+    actions.add_parser("preview", allow_abbrev=False)
+    apply = actions.add_parser("apply", allow_abbrev=False)
+    apply.add_argument("token")
 
 
 def add_transfer_arguments(subs: dict[str, Parser]) -> None:
@@ -479,6 +487,8 @@ def guarded(command: str, options) -> bool:
     """The commands only a person at a terminal may run: those that change notes or settings."""
     if command == "update" and getattr(options, "changes_since", None):
         return False  # the new copy only reads its changelog, and a program starts it
+    if command == "attribution":
+        return options.attribution_action == "apply"
     return command in PERSON_ONLY
 
 
@@ -488,6 +498,10 @@ def dispatch(command: str, options, as_json: bool) -> None:
         from tabstop.cli.commands.install import switch
 
         switch(command, options)
+    elif command == "attribution":
+        from tabstop.cli.commands.attribution import run
+
+        run(options)
     elif command == "folders":
         from tabstop.cli.commands.folders import folders
 

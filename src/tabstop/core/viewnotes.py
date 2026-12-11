@@ -7,6 +7,7 @@ from tabstop.core.notes import NOTE_ID, REF_HEX
 from tabstop.core.projects import ensure_allowed, ensure_init
 from tabstop.core.viewprojects import first_seen, resolve_named
 from tabstop.core.viewtypes import WORK_NOTES, Finding, Status, finding_refs
+from tabstop.store.attribution import associations
 from tabstop.store.scope import scope_folders
 from tabstop.store.states import ActionState, note_identity
 
@@ -79,6 +80,14 @@ def file_notes(
     for row in rows:
         key = note_key(row)
         project = row["project"]
+        state, projects, _ = associations(db, key)
+        if state and state != "legacy":
+            visible = [p for p, _ in projects if p in roots and p not in shut]
+            if state != "resolved" or not visible:
+                continue
+            destination[key] = visible[0]
+            kept.append(row)
+            continue
         if row["named"]:
             found, problem = resolve_named(
                 row["named"], project, row["at"], roots, names, first, colliding
@@ -114,7 +123,19 @@ def _reference_counts(row, states, erased, unresolved, colliding_refs) -> bool:
     )
 
 
-def _reference_problem(row, project, target, destination, names, colliding_refs) -> Finding | None:
+def note_homes(db, row, destination, roots, shut) -> frozenset:
+    """Every project that may show a note now. A note with no attribution of its own, or an older
+    one, has only the project it was filed under."""
+    key = note_key(row)
+    state, projects, _ = associations(db, key)
+    if not state or state == "legacy":
+        return frozenset((destination[key],))
+    return frozenset(p for p, _ in projects if p in roots and p not in shut)
+
+
+def _reference_problem(
+    row, project, target, destination, names, colliding_refs, homes=None
+) -> Finding | None:
     """The finding for a reference that points nowhere it may, or None when the target is usable."""
     ref, target_ref = row["ref"], row["target"]
     if target_ref in colliding_refs:
@@ -132,7 +153,11 @@ def _reference_problem(row, project, target, destination, names, colliding_refs)
             f"{ref} points at {target_ref}, not a known note",
             (ref,),
         )
-    if destination[note_key(target)] != project:
+    if homes is not None:
+        apart = not (homes(row) & homes(target))
+    else:
+        apart = destination[note_key(target)] != project
+    if apart:
         where = names.get(destination[note_key(target)], "another project")
         verb = "close" if row["type"] == "done" else "replace"
         said = (
@@ -198,12 +223,14 @@ def apply_references(
     names: dict[str, str],
     findings: list[Finding],
     edges: list[sqlite3.Row] | None = None,
+    homes=None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Follow every was: and done:.
 
     A reference that cannot count has no effect and becomes a finding. `rows` is what a reference
     can be resolved against; `edges` (default: all of them) are the rows whose own references are
-    followed.
+    followed. `homes(row)` gives every project a note shows in: a reference counts when the two
+    notes share one, and then it counts in all of them.
     """
     by_ref = {row["ref"]: row for row in rows if row["ref"] not in colliding_refs}
     colliding_refs = set(colliding_refs)
@@ -225,7 +252,9 @@ def apply_references(
         if target_ref in retired_refs:
             continue  # a note aimed at a retired one has no effect and says nothing about it
         target = by_ref.get(target_ref)
-        problem = _reference_problem(row, project, target, destination, names, colliding_refs)
+        problem = _reference_problem(
+            row, project, target, destination, names, colliding_refs, homes
+        )
         if problem:
             findings.append(problem)
         elif target is not None and row["type"] in ("done", "decided") and target["type"] == "open":
@@ -390,3 +419,28 @@ def without_retired(statuses: list, findings: list) -> tuple[list, list]:
         return finding.kind == "colliding-ref" and finding.detail.split(" ", 1)[0] in gone
 
     return kept, [f for f in findings if not about_retired(f)]
+
+
+def associated_statuses(db: sqlite3.Connection, row, item: Status, roots: dict) -> list[Status]:
+    """Project views share the same status and ID while reading retained associations."""
+    from tabstop.core.slim import replace
+
+    state, projects, cross = associations(db, note_key(row))
+    if not state or state == "legacy":
+        return [replace(item, labels=("legacy",))]
+    return [
+        replace(
+            item,
+            project=project,
+            labels=tuple(
+                label
+                for label in (
+                    "cross-project" if cross else "",
+                    "fallback" if provenance == "start_folder" else "",
+                )
+                if label
+            ),
+        )
+        for project, provenance in projects
+        if project in roots
+    ]

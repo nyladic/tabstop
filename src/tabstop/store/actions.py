@@ -338,6 +338,7 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
     """Blank the text of a note, its source message, every note written in that message and what
     was derived from them."""
     from tabstop.store import codex_store
+    from tabstop.store.attribution import remove_message
 
     event_refs = scrub_targets(db, ref)
     codex_store.remember_messages(db, event_refs)  # before the text is blanked
@@ -361,6 +362,7 @@ def scrub(db: sqlite3.Connection, ref: str) -> None:
             (event_ref, event_ref, event_ref),
         )
     for event_ref in event_refs:
+        remove_message(db, event_ref)
         db.execute(
             "UPDATE note_rows SET text = '', target = '', named = '' "
             "WHERE ref = ? OR event_ref = ?",

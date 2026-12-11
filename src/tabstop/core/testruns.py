@@ -43,6 +43,10 @@ def skipped(event_ref: str, cwd: str, root: str, erased: set, ignored: list, sco
 def _park(db: sqlite3.Connection, session: str, source: str, call, agent: str) -> None:
     if db.execute("SELECT 1 FROM test_runs WHERE ref = ?", (call.ref,)).fetchone():
         db.execute("UPDATE test_runs SET agent = ? WHERE ref = ? AND agent = ''", (agent, call.ref))
+        db.execute(  # its transcript was written again, see ingest.unplace
+            "UPDATE test_runs SET call_byte = ? WHERE ref = ? AND call_byte < 0",
+            (call.byte, call.ref),
+        )
         return
     db.execute(
         "INSERT OR IGNORE INTO pending_tests "
@@ -64,6 +68,10 @@ def _park(db: sqlite3.Connection, session: str, source: str, call, agent: str) -
             call.byte,
             agent,
         ),
+    )
+    db.execute(
+        "UPDATE pending_tests SET call_byte = ? WHERE ref = ? AND call_byte < 0",
+        (call.byte, call.ref),
     )
 
 

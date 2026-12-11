@@ -470,7 +470,7 @@ class Folders(Case):
                 r[0]
                 for r in self.sql("SELECT DISTINCT hidden FROM event_rows WHERE cwd = '/work/ign'")
             },
-            {1},
+            set(),  # its turns are deleted
         )
         texts = [s.text for s in self.view().statuses]
         self.assertIn("shown", texts)
@@ -486,8 +486,8 @@ class Folders(Case):
                 r[0]
                 for r in self.sql("SELECT DISTINCT hidden FROM event_rows WHERE cwd = '/work/ign'")
             },
-            {1},
-            "unignore alone does not unhide stored rows",
+            set(),
+            "unignore alone brings nothing back",
         )
         self.assertNotIn("hidden", [s.text for s in self.view().statuses])
 

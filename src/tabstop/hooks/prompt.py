@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from tabstop.core import jsontext, projects
+from tabstop.core.examples import TAG_INSTRUCTION
 from tabstop.core.safeopen import open_regular
 from tabstop.hooks import codex_input
 from tabstop.hooks.catchup import PROMPT_SECONDS, backlog_line, read_own
@@ -247,7 +248,10 @@ def prompt_context(
     )
     shown = render_text.printable_lines(context) if context else ""  # the delivery's own part
     text = render_text.printable_lines(
-        "\n".join(part for part in (context, notice, background) if part)
+        # how to tag a note goes with new notes, and a quiet turn still adds nothing
+        "\n".join(
+            part for part in (context, context and TAG_INSTRUCTION, notice, background) if part
+        )
     )
     # The record says what the model saw. Record when the delivery's own part rendered non-empty
     # and the text printed, or when the delivery had nothing to show and this call holds the claim

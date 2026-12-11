@@ -49,8 +49,23 @@ def _authorized_event(db: sqlite3.Connection, extra: str, project: str) -> bool:
 
 
 def has_project(db: sqlite3.Connection, project: str) -> bool:
-    """Say whether anything the snapshot authorized was read for this project."""
-    return _authorized_event(db, "", project)
+    """Say whether anything the snapshot authorized was read for this project, or a note from
+    another project's session is filed under it."""
+    return _authorized_event(db, "", project) or bool(newest_filed(db, project))
+
+
+def newest_filed(db: sqlite3.Connection, project: str) -> str:
+    """When the newest note filed under a project was written, or nothing. Only a note the snapshot
+    authorized counts."""
+    return (
+        db.execute(
+            "SELECT MAX(n.at) FROM note_projects p CROSS JOIN note_rows n USING "
+            "(session, event_ref, position) JOIN event_rows e ON e.session = n.session "
+            f"AND e.ref = n.event_ref WHERE p.project = ? AND {AUTHORIZED_NOTE}",
+            (project,),
+        ).fetchone()[0]
+        or ""
+    )
 
 
 def allowed_loaded(db: sqlite3.Connection) -> bool:

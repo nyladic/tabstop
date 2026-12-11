@@ -32,6 +32,14 @@ class EchoRestored(unittest.TestCase):
             transfer.read_secret("Passphrase? ")
         self.assertTrue(termios.tcgetattr(follower)[3] & termios.ECHO)
 
+    def test_windows_without_termios_still_reads_it_hidden(self):
+        with (
+            mock.patch.dict(sys.modules, {"termios": None}),
+            mock.patch("getpass.getpass", return_value="open sesame") as hidden,
+        ):
+            self.assertEqual(transfer.read_secret("Passphrase? "), "open sesame")
+        hidden.assert_called_once_with("Passphrase? ")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,9 +75,7 @@ def git_root(folder: str) -> str:
         if git.is_dir():
             return str(candidate)
         if git.is_file():
-            pointer = git.read_text(errors="replace").strip()
-            match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            return pointed_folder(match.group(1), str(candidate)) if match else str(candidate)
+            return git_file_root(str(candidate))
     return ""
 
 
@@ -86,6 +84,33 @@ def pointed_folder(target: str, base: str) -> str:
     `worktree.useRelativePaths`) is read from the folder of the file that holds it, never from the
     folder the process happens to be in."""
     return os.path.realpath(target if os.path.isabs(target) else os.path.join(base, target))
+
+
+def git_file_root(folder: str, *, strict: bool = False) -> str:
+    """Resolve the Git directory and commondir relative to their containing files.
+
+    Strict evidence resolution requires extant pointers. The legacy folder reader keeps its
+    historical answer for incomplete old pointers when no commondir is available.
+    """
+    try:
+        pointer = (Path(folder) / ".git").read_text(errors="replace").strip()
+        match = re.fullmatch(r"gitdir:\s*(.+)", pointer)
+        if match is None:
+            return "" if strict else folder
+        gitdir = Path(pointed_folder(match.group(1), folder))
+        if strict and not gitdir.is_dir():
+            return ""
+        common = gitdir / "commondir"
+        if os.path.lexists(common):
+            target = common.read_text(errors="replace").strip()
+            shared = Path(pointed_folder(target, str(gitdir)))
+            return (
+                str(shared.parent) if target and shared.name == ".git" and shared.is_dir() else ""
+            )
+        legacy = re.fullmatch(r"(.+)/\.git/worktrees/[^/]+", match.group(1))
+        return pointed_folder(legacy.group(1), folder) if legacy and not strict else folder
+    except (OSError, RuntimeError):
+        return ""
 
 
 class Facts:
@@ -128,10 +153,7 @@ class Facts:
         if os.path.isdir(git):
             found = folder
         elif os.path.isfile(git):
-            with open(git, errors="replace") as file:
-                pointer = file.read().strip()
-            match = re.match(r"gitdir:\s*(.+)/\.git/worktrees/[^/]+$", pointer)
-            found = self.realpath(pointed_folder(match.group(1), folder)) if match else folder
+            found = git_file_root(folder)
         else:
             parent = os.path.dirname(folder)
             found = "" if parent == folder else self.git_root(parent)

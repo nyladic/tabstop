@@ -13,13 +13,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tabstop.core.projects import Scope, locate, project_id, project_root
-from tabstop.ingest import codex
+from tabstop.ingest import codex, evidence
 from tabstop.ingest.transcript import OutOfTime
 from tabstop.store import (
     actions,
+    checkpoint,
     ingest,
     meta,
     paths,
+    privacy,
     reader,
     runcodex,
     runs,
@@ -27,6 +29,7 @@ from tabstop.store import (
     states,
     transactions,
 )
+from tabstop.store import evidence as stored_evidence
 from tabstop.store import scope as store_scope
 
 TOOL = "codex"
@@ -52,6 +55,9 @@ class Prepared:
     verified_to: int = 0
     # this poll's admissions of a watch, by path; None for a reader that asks the list itself
     fresh: dict | None = None
+    evidence: "evidence.Batch | None" = None
+    ignored: int = 0  # privacy.stamp when the batch was read
+    again: bool = False  # read from the start because a folder is no longer ignored
 
 
 def prepare(
@@ -84,10 +90,16 @@ def prepare_batch(
         return None
     listed = os.lstat(path)
     row = db.execute("SELECT * FROM sources WHERE path = ?", (path,)).fetchone()
-    if row and (row["inode"], row["seen_size"], row["seen_mtime"]) == (
-        listed.st_ino,
-        listed.st_size,
-        listed.st_mtime_ns,
+    ignored, again = privacy.stamp(db), privacy.lifted(db, adm.session)
+    if (
+        not again
+        and row
+        and (row["inode"], row["seen_size"], row["seen_mtime"])
+        == (
+            listed.st_ino,
+            listed.st_size,
+            listed.st_mtime_ns,
+        )
     ):
         return None
     code = db.execute("SELECT * FROM codex_sources WHERE path = ?", (path,)).fetchone()
@@ -102,8 +114,41 @@ def prepare_batch(
                 adm, row, generation, scope_generation, opened.st_ino, stamp, rejected=detail
             )
         start, digest, rewritten = resume_point(db, file, opened, row, code, state, adm, deadline)
+        if again:
+            start, digest = 0, None
         carried = carried_state(adm, row, code, start, detail, originator)
-        scan = codex.scan_codex(file, start, opened.st_size, carried, deadline, sources.BATCH_BYTES)
+        previous, ended = (
+            (None, False)
+            if rewritten or again
+            else stored_evidence.previous_turn(db, adm.session, start)
+        )
+        watch = privacy.exclusions(db) if ignored else None
+
+        def capture(upto, limit=0):
+            return evidence.scan(
+                file,
+                "codex",
+                start,
+                upto,
+                previous=previous,
+                ended=ended,
+                limit=limit,
+                deadline=deadline,
+                watch=watch,
+            )
+
+        def records(limit, upto, skip=()):
+            return codex.scan_codex(file, start, upto, carried, deadline, limit, skip=skip)
+
+        captured = None
+        if watch is None or adm.subagent:
+            scan = records(sources.BATCH_BYTES, opened.st_size)
+            if not adm.subagent:
+                captured = capture(scan.settled)
+        else:  # a turn is judged whole, before any of it is kept
+            captured = capture(opened.st_size, sources.BATCH_BYTES)
+            scan = records(0, captured.end, captured.private())
+            scan.more = captured.more
         more = scan.more and scan.settled > start
         hashed = sources.prefix_digest(
             file,
@@ -129,6 +174,9 @@ def prepare_batch(
             head,
             sources.samples_of(file, scan.settled),
             verified_to,
+            evidence=captured,
+            ignored=ignored,
+            again=again,
         )
 
 
@@ -177,9 +225,9 @@ def still_admitted(db: sqlite3.Connection, adm: codex.Admission, fresh: dict | N
     return adm in codex.admissions(db, only=adm.id, home_path=adm.home)
 
 
-def wipe(db: sqlite3.Connection, session: str) -> None:
-    """Delete what one session stored, with its search entries, notes and problems, so a rewritten
-    file replaces it whole.
+def wipe(db: sqlite3.Connection, session: str, path: str) -> None:
+    """Delete what one session stored, with its search entries, notes, problems, file changes and
+    test runs, so a rewritten file replaces it whole.
     """
     for ident, text in db.execute(
         "SELECT id, text FROM event_rows WHERE session = ? AND text != ''", (session,)
@@ -188,8 +236,19 @@ def wipe(db: sqlite3.Connection, session: str) -> None:
             "INSERT INTO events_search (events_search, rowid, text) VALUES ('delete', ?, ?)",
             (ident, text),
         )
-    for table in ("event_rows", "note_rows", "problems"):
+    for table in (
+        "event_rows",
+        "note_rows",
+        "problems",
+        "turn_evidence",
+        "attribution_turns",
+        "work",
+    ):
         db.execute(f"DELETE FROM {table} WHERE session = ?", (session,))
+    for table in ("test_runs", "pending_tests"):
+        db.execute(
+            f"DELETE FROM {table} WHERE session = ? AND source = ? AND agent = ''", (session, path)
+        )
 
 
 def commit(
@@ -213,6 +272,8 @@ def commit(
         else:
             store_scan(db, prepared, now, deadline)
         db.execute("COMMIT")
+        if prepared.ignored:
+            checkpoint.settle(db)  # a turn taken back may owe the journal a clean-up
         return True
     except BaseException:
         if db.in_transaction:
@@ -232,6 +293,7 @@ def store_moved(db: sqlite3.Connection, prepared: Prepared) -> bool:
         (tuple(current) if current else None) != expected
         or meta.meta_value(db, "rebuild_generation") != prepared.generation
         or meta.meta_value(db, "scope_generation") != prepared.scope_generation
+        or (not prepared.rejected and privacy.stamp(db) != prepared.ignored)
         or not still_admitted(db, adm, prepared.fresh)
     )
 
@@ -241,7 +303,7 @@ def store_rejection(db: sqlite3.Connection, prepared: Prepared, now: datetime) -
     adm = prepared.adm
     if prepared.row and prepared.row["read_to"] > 0:
         # a rejection after valid content is a rewrite to an invalid file
-        wipe(db, adm.session)
+        wipe(db, adm.session, adm.path)
         db.execute("DELETE FROM codex_sources WHERE path = ?", (adm.path,))
         db.execute("DELETE FROM source_ranges WHERE path = ?", (adm.path,))
     db.execute(
@@ -277,12 +339,23 @@ def store_events(db: sqlite3.Connection, prepared: Prepared, deadline: float | N
         Scope(store_scope.scope_folders(db)),
     )
     if prepared.rewritten:
-        wipe(db, adm.session)
+        wipe(db, adm.session, adm.path)
+    fresh = stored_evidence.new_events(db, adm.session, scan.events)
     stamp = sources.Stamp(db, len(scan.events))
     for number, event in enumerate(scan.events):
         if deadline is not None and number % 256 == 255 and time.monotonic() > deadline:
             raise OutOfTime
         ingest.store_event(db, adm.session, event, erased, ignored, scope, stamp)
+    if prepared.evidence is not None:
+        stored_evidence.store(
+            db, adm.session, "codex", prepared.evidence, scan.events, adm.cwd, fresh
+        )
+        privacy.remember(
+            db,
+            adm.session,
+            bool(prepared.evidence.private()),
+            prepared.again or prepared.rewritten or prepared.row is None,
+        )
     stamp.flush()
     store_scope.note_skips(db, Path(adm.path), scope)
     # what is stored, so a repeated item counts once
@@ -330,7 +403,7 @@ def store_scan(
     adm, scan = prepared.adm, prepared.scan
     assert scan is not None  # only a rejected batch has no scan, and it is not stored here
     code = db.execute("SELECT * FROM codex_sources WHERE path = ?", (adm.path,)).fetchone()
-    fresh = prepared.rewritten or not (prepared.row and code)
+    fresh = prepared.rewritten or prepared.again or not (prepared.row and code)
     real = 0 if adm.subagent else store_events(db, prepared, deadline)
     runcodex.keep_codex(db, adm, scan, fresh, store_scope.ignored_paths(db))
     store_tools(db, adm, scan)

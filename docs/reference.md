@@ -164,7 +164,7 @@ Commands are stored with leading environment settings and some secret-looking va
 
 Every command answers `--help`, and `tabstop help <command>` prints the same. A mistyped command or flag gets a `Did you mean` line. Colour appears only in a real terminal, and `NO_COLOR` turns it off. Put `--` before a word, folder or name that starts with a dash, as in `tabstop search -- --global` or `tabstop install -- -odd`.
 
-`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget`, `erase`, `export`, `import` and `accept` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
+`install`, `uninstall`, `ignore`, `update`, `forget`, `unforget`, `erase`, `export`, `import`, `accept` and `attribution` run only when their input is a terminal. This keeps an agent from changing your notes or settings for you. The check can't tell a person from a program that uses a terminal.
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
@@ -183,6 +183,7 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 - `tabstop install <folder> | --here | --codex`: turn it on for one project folder, and `--codex` also reads your Codex CLI sessions. When the Codex plugin is off, it adds Tabstop's three hooks to your Codex home's `hooks.json` and, after a yes at your terminal, records Codex's trust for those three hooks and no other. When the plugin is on or cannot be asked, it adds no hooks (`uninstall --codex` takes back what it added), and `--status-style` also makes Claude Code reply in short status lines there (see [Status replies](#status-replies))
 - `tabstop uninstall <folder> | --here | --global | --codex`: turn it off for one project folder, removing the hooks from every settings file install changed in that project (a folder below the project root included), `--hooks-only` removes only Tabstop's hooks from both `.claude/settings.json` and `.claude/settings.local.json` of the folder, after it shows each file and its hooks and you type yes, and keeps Tabstop on for the project, for a project served by the plugin or to clear an older Tabstop's hooks that `status` warned about, `--global` removes an older install that read every project, `--codex` stops reading the selected Codex home while other registered homes stay on, and `--global --codex` does both
 - `tabstop folders`: list every folder Tabstop is on for, with its settings file and how many git worktrees it has, and `--all` lists every worktree. A Codex home that is on is listed too, and so is the one your environment selects when it is not on but holds our hooks or has the plugin on (`read` is false for it), with its `hooks.json` and whether Codex trusts the hooks (`trusted`, `not trusted yet`, `not listed` when Codex answers with none of ours, or `not checked` when Codex does not answer), and `--json` adds a `trust` key to each. Paths are never wrapped, so they copy whole, and `--json` lists every worktree
+- `tabstop attribution preview` and `tabstop attribution apply <token>`: show which projects notes from before 0.6 were about, from the conversations they came from and Git history, then file them that way
 - `tabstop ignore <folder>`: keep a folder out, permanently
 - `tabstop update`: update Tabstop with the package manager that installed it, then print what changed (see [update](#update))
 - `tabstop forget <id>`: hide a wrong note and undo what it did, after showing what would change
@@ -599,6 +600,7 @@ Type yes to import it: yes
 ```
 
 - An import changes only the project it is imported into. An erase, forget, done or reopen that names a note another project holds is skipped and counted in the summary, and a later file with more notes from the same device adds only the new ones. The whole import is one write: if it fails part way, nothing it did is kept, erases included.
+- A note that Tabstop later files under another project stays where it was on a machine that already imported it. Erase the note to remove it from both.
 - The passphrase is made for you and printed once by default, as `--generate-passphrase` does. `--type-passphrase` asks for one twice at the terminal, and `--passphrase-file <file>` reads one. A typed or file passphrase needs at least 12 characters, and an empty one is refused.
 - The default file name is `tabstop-` and the UTC date, so it names no project. `-o` chooses another. The file is made at mode 0600, an existing file is refused without `--overwrite`, and a cut-off write leaves no partial file.
 - The first export makes this device's signing key and key agreement key in a `sync` folder beside the store and says so. The body of the file is signed with a key the file itself carries, so the signature shows the file was not changed and that its maker knew the passphrase, not which device made it, and what it says about where it came from is only a claim, because anyone with the passphrase can make a file.
@@ -646,11 +648,20 @@ $ tabstop ignore ~/private
 Tabstop · ignore · ~/private
 
 kept out    for good, nothing new from it is stored
-stored      what was stored stops showing, to delete it run tabstop erase <id> first
+deleted     turns read since Tabstop 0.6 that name it
+hidden      older ones, to delete one run tabstop erase <id> first
 undo        none
 ```
 
-Nothing new from that folder is stored. What was already stored stops showing but is not deleted. There is no undo.
+Nothing new from that folder is stored. Every turn Tabstop has read since 0.6 that names the folder, or reached into it, is deleted, whichever project it was in. Older ones from inside it stop showing but are not deleted. There is no undo.
+
+### attribution
+
+```console
+$ tabstop attribution preview
+```
+
+Notes written before 0.6 stay under the project their session began in. The preview reads the conversations they came from, lists the notes that were about another project, and prints a token. `tabstop attribution apply <token>` files them that way. A token works once, and not after anything it read has changed.
 
 ### update
 

@@ -18,6 +18,11 @@ EVENT = "shared-event"
 # Every table with a text column, and what keeps the text of an erased message out of it. A table
 # missing here fails the schema test below: say how its text is erased, or why it holds none.
 TEXT_TABLES = {
+    "note_attribution": "remove_message deletes the message's rows",
+    "note_projects": "remove_message deletes the message's rows",
+    "note_turns": "remove_message deletes the message's rows",
+    "turn_evidence": "holds IDs and the root of a project that is on, and no text",
+    "attribution_turns": "holds IDs only",
     "event_rows": "scrub blanks event_rows.text for the message",
     "events_search": "scrub deletes the message's index entries",
     "note_rows": "scrub blanks text, target and named of every note of the message",

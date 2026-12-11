@@ -630,13 +630,15 @@ def scan_claude(
     stop: int | None = None,
     waiting=frozenset(),
     tests_only: bool = False,
+    skip=(),
 ) -> Scan:
     """Read complete lines from start, once each, and settle where the next read carries on.
 
     Stops on a line boundary once `limit` bytes (when set) are read, and never past `stop` (a size
     snapshot), so a file that keeps growing cannot hold a sweep. `locate(cwd, root)` gives a line's
     real folder and its project's root; it sees lines in order, skipping side branches, so the
-    session's project is the same however many reads it takes.
+    session's project is the same however many reads it takes. Lines that begin in a stretch of
+    `skip` are passed over whole.
     """
     locate = locate or (lambda cwd, current: (cwd, current or cwd))
     first = (root, turn, here)
@@ -660,6 +662,10 @@ def scan_claude(
             if not raw.endswith(b"\n") or (stop is not None and offset + len(raw) > stop):
                 break
             line_start, offset = offset, offset + len(raw)
+            if any(begin <= line_start < end for begin, end in skip):
+                counts.origins += 1  # these lines were understood, so the format is known
+                scan.settled = offset
+                continue
             if raw.strip() and not settle_line(scan, state, raw, line_start):
                 return scan
             scan.settled = offset

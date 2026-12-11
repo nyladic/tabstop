@@ -213,6 +213,7 @@ for line in sys.stdin:
     if note and line.strip():
         continue
     note = False
+    line = re.sub(r"(\d{4}-\d\d-\d\d )\[fallback\] ", r"\1", line)
     out.append(re.sub(r"^(rule )r[0-9a-f]{14}", r"\1<RULE-ID>", line))
 print("".join(out).rstrip("\n"))
 '
@@ -260,7 +261,7 @@ compare() { # label other-letter other-root other-home other-name: A against ano
   done
 }
 
-echo "normalised: paths, the ID of an accepted rule, the Your last messages block and the Codex message count (messages never move)"
+echo "normalised: paths, the ID of an accepted rule, how a note was filed, the Your last messages block and the Codex message count (messages never move)"
 compare "first move,"
 
 # the file holds no path, home folder or user name

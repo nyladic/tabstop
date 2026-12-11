@@ -808,36 +808,47 @@ class Corpus(unittest.TestCase):
         self.assertEqual(secrets.mask(text), "Password:[redacted]\n  Use a password manager.")
         self.assertFalse(secrets.has_secret(text))
 
-    def test_long_lines_are_scanned_in_linear_time(self):
+    def assert_linear(self, work, unit, times):
+        """Four times the text takes about four times as long. Quadratic work would take sixteen.
+
+        The two sizes are timed on the same machine at the same moment, so a slow or busy machine
+        does not fail it as a fixed number of seconds would.
+        """
         import time
 
-        for text in (
-            "token " * 100000,
-            "token=" * 50000,
-            "token: [ " * 20000,
-            'password="' * 30000,
-        ):
-            begun = time.monotonic()
+        def best(text):
+            taken = []
+            for _ in range(3):
+                begun = time.perf_counter()
+                work(text)
+                taken.append(time.perf_counter() - begun)
+            return min(taken)
+
+        small, big = best(unit * times), best(unit * times * 4)
+        self.assertLess(big, small * 9 + 0.05, unit[:20])
+
+    def test_long_lines_are_scanned_in_linear_time(self):
+        def scan(text):
             secrets.mask(text)
             secrets.has_secret(text)
-            self.assertLess(time.monotonic() - begun, 5, text[:20])
+
+        for unit, times in (
+            ("token ", 12500),
+            ("token=", 6000),
+            ("token: [ ", 2500),
+            ('password="', 3500),
+        ):
+            self.assert_linear(scan, unit, times)
 
     def test_a_long_line_with_many_keys_is_scanned_in_linear_time(self):
-        import time
-
         for unit in (
             "function f(a){var token=a.get('t');return g(token)}",
             "token=getToken(a,b);var x=1;",
             "-p x ",
             "password=a ",
         ):
-            text = unit * (200000 // len(unit))
-            begun = time.monotonic()
-            secrets.mask(text)
-            self.assertLess(time.monotonic() - begun, 10, unit)
-        begun = time.monotonic()
-        secrets.mask("token=" + ")" * 200000)
-        self.assertLess(time.monotonic() - begun, 10)
+            self.assert_linear(secrets.mask, unit, 25000 // len(unit))
+        self.assert_linear(lambda text: secrets.mask("token=" + text), ")", 25000)
 
     def test_every_pair_and_triple_of_credentials_on_one_line_is_masked(self):
         # Lesson 10. A reader may not skip past text it did not mask or prove safe, so a credential

@@ -262,6 +262,11 @@ class Contract(Screen):
         (s.ai if ai else s.typed)("\n".join(lines))
         return s
 
+    def ended(self, session):
+        """With a folder ignored, a turn counts once it has ended, as with the next prompt."""
+        session.typed("next")
+        return session
+
     def real(self, name):
         """A folder that exists, for the tests that ignore it (ignore wants a real one)."""
         if not hasattr(self, "outside"):
@@ -275,7 +280,7 @@ class Contract(Screen):
         return str(folder)
 
     def shop(self, cwd="/work/shop"):
-        self.talk(
+        return self.talk(
             "shopsession",
             cwd,
             "tabstop state: shop.py has a delivery fee of 40",
@@ -868,7 +873,7 @@ class StatusPrivacy(Contract):
         self.assertEqual(project["rules"], [])
 
     def test_an_ignored_folder_is_absent_from_every_listing(self):
-        self.shop()
+        self.ended(self.shop())
         self.talk("othersession", self.real("other"), "tabstop state: other here")
         self.run_tabstop("ignore", self.real("other"))
         names = [p["name"] for p in self.status()["projects"]]
@@ -1367,7 +1372,7 @@ class Cursor(Contract):
         self.shop(self.real("shop"))
         self.run_tabstop("ignore", self.real("shop"))
         start = self.new()
-        self.talk("nextsession", "/work/beta", "tabstop decided: brand new")
+        self.ended(self.talk("nextsession", "/work/beta", "tabstop decided: brand new"))
         self.assertEqual(len(self.new(start["cursor"])["events"]), 1)
 
     def test_an_event_recorded_late_with_an_old_time_still_comes_after(self):
@@ -1534,7 +1539,7 @@ class EventKinds(Contract):
         self.assertTrue(text.endswith("..."))
 
     def test_ignored_and_erased_items_never_appear(self):
-        self.shop()
+        self.ended(self.shop())
         self.talk("othersession", self.real("other"), "tabstop decided: in an ignored folder")
         self.run_tabstop("ignore", self.real("other"))
         gone = self.ref_of("shop", "rules", "standard")

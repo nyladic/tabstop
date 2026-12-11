@@ -188,6 +188,21 @@
         "session": "L",
         "turn": "L"
       }
+    },
+    "note_attribution": {
+      "class": "L"
+    },
+    "note_projects": {
+      "class": "L"
+    },
+    "note_turns": {
+      "class": "L"
+    },
+    "turn_evidence": {
+      "class": "L"
+    },
+    "attribution_turns": {
+      "class": "L"
     }
   }
 }

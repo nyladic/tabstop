@@ -21,7 +21,7 @@ from test_cli import ROOT, CliTest
 REMOVED = ("done", "reopen", "review", "watch", "report", "standup", "ask", "init")
 KEPT = (
     "status check agents resume search show whats-new install uninstall folders ignore forget "
-    "unforget erase todo add update export import rules accept"
+    "unforget erase todo add update export import rules accept attribution"
 ).split()
 OLD_LINES = (
     "tabstop todo: Wire the zebra exporter.",
@@ -43,7 +43,7 @@ class Commands(CliTest):
                 self.assertEqual(helped.returncode, 2, name)
                 self.assertIn(f"Tabstop has no command '{name}'", helped.stderr)
 
-    def test_help_lists_the_fifteen(self):
+    def test_help_lists_every_command(self):
         out = self.run_tabstop("--help").stdout
         self.assertIn("Press Tab, see where you stopped.", out)
         self.assertEqual(sorted(helptext.COMMANDS), sorted(KEPT))

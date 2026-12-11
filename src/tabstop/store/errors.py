@@ -19,6 +19,18 @@ class UnknownRef(Exception):
     next_step = "Find IDs with tabstop search <words>."
 
 
+class Refused(ValueError):
+    """A change the owner asked for cannot be made. Its words are Tabstop's own, never data."""
+
+
+def attempt(call, *args, **named):
+    """Call it, and give (what it returned, the words of a refusal or nothing)."""
+    try:
+        return call(*args, **named), ""
+    except Refused as refused:
+        return None, refused.args[0]
+
+
 class RebuildBusy(Exception):
     """Another reader or rebuild holds the reader lock, so a rebuild cannot start."""
 

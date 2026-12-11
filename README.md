@@ -25,7 +25,7 @@ Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or ne
 uv tool install git+https://github.com/nyladic/tabstop
 ```
 
-To add the Claude Code plugin, which Claude Code can remove again, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop` after that. It needs the command above. With the plugin on, `tabstop install` writes no hooks. If both are installed, `tabstop status` warns and prints the one clean-up command for that case. It is `tabstop uninstall --hooks-only FOLDER` for Claude Code, with `--global` for user settings, and `tabstop install --codex` for Codex. Until you run it, each hook prints twice, once from the plugin and once from the settings. A plugin loaded only with `--plugin-dir` is not in the plugin list, so status cannot see it. Status also says when no hooks cover a project that is on. If you remove the plugin later, run `tabstop install` again to put the settings hooks back. Status tells you when a project is left with no hooks. When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool. When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why. `tabstop install --hooks FOLDER` and `tabstop install --codex --hooks` write the hooks without asking.
+To use the Claude Code plugin, also run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop`. [docs/install.md](docs/install.md) says how the two fit together.
 
 ## First run
 
@@ -36,7 +36,7 @@ To add the Claude Code plugin, which Claude Code can remove again, run `claude p
    ```
 
 2. Restart Claude Code. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
-3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project.
+3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project, and `tabstop add` to write a note by hand.
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
 
@@ -52,8 +52,6 @@ now sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
 ```
 
-Keep a note by hand with `tabstop add`, and small tasks with `tabstop todo`. `tabstop check` says if tests ran after the last edit. None of these call a model.
-
 ## Works with our other tools
 
 Nyladic Labs makes two tools.
@@ -65,25 +63,27 @@ You are reading about Tabstop. The two work on their own.
 
 ## Move to another machine
 
-Move a project in one encrypted file, with no network. Export, import and install ask questions, so run them in a terminal. Run `pip install 'tabstop[sync]'` and `tabstop export shop -o shop.tsb` on machine A. On machine B, inside a clone of the repository, run `tabstop install --here` and `tabstop import shop.tsb --project shop`, then type the passphrase and yes. Rules arrive as suggestions, so run `tabstop rules` and `tabstop accept <id>` for each one you want. The next Claude Code or Codex session on B starts with the same start card and status as A. This holds at any path, user name or git remote. Notes, accepted rules, to-do items, forgets, done marks and erases move. Messages, transcripts, test commands, keys and the passphrase never do. Note text is cleaned as screens clean it. That masks key shapes it knows and shows your home folder as `~`. Export also swaps the project's root and linked worktrees with `<tabstop:project-folder>`. It matches them as typed, as resolved, and as `file://` links. Import puts back the folder it runs in. Only whole path components match, so `/srv/projects/shop2` is not `/srv/projects/shop`. Any other absolute path in a note stays as written. So keep secrets out of your notes, and any path you do not want shared. `scripts/prove-continuity.sh` proves it on two scratch machines, byte for byte. See [export and import](docs/reference.md#export-and-import).
+Run `pip install 'tabstop[sync]'` on both machines. On the old one, run `tabstop export shop -o shop.tsb`. On the new one, inside a clone, run `tabstop install --here` and `tabstop import shop.tsb --project shop`.
+
+Your notes, rules and tasks move, and your conversations do not. So the new machine knows where you stopped, but not your recent messages. Imported rules wait until you run `tabstop accept`. The file is encrypted, but keep secrets out of your notes. See [export and import](docs/reference.md#export-and-import).
 
 ## Privacy
 
-1. Tabstop reads the conversations of the projects you install it for. Linked transcripts are not read.
-2. It stores their text in `~/.local/share/tabstop`, or the file `TABSTOP_DB` names. Conversation messages are stored whole, and test commands lose key-like values.
-3. Tabstop itself sends nothing. It has no telemetry, sync or update check, and it calls no model. Hooks add your notes and recent messages to the Claude Code session. That goes wherever Claude Code sends it.
-4. Run `tabstop folders` to see where it is on. [docs/privacy.md](docs/privacy.md) lists every file it reads and writes. Printed credentials are masked. Tabstop is not a full secret scanner, so a secret in an unusual form can still show.
+1. Tabstop reads the conversations of the projects you turn it on for.
+2. It stores them in `~/.local/share/tabstop` on your computer. Conversation messages are stored whole. It masks keys it knows but is not a full secret scanner. A secret in an unusual form can still show.
+3. Tabstop itself sends nothing. Hooks add your notes and recent messages to the Claude Code session. That goes wherever Claude Code sends it.
+4. Run `tabstop folders` to see where it is on. [docs/privacy.md](docs/privacy.md) lists every file it reads and writes.
 
 ## Status and limits
 
-1. Alpha. Tested in CI on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
-2. `tabstop install --codex` reads your Codex sessions. When the Codex plugin is off, it also writes the three hooks to Codex's `hooks.json`. Running it is your consent to that. It also trusts Tabstop's three hooks in Codex, after it shows them and you say yes at your terminal. Say no and the hooks stay written but untrusted. Trust them later with `/hooks` in Codex. Codex skips hooks you have not trusted, and its rollout format is not a stable interface.
+1. Alpha. Tested on Linux and macOS with Python 3.10 to 3.14. Windows gets a smoke test on 3.14 but is not supported yet.
+2. `tabstop install --codex` reads Codex. If you say yes, it also trusts Tabstop's three hooks in Codex. Codex skips hooks you have not trusted.
 3. `tabstop check` gives evidence, not proof. A file changed by a shell command is not seen.
-4. A note, task description, test command or problem line over 2,000 characters is stored cut to 2,000. The [limits](docs/reference.md#limits) list the rest.
+4. A note or task text over 2,000 characters is cut. The [limits](docs/reference.md#limits) list the rest.
 
 ## Updating
 
-Run `tabstop update`. It runs `uv tool upgrade tabstop` or `pipx upgrade tabstop`, whichever installed this copy. It then prints what changed. If it cannot tell which, it prints both commands and changes nothing. Run `tabstop --version` to see the version you have.
+Run `tabstop update`. It updates Tabstop and prints what changed.
 
 ## Docs
 

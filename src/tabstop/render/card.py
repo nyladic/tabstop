@@ -51,6 +51,11 @@ class Fixed(list):
     at = 1
 
 
+def spoken(note: Status) -> list[str]:
+    """The labels a note's line carries. Only status --all says a note is from before 0.6."""
+    return [label for label in note.labels if label != "legacy"]
+
+
 def card_line(note: Status, today=None) -> str:
     """Make a note one line of the card: type, ID, version, date, then the text.
 
@@ -61,6 +66,7 @@ def card_line(note: Status, today=None) -> str:
         f"{word} {note.ref}"
         + (f" v{note.version}" if note.version >= 2 else "")
         + f" {local_day(note.at)} "
+        + (f"[{', '.join(labels)}] " if (labels := spoken(note)) else "")
     )
     return head + whole(printable(said(note.text, note.session)))
 

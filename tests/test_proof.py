@@ -734,13 +734,17 @@ class Privacy(Proof):
         kept = self.make("a")
         kept.typed("go")
         self.run_tests(kept)
+        kept.typed("next")  # with a folder ignored, a turn counts once it has ended
         secret = self.dir / "secret"
         secret.mkdir()
         other = self.make("b", cwd=str(secret))
         other.typed("go")
         other.tool_edit(path=str(secret / "key.py"))
         self.run_tabstop("ignore", str(secret))
-        self.verdict(0, NO_EDITS)
+        out = self.check("alpha")
+        self.assertEqual(out.returncode, 0)
+        self.assertTrue(out.stdout.startswith(NO_EDITS.format("alpha")), out.stdout)
+        self.assertIn("The turn under way is not counted until it ends", out.stdout)
         out = self.check("secret")
         self.assertEqual((out.returncode, out.stdout), (2, ""))
         self.assertNotIn("key.py", self.run_tabstop("status", "alpha", "--all").stdout)

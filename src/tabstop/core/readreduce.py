@@ -9,6 +9,8 @@ from tabstop.core.viewfindings import stored_findings
 from tabstop.core.viewnotes import (
     RETIRED_TYPES,
     apply_references,
+    associated_statuses,
+    note_homes,
     note_key,
     replacement_versions,
     status_item,
@@ -79,7 +81,7 @@ class ReduceMixin:
             )
             by_key[key] = item
             if key in subject_keys:
-                subjects.append(item)
+                subjects.extend(associated_statuses(self.db, row, item, closure.meta.roots))
         return subjects, by_key
 
     def _collisions(self, closure, kept, destination, want) -> tuple[list[Finding], list[Finding]]:
@@ -131,6 +133,9 @@ class ReduceMixin:
             closure.meta.names,
             found,
             edges=[row for row in kept if note_key(row) in producer_keys],
+            homes=lambda row: note_homes(
+                self.db, row, destination, closure.meta.roots, closure.meta.shut
+            ),
         )
         subject_refs = {row["ref"] for row in closure.subjects}
         found = [f for f in found if f.kind == "conflict" or (f.refs and f.refs[0] in subject_refs)]

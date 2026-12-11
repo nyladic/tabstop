@@ -7,9 +7,13 @@ from tabstop.core.clip import STORED_CHARS, stored
 from tabstop.core.slim import dataclass
 
 TAGS = "state|stopped|now|decided|open|todo|ask|idea|done|dropped|rule"
-NOTE = re.compile(rf"^tabstop(?:\[([^\]\s]+)\])? ({TAGS}): (.*\S)\s*$")
-RETIRED_LINE = re.compile(r"^tabstop(?:\[[^\]\s]*\])? (?:todo|ask|idea|done|dropped|open)\b")
-ATTEMPT = re.compile(rf"^tabstop(?:\[[^\]\s]*\])? (?:{TAGS})\b")
+ALIASES = r"[^\s\[\],]+(?:,[^\s\[\],]+)*"
+NOTE = re.compile(rf"^tabstop(?:\[({ALIASES})\])? ({TAGS})(?: \[({ALIASES})\])?: (.*\S)\s*$")
+RETIRED_LINE = re.compile(r"^tabstop(?:\[.*?\])? (?:todo|ask|idea|done|dropped|open)\b")
+ATTEMPT = re.compile(rf"^tabstop(?: (?:{TAGS})\b|\[.*?\]?\s+(?:{TAGS})\b)")
+# Looser recognition is only for reporting malformed attempts, never for routing their tags.
+LINE = "tabstop {}: {}"  # a note line, as a session writes it
+RECOVER = re.compile(rf"^tabstop(?:\[.*?\]? )? ?({TAGS})\b[^:]*: (.*\S)\s*$")
 # The retired tags (todo, ask, idea, done, dropped, open) are still read and stored, so an old store
 # or transcript parses as it did, and no screen lists them. now and stopped mean the same and are
 # stored as state.
@@ -37,7 +41,7 @@ FENCE = "```"
 
 @dataclass(frozen=True)
 class Note:
-    """One parsed line. project is empty when the note belongs to the folder's own project."""
+    """One parsed line. project holds explicit names, or is empty for evidence and fallback."""
 
     ref: str
     project: str
@@ -66,7 +70,10 @@ def parse_line(line: str, event_ref: str, index: int) -> Note | None:
     match = NOTE.match(line)
     if not match:
         return None
-    project, written, text = match.groups()
+    before, written, after, text = match.groups()
+    if before is not None and after is not None:
+        return None
+    project = before if before is not None else after
     note_type = SPELLINGS.get(written, written)
     target = ""
     if note_type in ("decided", "rule", "open"):
@@ -83,7 +90,7 @@ def parse_line(line: str, event_ref: str, index: int) -> Note | None:
             target, text = closed.group(1), closed.group(2) or ""
     return Note(
         note_ref(note_type, event_ref, index, written),
-        (project or "").lower(),
+        project or "",
         note_type,
         stored(text),
         target,
@@ -108,7 +115,9 @@ def cut(line: str) -> str:
     return stored(line, DETAIL_MAX)
 
 
-def parse_reply(text: str, event_ref: str) -> tuple[list[Note], list[Problem]]:
+def parse_reply(
+    text: str, event_ref: str, *, retain_malformed: bool = False
+) -> tuple[list[Note], list[Problem]]:
     """Return the notes in a reply's final block, and problems for lines that could not count."""
     lines = text.rstrip().splitlines()
     first = block_start(lines, ATTEMPT)
@@ -121,6 +130,17 @@ def parse_reply(text: str, event_ref: str) -> tuple[list[Note], list[Problem]]:
         note = parse_line(line, event_ref, index)
         if note:
             notes.append(note)
+        elif any(bracket in line.partition(":")[0] for bracket in "[]"):
+            problems.append(Problem("tag-malformed", cut(line)))
+            if retain_malformed and (found := RECOVER.match(line)):
+                # Retain an identifiable note as unresolved, without accepting a malformed tag.
+                # The parser's public result still contains only syntactically valid notes.
+                written, body = found.groups()
+                recovered = parse_line(LINE.format(written, body), event_ref, index)
+                if recovered is not None:
+                    from tabstop.core.slim import replace
+
+                    notes.append(replace(recovered, project="["))
         elif not RETIRED_LINE.match(line):  # a retired tag is stored, never asked for again
             problems.append(Problem("bad-line", cut(line)))
 

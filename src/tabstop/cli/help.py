@@ -29,6 +29,12 @@ JSON_COMMANDS = (
 
 
 COMMANDS = {
+    "attribution": (
+        "file older notes under the projects they were about",
+        "Look at the conversations older notes came from, and show which projects each would be "
+        "filed under. Nothing changes until you apply the token it prints.",
+        "tabstop attribution preview\n  tabstop attribution apply TOKEN",
+    ),
     "status": (
         "one project in full",
         "Show one project's current work, which is where it stopped, its tests, and the newest "
@@ -117,7 +123,7 @@ COMMANDS = {
     "ignore": (
         "keep a folder out of Tabstop, permanently",
         "Keep a folder out of Tabstop for good, and there is no undo. Nothing new from it is "
-        "stored, and what was already stored stops showing but is not deleted.",
+        "stored, turns already read that name it are deleted, and older ones stop showing.",
         "tabstop ignore ~/projects/private",
     ),
     "export": (
@@ -236,6 +242,7 @@ GUIDE = (
             ("folders", "list where it is on"),
             ("update", "update with uv or pipx"),
             ("ignore", "keep a folder out"),
+            ("attribution", "file older notes by project"),
         ],
     ),
     (

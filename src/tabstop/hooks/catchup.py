@@ -195,7 +195,12 @@ def _follows_stored(db, entry: dict, row, session: str) -> bool:
 
 
 def read_own(  # noqa: PLR0911 (one return per reason nothing is read)
-    db, data: dict, deadline: float, request: dict | None = None, skip_tail: bool = False
+    db,
+    data: dict,
+    deadline: float,
+    request: dict | None = None,
+    skip_tail: bool = False,
+    complete: bool = False,
 ) -> str:
     """Read the new bytes of this session's own transcript and nothing else, stopping at the
     deadline. The file name is the session's identity: a different session_id is recorded as a
@@ -229,7 +234,7 @@ def read_own(  # noqa: PLR0911 (one return per reason nothing is read)
         return ""
     if skip_tail and tail_state(db, path, session, admission) != "read":
         return ""  # nothing unread, or only the prompt line Stop will store: no ingest work
-    state: dict = {}
+    state: dict = {"complete": complete}
     while time.monotonic() < deadline:
         batch = reader.read_batch(
             db, path, deadline=deadline, state=state, mode="sample", admission=admission
@@ -309,7 +314,7 @@ def stop(stdin: str) -> None:
             db = connection.connect(wait=PROMPT_SECONDS, deadline=deadline)
             try:
                 guard.limit_queries(db, hard)
-                read_own(db, data, deadline)
+                read_own(db, data, deadline, complete=True)
             finally:
                 db.close()
         except Exception:

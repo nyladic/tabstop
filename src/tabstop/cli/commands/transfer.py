@@ -27,16 +27,20 @@ KEEP = "Keep it somewhere safe. Without the passphrase the file cannot be opened
 
 def read_secret(prompt: str) -> str:
     """Read one line from the terminal with nothing shown as it is typed."""
+    try:
+        import termios
+    except ImportError:  # Windows has no termios, and getpass hides what is typed there
+        import getpass
+
+        return getpass.getpass(prompt)
     stream = sys.stdin
     saved = None
     try:
-        import termios
-
         saved = termios.tcgetattr(stream.fileno())
         hidden = list(saved)
         hidden[3] &= ~termios.ECHO
         termios.tcsetattr(stream.fileno(), termios.TCSADRAIN, hidden)
-    except (ImportError, OSError, ValueError, termios.error):
+    except (OSError, ValueError, termios.error):
         saved = None
     try:
         # Echo goes off before the prompt shows, as getpass does, so an answer typed or pasted

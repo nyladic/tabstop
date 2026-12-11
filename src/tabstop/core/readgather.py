@@ -125,6 +125,15 @@ class GatherMixin:
                 (seeds.project,),
             )
         )
+        refs.update(
+            self._refs(
+                f"SELECT DISTINCT n.ref {NOTE_FROM} JOIN note_projects p "
+                "ON p.session = n.session AND p.event_ref = n.event_ref "
+                "AND p.position = n.position "
+                f"WHERE p.project = ? AND {AUTH}",
+                (seeds.project,),
+            )
+        )
         return refs | set(
             self._refs(f"SELECT DISTINCT n.ref {NOTE_FROM} WHERE n.named != '' AND {AUTH}")
         )
@@ -209,7 +218,18 @@ class GatherMixin:
                 if destination is None:
                     continue
                 if (
-                    (seeds.project and destination == seeds.project)
+                    (
+                        seeds.project
+                        and (
+                            destination == seeds.project
+                            or db.execute(
+                                "SELECT 1 FROM note_projects WHERE session = ? AND event_ref = ? "
+                                "AND position = ? AND project = ?",
+                                (*note_key(row), seeds.project),
+                            ).fetchone()
+                            is not None
+                        )
+                    )
                     or ref in direct
                     or (ref, note_identity(row)) in turn_idents
                 ):

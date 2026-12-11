@@ -14,6 +14,21 @@ class Source:
 
 # (kind, key) -> Source. Kinds are sql, subprocess, argument, config and model.
 SOURCES = {
+    ("argument", "token"): Source(
+        "LABEL",
+        "a project name or token the user gave, echoed only through printable or never",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "survivor"): Source(
+        "LABEL",
+        "a project name or token the user gave, echoed only through printable or never",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "sources"): Source(
+        "LABEL",
+        "a project name or token the user gave, echoed only through printable or never",
+        frozenset({"cli/main.py"}),
+    ),
     ("argument", "--id"): Source(
         "LABEL",
         "the user's own option value, echoed only through printable",
@@ -364,6 +379,8 @@ SOURCES = {
         "message text; FULL in show, EXCERPT on every other screen",
         frozenset(
             {
+                "store/privacy.py",
+                "store/replay.py",
                 "sync/items.py",
                 "cli/commands/contract.py",
                 "core/evidence.py",
@@ -395,6 +412,10 @@ SOURCES = {
         "the project a note names in brackets",
         frozenset(
             {
+                "store/attribution.py",
+                "store/ingest.py",
+                "store/migrations.py",
+                "store/replay.py",
                 "sync/items.py",
                 "core/evidence.py",
                 "core/projects.py",
@@ -408,6 +429,10 @@ SOURCES = {
         "the ID a note closes or replaces",
         frozenset(
             {
+                "store/attribution.py",
+                "store/ingest.py",
+                "store/migrations.py",
+                "store/replay.py",
                 "sync/items.py",
                 "core/evidence.py",
                 "core/reportstore.py",
@@ -420,6 +445,10 @@ SOURCES = {
         "note, agent task and init fact text",
         frozenset(
             {
+                "store/attribution.py",
+                "store/ingest.py",
+                "store/migrations.py",
+                "store/replay.py",
                 "sync/items.py",
                 "core/evidence.py",
                 "store/actions.py",
@@ -454,6 +483,9 @@ SOURCES = {
         "a project name",
         frozenset(
             {
+                "store/privacy.py",
+                "store/replay.py",
+                "store/resolution.py",
                 "core/projects.py",
                 "core/view.py",
                 "core/viewprojects.py",
@@ -510,6 +542,7 @@ SOURCES = {
         "a folder path, shown with the home folder as ~",
         frozenset(
             {
+                "store/replay.py",
                 "cli/commands/status.py",
                 "hooks/catchup.py",
                 "store/batch.py",
@@ -523,6 +556,7 @@ SOURCES = {
         "a project name",
         frozenset(
             {
+                "store/privacy.py",
                 "cli/commands/status.py",
                 "core/viewfindings.py",
                 "hooks/catchup.py",

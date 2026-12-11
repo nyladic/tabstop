@@ -1109,7 +1109,7 @@ class Lines(CodexCase):
         )
         self.assertEqual(
             hashlib.sha1(inspect.getsource(transcript.scan_claude).encode()).hexdigest(),
-            "".join(["81b00", "96a54", "e1dd1", "c4b04", "974ae", "a5284", "047cd", "20e74"]),
+            "".join(["776d5", "c87a1", "db634", "9d7fa", "8dc4b", "9c958", "37421", "e638f"]),
         )
 
     def test_scanner_after_validation_and_sampling(self):

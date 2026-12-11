@@ -38,6 +38,7 @@ project name
 status enum
 from_init flag
 replacement_version count
+labels[] enum
 """
 
 TODO_ITEM = """

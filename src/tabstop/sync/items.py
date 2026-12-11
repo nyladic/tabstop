@@ -14,6 +14,7 @@ from datetime import timezone
 
 from tabstop.core import isotime, pathmatch, projects, secrets, textclean
 from tabstop.store import refs, todos
+from tabstop.store.attribution import MOVED, associations
 from tabstop.store.states import action_states, erased_refs, winners
 from tabstop.sync.device import Device
 
@@ -111,6 +112,24 @@ def _peer_origins(db) -> dict:
     }
 
 
+# a note goes with every project it is filed under, and an older or erased one with the project it
+# was written in
+FILED_HERE = (
+    "(EXISTS (SELECT 1 FROM note_projects p WHERE p.session = n.session "
+    "AND p.event_ref = n.event_ref AND p.position = n.position AND p.project = ? "
+    "AND p.provenance != 'legacy') OR (n.project = ? AND NOT EXISTS (SELECT 1 FROM "
+    "note_attribution a WHERE a.session = n.session AND a.event_ref = n.event_ref "
+    "AND a.position = n.position AND a.state != 'legacy')))"
+)
+
+
+def legacy(db, row) -> bool:
+    """Whether the project a note names still decides where it is filed. The name of a note filed
+    by attribution stays here, since it may name a project the receiver was not sent."""
+    found = associations(db, (row["session"], row["event_ref"], row["position"]))
+    return found[0] in ("", "legacy")
+
+
 def collect(db, project: str, device: Device, folders=()) -> Collected:
     """Every item of one project that may leave this machine. Runs inside a read snapshot, so only
     notes whose message is in a folder Tabstop is on for are seen."""
@@ -120,9 +139,9 @@ def collect(db, project: str, device: Device, folders=()) -> Collected:
     peers = _peer_origins(db)
     rows = db.execute(
         "SELECT n.* FROM note_rows n JOIN event_rows e ON e.session = n.session AND e.ref = "
-        f"n.event_ref WHERE n.project = ? AND {refs.AUTHORIZED_NOTE} "
+        f"n.event_ref WHERE {FILED_HERE} AND {refs.AUTHORIZED_NOTE} "
         "ORDER BY n.at, n.session, n.event_ref, n.position",
-        (project,),
+        (project, project),
     ).fetchall()
     chosen: dict = {}
     for row in rows:
@@ -158,7 +177,7 @@ def collect(db, project: str, device: Device, folders=()) -> Collected:
                 "event_ref": row["event_ref"],
                 "position": row["position"],
                 "type": row["type"],
-                "named": clean_text(row["named"], folders),
+                "named": clean_text(row["named"], folders) if legacy(db, row) else "",
                 "text": clean_text(row["text"], folders),
                 "target": row["target"],
                 "target_key": key_of.get(row["target"], ""),
@@ -177,17 +196,19 @@ def _forwarded_erases(db, project: str, device: Device, held: set, out: Collecte
     """The erases a bundle brought for notes this store never held, passed on as they came."""
     found = []
     for row in db.execute(
-        "SELECT * FROM erased_notes WHERE project = ? ORDER BY hlc_ms, key", (project,)
+        "SELECT * FROM erased_notes WHERE project = ? AND key NOT LIKE ? ORDER BY hlc_ms, key",
+        (project, MOVED + "%"),
     ):
-        if row["key"] in held:
+        key = row["key"].split("#")[0]  # one this store erased is kept once for each project
+        if key in held:
             continue
         found.append(
             {
                 "kind": "tombstone",
-                "key": row["key"],
+                "key": key,
                 "hlc": [row["hlc_ms"], 0, device.id],
                 "origin": {
-                    "device": row["origin_device"],
+                    "device": row["origin_device"] or device.id,
                     "tool": row["origin_tool"],
                     "session": row["origin_session"],
                 },
