@@ -276,7 +276,7 @@ class Workflows(unittest.TestCase):
     def test_every_action_is_pinned_to_a_commit_with_its_version(self):
         for path in self.workflows():
             for line in path.read_text().splitlines():
-                if "uses:" in line:
+                if re.search(r"\buses:", line):
                     with self.subTest(workflow=path.name, line=line.strip()):
                         self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
