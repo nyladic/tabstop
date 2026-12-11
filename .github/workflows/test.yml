@@ -132,13 +132,20 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read # to list this run's jobs
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      - name: Every job above passed
+      # A job that never got a machine can still count as a success in `needs`, so ask GitHub what really ran.
+      - name: Every job really ran and passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event_name == 'push' && 13 || 14 }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do case "$result" in success) ;; *) exit 1;; esac; done
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name != "tests passed") | "\(.conclusion)\t\(.name)"' | sort | tee "$RUNNER_TEMP/jobs"
+          [ "$(wc -l < "$RUNNER_TEMP/jobs")" -eq "$EXPECTED" ] || { echo "Expected $EXPECTED jobs."; exit 1; }
+          ! grep -vP '^success\t' "$RUNNER_TEMP/jobs"
