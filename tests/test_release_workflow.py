@@ -10,11 +10,13 @@ import re
 import unittest
 from pathlib import Path
 
-TEXT = (Path(__file__).resolve().parent.parent / ".github/workflows/release.yml").read_text()
+FLOWS = Path(__file__).resolve().parent.parent / ".github/workflows"
+TEXT = (FLOWS / "release.yml").read_text()
+PUBLISH = (FLOWS / "publish.yml").read_text()
 
 
-def job(name: str) -> str:
-    found = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|\Z)", TEXT)
+def job(name: str, text: str = TEXT) -> str:
+    found = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|\Z)", text)
     assert found, name
     return found.group(1)
 
@@ -91,19 +93,61 @@ class Triggers(unittest.TestCase):
         self.assertIn("needs: tag", job("test-tag"))
         self.assertIn("needs: [tag, test-tag]", job("mark-failed"))
 
-    def test_only_a_tag_that_passed_its_tests_reaches_pypi(self):
-        self.assertIn("needs: [tag, test-tag]", job("build"))
-        self.assertIn("ref: v${{ needs.tag.outputs.version }}", job("build"))
-        self.assertIn("needs: build", job("publish"))
-        self.assertNotIn("\n    if:", job("build") + job("publish"))  # a failed need stops both
+    def test_the_tests_run_on_the_released_commit_and_not_on_a_tag_that_could_move(self):
+        self.assertIn("sha: ${{ steps.make.outputs.sha }}", job("tag"))
+        self.assertIn("ref: ${{ needs.tag.outputs.sha }}", job("test-tag"))
+
+    def test_a_release_is_a_pre_release_until_its_tests_pass(self):
+        self.assertIn("gh release create", job("tag"))
+        self.assertIn("--prerelease --target", job("tag"))
+        block = job("ready")
+        self.assertIn("needs: [tag, test-tag]", block)
+        self.assertNotIn("\n    if:", block)  # so a failed test run stops it
+        self.assertIn("--prerelease=false", block)
+        self.assertIn("gh workflow run publish.yml", block)
+        self.assertLess(block.index("--prerelease=false"), block.index("gh workflow run"))
+
+    def test_this_workflow_never_holds_the_pypi_identity(self):
+        self.assertNotIn("id-token", TEXT)
+        self.assertNotIn("pypi-publish", TEXT)
+
+
+class Publishing(unittest.TestCase):
+    def test_it_is_started_by_hand_or_by_the_release_and_only_on_main(self):
+        on = PUBLISH.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", on), ["workflow_dispatch"])
+        for name in ("build", "report"):
+            self.assertIn("github.ref == 'refs/heads/main'", job(name, PUBLISH))
+
+    def test_it_refuses_a_commit_that_is_not_the_tested_release(self):
+        block = job("build", PUBLISH)
+        for check in (
+            '[ "$(git rev-parse HEAD)" = "$SHA" ]',
+            'git merge-base --is-ancestor "$SHA" origin/main',
+            '[ "$(git rev-parse "refs/tags/v${VERSION}^{commit}")" = "$SHA" ]',
+            '--json isPrerelease --jq .isPrerelease)" = false ]',
+        ):
+            self.assertIn(check, block)
+        self.assertLess(block.index("isPrerelease"), block.index("python -m build"))
+        for run in re.findall(r"(?s)run: \|(.*?)(?=\n      - |\Z)", block):
+            self.assertNotIn("${{", run)  # what a person types reaches the shell through env only
 
     def test_the_job_that_publishes_runs_none_of_our_code_and_holds_no_token(self):
-        block = job("publish")
-        self.assertNotIn("run:", block)
-        self.assertNotIn("actions/checkout", block)
-        self.assertNotIn("secrets.", block)
+        block = job("publish", PUBLISH)
+        self.assertIn("needs: build", block)
+        self.assertNotIn("\n    if:", block)
+        for word in ("run:", "actions/checkout", "secrets."):
+            self.assertNotIn(word, block)
         self.assertIn("environment: pypi", block)
-        self.assertNotIn("id-token", job("build"))
+        self.assertEqual(PUBLISH.count("id-token"), 1)
+
+    def test_a_failed_upload_is_said_on_the_release_and_a_later_one_takes_it_back(self):
+        block = job("report", PUBLISH)
+        self.assertIn("needs: [build, publish]", block)
+        self.assertIn("always()", block)
+        self.assertIn("needs.publish.result == 'success'", block)
+        self.assertIn("NOT ON PYPI YET.", block)
+        self.assertIn("skip-existing: true", job("publish", PUBLISH))
 
 
 class PyPi(unittest.TestCase):

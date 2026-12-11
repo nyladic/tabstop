@@ -89,6 +89,7 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.make.outputs.version }}
+      sha: ${{ steps.make.outputs.sha }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -114,8 +115,9 @@ jobs:
           esac
           python scripts/version_sync.py --check
           python scripts/release.py notes "$version" > "$RUNNER_TEMP/notes.md"
-          gh release create "v${version}" --target "$MERGE_SHA" --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v${version}" --prerelease --target "$MERGE_SHA" --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
   test-tag:
     needs: tag
     runs-on: ${{ matrix.os }}
@@ -132,7 +134,7 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.tag.outputs.version }}
+          ref: ${{ needs.tag.outputs.sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -140,46 +142,28 @@ jobs:
         env:
           TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
         run: python tests/tagrun.py all -j auto
-  build:
+  # A release starts as a pre-release and becomes a full one only here, after its tests passed.
+  # Publishing is its own workflow on main, so no pull request event ever holds the PyPI identity.
+  ready:
     needs: [tag, test-tag]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: v${{ needs.tag.outputs.version }}
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - run: python -m pip install build
-      - run: python -m build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist
-          path: dist/
-          if-no-files-found: error
-  # PyPI trusts this job by the repository, this file's name and the environment, so there is no
-  # token to keep. It runs no code of ours, only the files the build job made.
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: pypi
     permissions:
-      id-token: write
+      actions: write
+      contents: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - name: Make it a full release and start publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          SHA: ${{ needs.tag.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" -f sha="$SHA"
   mark-failed:
     needs: [tag, test-tag]
     if: ${{ always() && needs.tag.result == 'success' && needs.test-tag.result != 'success' }}
