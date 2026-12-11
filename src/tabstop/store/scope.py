@@ -298,19 +298,26 @@ def ignored_paths(db: sqlite3.Connection) -> list[str]:
 
 
 def ignore(db: sqlite3.Connection, folder: str, now: datetime | None = None) -> str:
-    """Shut a folder out: nothing new from it is stored, and what was stored stops showing but is
-    not deleted.
+    """Shut a folder out: nothing new from it is stored, what was stored stops showing, and every
+    turn that involved it is removed. The folder is kept as typed too when that differs from where
+    it resolves, since a conversation may show either.
     """
+    from . import checkpoint, privacy
+
     path = os.path.realpath(folder)
+    spelled = sorted({path, os.path.abspath(folder)})
     prefix = path.rstrip("/") + "/"
     within = "({column} = ? OR substr({column}, 1, ?) = ?)"
     args = (path, len(prefix), prefix)
+    seen: dict = {}
+    found = privacy.private_turns(db, spelled, seen)  # read before the lock, so no hook waits
     db.execute("BEGIN IMMEDIATE")
     try:
-        db.execute(
-            "INSERT OR IGNORE INTO ignored (path, at) VALUES (?, ?)",
-            (path, (now or datetime.now(timezone.utc)).isoformat()),
-        )
+        at = (now or datetime.now(timezone.utc)).isoformat()
+        for one in spelled:
+            db.execute("INSERT OR IGNORE INTO ignored (path, at) VALUES (?, ?)", (one, at))
+        privacy.revoke(db, spelled)
+        privacy.remove(db, found)
         db.execute(
             f"UPDATE event_rows SET hidden = 1 WHERE {within.format(column='cwd')} OR "
             f"{within.format(column='root')}",
@@ -335,6 +342,13 @@ def ignore(db: sqlite3.Connection, folder: str, now: datetime | None = None) -> 
     except BaseException:
         transactions.rollback(db)  # a failed COMMIT may already have ended it
         raise
+    grown = privacy.private_turns(db, spelled, seen)
+    if (
+        grown
+    ):  # a session wrote to its transcript meanwhile, and what is read from now on is checked
+        with transactions.writing(db):
+            privacy.remove(db, grown)
+    checkpoint.settle(db, checkpoint.ERASE_WAIT_MS)
     return path
 
 

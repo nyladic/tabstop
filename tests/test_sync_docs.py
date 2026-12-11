@@ -38,7 +38,7 @@ class Lines(unittest.TestCase):
         self.assertEqual(CLASSES["agent_runs"]["columns"]["task"], "L")
         self.assertEqual(CLASSES["test_runs"]["class"], "S")
 
-    def test_the_commands_are_in_the_reference_and_the_readme(self):
+    def test_the_commands_are_in_the_reference_and_the_readme_links_to_it(self):
         from tabstop.cli import help as helptext
 
         for command in ("export", "import", "rules", "accept"):
@@ -46,11 +46,12 @@ class Lines(unittest.TestCase):
             self.assertIn(f"`tabstop {command}", REFERENCE)
         for command in ("export", "import", "accept"):
             self.assertIn(command, helptext.PERSON_ONLY)
-        self.assertIn("## Move to another machine", README)
+        self.assertIn("(docs/reference.md#export-and-import)", README)
+        self.assertIn("Your notes, rules and tasks move, and your conversations do not", REFERENCE)
         self.assertIn("### export and import", REFERENCE)
 
     def test_the_extra_is_named_where_the_docs_name_it(self):
         text = (DOCS / "pyproject.toml").read_text()
         self.assertRegex(text, r'sync = \["cryptography')
-        self.assertIn("pip install 'tabstop[sync]'", README)
+        self.assertIn("uv tool install 'tabstop[sync]'", REFERENCE)
         self.assertIn("dependencies = []", text)

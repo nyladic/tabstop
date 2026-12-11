@@ -989,8 +989,9 @@ class NoteParsing(unittest.TestCase):
         note = self.one("tabstop done: shipped the reader")
         self.assertEqual((note.target, note.text), ("", "shipped the reader"))
 
-    def test_bracket_names_a_project_in_lower_case(self):
-        self.assertEqual(self.one("tabstop[Kite] done: o12345678").project, "kite")
+    def test_bracket_names_a_project_as_written(self):
+        # matched to a project in any case, since a name may also be a path or an ID
+        self.assertEqual(self.one("tabstop[Kite] done: o12345678").project, "Kite")
 
     def test_no_bracket_means_no_project_named(self):
         self.assertEqual(self.one("tabstop state: x").project, "")

@@ -811,8 +811,14 @@ class Ignore(InstallKit):
             line(None, "kept out", "for good, and nothing new from it is stored", named=False),
             *rows(
                 None,
-                "stored",
-                "what was stored stops showing, to delete it run tabstop erase <id> first",
+                "deleted",
+                "turns read since Tabstop 0.6 that name it",
+                named=False,
+            ),
+            *rows(
+                None,
+                "hidden",
+                "older ones, to delete one run tabstop erase <id> first",
                 named=False,
             ),
             line(None, "undo", "none", named=False),

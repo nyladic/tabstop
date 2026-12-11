@@ -52,7 +52,6 @@ class Readme(unittest.TestCase):
         "Install",
         "First run",
         "Works with our other tools",
-        "Move to another machine",
         "Privacy",
         "Status and limits",
         "Updating",
@@ -95,7 +94,7 @@ class Readme(unittest.TestCase):
 
     def test_at_most_three_badges_and_none_the_guide_bans(self):
         head = self.readme().split("\n## ", 1)[0]
-        badge_row = head.split("</h1>", 1)[1].split("\n\nTabstop keeps", 1)[0]
+        badge_row = head.split("</h1>", 1)[1].split("\n\nYou come back", 1)[0]
         badges = re.findall(r"!\[[^\]]*\]\(([^)]*)\)", badge_row)
         self.assertLessEqual(len(badges), 3)
         for url in badges:
@@ -103,11 +102,12 @@ class Readme(unittest.TestCase):
             self.assertRegex(url, r"(?i)badge/license|workflows/.+/badge\.svg|pypi")
         self.assertTrue(head.split("</h1>", 1)[1].lstrip().startswith("Press Tab"))
 
-    def test_the_install_line_and_one_demo_image_sit_above_install(self):
-        head = self.readme().split("\n## Install", 1)[0]
-        self.assertEqual(head.count("```"), 2, "only the install command is fenced")
+    def test_one_demo_image_sits_above_install_and_the_first_command_is_the_install(self):
+        head, rest = self.readme().split("\n## Install", 1)
+        self.assertNotIn("```", head, "the install command is shown once, under Install")
         top = head.split("</h1>", 1)[1]
-        self.assertIn("```sh\nuv tool install git+https://github.com/nyladic/tabstop\n```", top)
+        first = re.search(r"(?s)```sh\n(.*?)```", rest).group(1)
+        self.assertEqual(first, "uv tool install tabstop\n")
         images = re.findall(r"(?m)^!\[([^\]]+)\]\((docs/[^)]+\.gif)\)", top)
         self.assertEqual(len(images), 1, "one demo image in the first screen")
         self.assertTrue((ROOT / images[0][1]).is_file())
@@ -129,14 +129,16 @@ class Readme(unittest.TestCase):
                 for sentence in re.split(r"(?<=[.!?])\s+", line):
                     self.assertLessEqual(len(sentence.split()), 20, sentence)
 
-    def test_what_it_is_has_at_most_three_sentences(self):
-        head = self.readme().split("\n## Install", 1)[0]
-        text = head.split("```sh", 1)[0].split("</h1>", 1)[1]
-        text = "\n".join(
-            x for x in text.splitlines() if x.strip() and not x.startswith(("[![", "Press Tab"))
-        )
-        sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-        self.assertEqual(len(sentences), 3)
+    def test_it_opens_with_why_then_three_points_then_who_it_is_for(self):
+        head = self.readme().split("\n## Install", 1)[0].split("</h1>", 1)[1]
+        lines = [
+            x for x in head.splitlines() if x.strip() and not x.startswith(("[![", "![", "Press"))
+        ]
+        why, points, what = lines[0], lines[1:-1], lines[-1]
+        self.assertEqual([x[:2] for x in points], ["1.", "2.", "3."])
+        for text in (why, what):
+            self.assertLessEqual(len(re.split(r"(?<=[.!?])\s+", text)), 3, text)
+        text = what
         self.assertRegex(text, r"(?i)developers")
         self.assertRegex(text, r"(?i)alpha")
 
@@ -274,7 +276,7 @@ class Workflows(unittest.TestCase):
     def test_every_action_is_pinned_to_a_commit_with_its_version(self):
         for path in self.workflows():
             for line in path.read_text().splitlines():
-                if "uses:" in line:
+                if re.search(r"\buses:", line):
                     with self.subTest(workflow=path.name, line=line.strip()):
                         self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 

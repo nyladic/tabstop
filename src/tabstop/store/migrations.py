@@ -22,6 +22,7 @@ from .meta import AWAY, PARKED, PARKED_MARK, REPAIRS, meta_value, refile_key, se
 from .schema import (
     AGENT_INDEXES,
     AGENT_TABLES,
+    ATTRIBUTION_SCHEMA,
     CODEX_TABLES,
     EVENT_INDEXES,
     FIELD_TABLES,
@@ -363,7 +364,7 @@ def migrate(db: sqlite3.Connection) -> int:
 # statement, each named index's CREATE statement, and the names of the indexes SQLite makes for its
 # keys, all with runs of whitespace as one space. Comparing the statements compares everything they
 # say (types, defaults, constraints, collation, partial-index conditions), so nothing is left to a
-# list of properties. A store that claims schema 16 or 17 and holds any of these in another form,
+# list of properties. A store that claims schema 16 or later and holds any of these in another form,
 # or any trigger on them, was made by a development build. A test holds this literal to what a new
 # store and an upgraded one really make, so it cannot drift from the migrations.
 FINAL_SHAPES = {
@@ -449,16 +450,16 @@ def has_trigger_on_sync_tables(db: sqlite3.Connection) -> bool:
 
 
 def refuse_development_shape(db: sqlite3.Connection, version: int) -> None:
-    """A store that claims schema 16 or 17 was made by a development build when any sync table it
-    holds is not in the final shape (FINAL_SHAPES), at 17 when one is missing, when a trigger sits
+    """A store that claims schema 16 or later was made by a development build when any sync table it
+    holds is not in the final shape (FINAL_SHAPES), from 17 when one is missing, when a trigger sits
     on one, or when it holds the quarantine table. Refuse it plainly rather than read it as
     something it is not."""
-    if version not in (16, 17):
+    if version < 16:
         return
     tables = {
         row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
-    needed = set(FINAL_SHAPES) if version == 17 else set()
+    needed = set(FINAL_SHAPES) if version >= 17 else set()
     final = (
         needed <= tables
         and all(matches_final(db, table) for table in FINAL_SHAPES if table in tables)
@@ -506,6 +507,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (15, upgrade_15),
         (16, upgrade_16),
         (17, upgrade_17),
+        (18, upgrade_18),
     )
     for until, step in later:
         if due(until):
@@ -635,6 +637,35 @@ def upgrade_17(db: sqlite3.Connection) -> None:
     for statement in PEER_TABLES:
         db.execute(statement)
     db.execute("PRAGMA user_version = 17")
+
+
+def legacy_attributions(db: sqlite3.Connection) -> None:
+    """Backfill every unerased note row without reopening any source or changing old records."""
+    from .attribution import legacy_notes
+    from .states import erased_refs
+
+    rows = db.execute("SELECT * FROM note_rows").fetchall()
+    erased = erased_refs(db)
+    messages = {row["event_ref"] for row in rows if row["ref"] in erased}
+    legacy_notes(
+        db,
+        [
+            row
+            for row in rows
+            if row["event_ref"] not in erased and row["event_ref"] not in messages
+        ],
+    )
+
+
+def upgrade_18(db: sqlite3.Connection) -> None:
+    """Create attribution relations and legacy ownership in the caller's upgrade transaction."""
+    from .attribution import ownership_triggers
+
+    for statement in ATTRIBUTION_SCHEMA.split(";"):
+        db.execute(re.sub(r"CREATE (TABLE|INDEX) ", r"CREATE \1 IF NOT EXISTS ", statement))
+    ownership_triggers(db)
+    legacy_attributions(db)
+    db.execute("PRAGMA user_version = 18")
 
 
 def relist_owed(db: sqlite3.Connection) -> bool:

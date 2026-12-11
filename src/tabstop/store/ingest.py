@@ -7,12 +7,12 @@ from tabstop.core.notes import Problem, cut, parse_reply
 from tabstop.core.projects import (
     Scope,
     is_ignored,
-    project_id,
 )
 from tabstop.ingest.transcript import without_footer
 
 from .meta import stable_seq
 from .migrations import time_key
+from .resolution import registered_identity
 from .sources import Stamp, source_of
 from .transactions import writing
 
@@ -107,6 +107,34 @@ def codex_message_erased(db: sqlite3.Connection, session: str, event) -> bool:
     )
 
 
+GONE = 1 << 62
+
+
+def unplace(db: sqlite3.Connection, session: str, source: str) -> None:
+    """A transcript was written again, so its lines are no longer where they were. Each is placed
+    when it is read again. One that is no longer there keeps an offset below zero, in order."""
+    for table in ("event_rows", "work"):
+        db.execute(
+            f"UPDATE {table} SET byte = byte - ? WHERE session = ? AND byte >= 0", (GONE, session)
+        )
+    for table in ("test_runs", "pending_tests"):  # a subagent's are in a file of its own
+        db.execute(
+            f"UPDATE {table} SET call_byte = call_byte - ? WHERE session = ? AND source = ? "
+            "AND agent = '' AND call_byte >= 0",
+            (GONE, session, source),
+        )
+
+
+def place(db: sqlite3.Connection, session: str, uuid: str, byte: int) -> None:
+    """Say where one line of a transcript is now, for all that was stored from it."""
+    for table in ("event_rows", "work"):
+        db.execute(
+            f"UPDATE {table} SET byte = ? WHERE session = ? AND byte < 0 "
+            "AND (ref = ? OR (ref >= ? AND ref < ?))",
+            (byte, session, uuid, f"{uuid}:0", f"{uuid}:~"),
+        )
+
+
 def store_event(
     db: sqlite3.Connection,
     session: str,
@@ -133,18 +161,24 @@ def store_event(
     if codex_message_erased(db, session, event):
         return False
     held = db.execute(
-        "SELECT text FROM event_rows WHERE session = ? AND ref = ?", (session, event.ref)
+        "SELECT text, byte FROM event_rows WHERE session = ? AND ref = ?", (session, event.ref)
     ).fetchone()
     if held:
+        if held["byte"] < 0:
+            place(db, session, event.ref, event.byte)
         report_rewrite(db, session, event, held["text"])
         return True
-    project = project_id(event.root)
-    if event.root:
+    root, project = registered_identity(db, event.cwd, event.root)
+    if root:
         db.execute(
             "INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)",
-            (event.root, project),
+            (root, project),
         )
-    parsed, problems = parse_reply(event.text, event.ref) if event.how == "reply" else ([], [])
+    parsed, problems = (
+        parse_reply(event.text, event.ref, retain_malformed=True)
+        if event.how == "reply"
+        else ([], [])
+    )
     parsed, refused = admitted(parsed)
     problems += [Problem("bad-line", cut(f"tabstop {note.type} {note.text}")) for note in refused]
     wiped = event.ref in erased or any(note.ref in erased for note in parsed)
@@ -216,13 +250,19 @@ def add_notes(
     erased: set[str],
 ) -> None:
     """Store a reply's parsed notes, each once: a note already stored for a place stays as is."""
+    from .attribution import legacy_notes
+
+    if not db.in_transaction:
+        with writing(db):
+            add_notes(db, session, event_ref, project, at, parsed, erased)
+        return
     # one erased note takes the whole message with it, so none of its notes comes back
     wiped = event_ref in erased or any(note.ref in erased for note in parsed)
     for note in admitted(parsed)[0]:
         text = "" if wiped else note.text
         target = "" if wiped else note.target
         named = "" if wiped else note.project
-        db.execute(
+        inserted = db.execute(
             "INSERT OR IGNORE INTO note_rows (session, event_ref, position, ref, project, named, "
             "type, text, target, at, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -239,6 +279,14 @@ def add_notes(
                 stable_seq(db, f"n|{session}|{event_ref}|{note.position}"),
             ),
         )
+        if inserted.rowcount and not wiped:
+            legacy_notes(
+                db,
+                db.execute(
+                    "SELECT * FROM note_rows WHERE session = ? AND event_ref = ? AND position = ?",
+                    (session, event_ref, note.position),
+                ).fetchall(),
+            )
 
 
 def store_work(
@@ -265,13 +313,13 @@ def store_work(
         return
     if scope is not None and not scope.allows(work.cwd, work.root):
         return
-    project = project_id(work.root)
-    if work.root:
+    root, project = registered_identity(db, work.cwd, work.root)
+    if root:
         db.execute(
             "INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)",
-            (work.root, project),
+            (root, project),
         )
-    db.execute(
+    new = db.execute(
         "INSERT OR IGNORE INTO work (session, ref, turn, project, cwd, at, byte, seq, path, "
         "outside, event_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (
@@ -288,3 +336,5 @@ def store_work(
             work.event_ref,
         ),
     )
+    if not new.rowcount:
+        place(db, session, work.ref, work.byte)

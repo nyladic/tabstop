@@ -348,7 +348,7 @@ class PlainInstall(Export):
         out = self.a.dir / "plain.tsb"
         done = self.a.run("export", "shop", "-o", str(out), plain=True, nocrypto=True)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertIn("pip install 'tabstop[sync]'", " ".join(done.stderr.split()))
+        self.assertIn("uv tool install 'tabstop[sync]'", " ".join(done.stderr.split()))
         self.assertFalse(out.exists())
 
 

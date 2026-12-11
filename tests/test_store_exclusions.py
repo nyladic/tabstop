@@ -93,9 +93,10 @@ class Review(Case):
         self.read()
         self.scope_only("/work/alpha")
         before = self.shape(self.view())
-        self.assertTrue(
-            [s for s in before[0] if s[2] == "unresolved"],
-            "precondition: with no known project the note is unresolved",
+        self.assertEqual(
+            [tuple(row) for row in self.sql("SELECT state FROM note_attribution")],
+            [("unresolved",)],
+            "precondition: with no known project the note is filed nowhere",
         )
         self.db.execute(
             "INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)",

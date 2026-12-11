@@ -712,7 +712,7 @@ class DeclaredShapes(Equiv):
         card = (
             HEADER.format(name="p1a") + "\nnothing new since the newest note (commits unknown)\n"
             f"decided {NEXT} v2 2026-11-01 "
-            "next1\n"
+            "[fallback] next1\n"
             + MESSAGES
             + f"\n- {prefix}a step 0 ({prefix}a-1)\n- {prefix}c step 0 ({prefix}c-1)"
         )
@@ -813,8 +813,8 @@ class DeclaredShapes(Equiv):
         self.read()
         REF = self.ref("state", "copy-r1")
         card = (
-            HEADER.format(name="p1a")
-            + f"\nnow {REF} 2026-11-01 same1\nnothing new since this note (commits unknown)\n"
+            HEADER.format(name="p1a") + f"\nnow {REF} 2026-11-01 [fallback] same1\n"
+            "nothing new since this note (commits unknown)\n"
             + MESSAGES
             + "\n- ct1x step 0 (ct1x-1)"
         )

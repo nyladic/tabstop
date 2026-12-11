@@ -792,7 +792,7 @@ class Review(TodoTest):
             self.assertReturned(done, 2, (command, done.stdout, done.stderr))
         self.assertEqual(self.rows(), [])
 
-    def test_an_upgraded_store_answers_contract_reads_before_a_plain_command(self):
+    def test_a_contract_read_of_an_older_store_says_to_upgrade_it(self):
         self.run_tabstop()
         db = connection.connect(self.db_path)
         db.execute("DROP TABLE todos")
@@ -800,8 +800,9 @@ class Review(TodoTest):
         db.commit()
         db.close()
         done = self.run_tabstop("status", "--json")
-        self.assertReturned(done, 0)
-        self.assertEqual(json.loads(done.stdout)["contract"], 2)
+        error = json.loads(done.stdout)["error"]
+        self.assertEqual(error["code"], "not_ready")
+        self.assertIn("run any plain tabstop command once to upgrade it", error["message"])
         raw = sqlite3.connect(self.db_path)  # connect() would upgrade it, so look without it
         self.addCleanup(raw.close)
         self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 14)  # read-only still

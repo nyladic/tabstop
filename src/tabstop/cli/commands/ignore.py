@@ -18,7 +18,8 @@ def keep_out(folder: str) -> None:
         )
     db = connection.connect()
     try:
-        if os.path.realpath(folder) in scope.ignored_paths(db):
+        spelled = {os.path.realpath(folder), os.path.abspath(folder)}
+        if spelled <= set(scope.ignored_paths(db)):
             say(
                 text.printable(
                     f"{text.tilde(os.path.realpath(folder))} is already ignored. Nothing was "
@@ -31,7 +32,8 @@ def keep_out(folder: str) -> None:
         db.close()
     items = [
         ("kept out", "for good, and nothing new from it is stored"),
-        ("stored", "what was stored stops showing, to delete it run tabstop erase <id> first"),
+        ("deleted", "turns read since Tabstop 0.6 that name it"),
+        ("hidden", "older ones, to delete one run tabstop erase <id> first"),
         ("undo", "none"),
     ]
     shown = text.printable(text.tilde(str(path)))

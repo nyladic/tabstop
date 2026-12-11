@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from tabstop.core import jsontext, projects
-from tabstop.core.examples import example
+from tabstop.core.examples import TAG_INSTRUCTION, example
 from tabstop.hooks import codex_input
 from tabstop.hooks.catchup import backlog_line, read_own
 from tabstop.hooks.delivery import acknowledge
@@ -48,6 +48,7 @@ NOTE_INSTRUCTION = (
     f"`{example('now')}`\n"
     f"`{example('decided')}`\n"
     f"`{example('rule')}`\n"
+    f"{TAG_INSTRUCTION}\n"
     "Record only what the user said or what you did. Say the user chose something only if "
     "their own words did. Never write a next step or your own plan. Nothing new, no line. "
     "Never write a secret, password, token or key.\n"
@@ -83,7 +84,10 @@ def other_projects(db, project: str, ctx=None) -> str:
     ctx = readctx.ReadContext(db) if own else ctx
     try:
         meta = ctx.meta
-        last = meta.last_seen
+        last = dict(meta.last_seen)
+        for key in meta.roots.keys() - last.keys():  # one known only by notes filed under it
+            if at := refs.newest_filed(ctx.db, key):
+                last[key] = at
         rows = [
             meta.names[key]
             for key in sorted(last, key=lambda key: last[key], reverse=True)

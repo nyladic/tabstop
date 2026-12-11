@@ -173,7 +173,7 @@ class ADuplicateTodoIsOnePlanned(unittest.TestCase):
 
 
 class AStoreAlreadyAtTheSchemaIsChecked(unittest.TestCase):
-    def test_connect_refuses_a_schema_17_file_missing_erased_notes(self):
+    def test_connect_refuses_a_file_missing_erased_notes(self):
         folder = tempfile.mkdtemp(prefix="ts-shape-")
         self.addCleanup(shutil.rmtree, folder, True)
         path = os.path.join(folder, "t.db")
@@ -333,7 +333,7 @@ class TheFinalShapesAreWhatTheMigrationsMake(unittest.TestCase):
         raw.close()
         db = connection.connect(path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 17)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
         self.assert_exact(db)
 
     def test_the_literal_says_what_a_reader_of_it_expects(self):
@@ -913,7 +913,7 @@ class ADevelopmentStoreIsRefused(unittest.TestCase):
 
     def test_a_final_shape_store_opens_unchanged(self):
         db = self.claim(17, [])
-        self.assertEqual(migrations.migrate(db), 17)
+        self.assertEqual(migrations.migrate(db), 18)  # at 17, so only the last step runs
 
 
 if __name__ == "__main__":

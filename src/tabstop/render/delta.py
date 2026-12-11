@@ -175,6 +175,25 @@ FIXES = {
     "unknown-project": "Name a project Tabstop knows in the brackets, or leave them out.",
     "ambiguous-project": "Name the project by a longer name, as Tabstop shows it.",
 }
+# A note filed under no project, by the reason the reader gave.
+NO_PROJECT = {
+    "tag-unknown": (
+        "It names {}, which is not one known project.",
+        "Name a project Tabstop knows in the brackets, or leave them out.",
+    ),
+    "tag-ambiguous": (
+        "It names {}, which is more than one project.",
+        "Name the project by a longer name, as Tabstop shows it.",
+    ),
+    "tag-malformed": (
+        "Tabstop could not read the project names in `{}`.",
+        "Write them in one pair of brackets, split by commas with no spaces.",
+    ),
+    "no-project": (
+        "Tabstop could not tell which project it is about.",
+        "Write it again with the project's name in brackets after the type.",
+    ),
+}
 WRONG_TYPE_FIX = "Name only a note of the same type after was, or leave the was part out."
 
 
@@ -270,6 +289,9 @@ def event_problem_lines(db: sqlite3.Connection, session: str, cursor: int, top: 
                 f"Your note line `{line}` was not at the end of the reply, so it did not count. "
                 "Put note lines last, after everything else."
             )
+        elif row["kind"] in NO_PROJECT:
+            why, fix = NO_PROJECT[row["kind"]]
+            lines.append(f"Your note had no effect. {why.format(line)} {fix}")
     return lines
 
 

@@ -698,11 +698,13 @@ def scan_codex(  # noqa: PLR0912 (one loop that keeps, skips, drains and counts)
     deadline: float | None = None,
     limit: int = 0,
     where=locate,
+    skip=(),
 ) -> CodexScan:
     """Read whole records from `start` up to `upto` (the file's size when the batch began), keeping
     the person's words and the agent's replies. The scanner seeks for itself and never closes the
     file. A doubtful folder shuts `here` until the next valid turn_context, and nothing is kept
-    while it is shut. A record over the size cap is skipped and counted, and shuts `here` too.
+    while it is shut. A record over the size cap is skipped and counted, and shuts `here` too. Only
+    the folder is kept from records that begin in a stretch of `skip`.
     """
     scan = CodexScan(
         start,
@@ -750,10 +752,12 @@ def scan_codex(  # noqa: PLR0912 (one loop that keeps, skips, drains and counts)
             scan.here_valid = False
             continue
         payload, at = entry.get("payload"), str(entry.get("timestamp") or "")
-        note_run(scan.facts, entry, line_start == 0)
+        hidden = any(begin <= line_start < stop for begin, stop in skip)
+        if not hidden:
+            note_run(scan.facts, entry, line_start == 0)
         if entry.get("type") == "turn_context":
             enter_folder(scan, payload, where)
-        else:
+        elif not hidden:
             keep_message(scan, entry.get("type"), payload, at, line_start)
             try:
                 codextools.keep(scan, entry, payload, at, line_start, where)

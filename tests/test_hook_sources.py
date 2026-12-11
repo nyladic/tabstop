@@ -137,8 +137,8 @@ class GlobalRemedy(CliTest):
         self.assertIn("still reads", " ".join(done.stdout.split()))
 
 
-# The sentences that say when install writes hooks. README and install.md must each hold every one
-# word for word, so the two cannot drift apart again.
+# The sentences that say when install writes hooks. install.md holds every one word for word, and
+# the README stays short and links to it, so there is one place that can be wrong.
 INSTALL_SENTENCES = (
     "When the Tabstop plugin is on for a tool, `tabstop install` writes no hooks for that tool.",
     "When Tabstop cannot ask whether the plugin is on, it writes no hooks and says why.",
@@ -159,12 +159,12 @@ class ScreensReadHooksThroughCoverage(unittest.TestCase):
 
 
 class DocsStateTheInstallCases(unittest.TestCase):
-    def test_readme_and_install_guide_hold_the_same_install_sentences(self):
-        for name in ("README.md", "docs/install.md"):
-            text = " ".join((ROOT / name).read_text().split())
-            for sentence in INSTALL_SENTENCES:
-                with self.subTest(doc=name, sentence=sentence[:40]):
-                    self.assertIn(sentence, text)
+    def test_the_install_guide_holds_the_sentences_and_the_readme_links_to_it(self):
+        text = " ".join((ROOT / "docs/install.md").read_text().split())
+        for sentence in INSTALL_SENTENCES:
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, text)
+        self.assertIn("(docs/install.md)", (ROOT / "README.md").read_text())
 
     def test_nothing_says_install_codex_always_writes_the_hooks(self):
         for name in ("README.md", "docs/install.md"):

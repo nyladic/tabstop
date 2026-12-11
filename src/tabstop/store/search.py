@@ -15,6 +15,13 @@ def search_terms(words: str) -> list[str]:
     return re.findall(r"\w+", words)
 
 
+# a message said in the project, or one whose note is filed under it
+IN_PROJECT = (
+    " AND (e.project = ? OR EXISTS (SELECT 1 FROM note_projects p WHERE p.session = e.session "
+    "AND p.event_ref = e.ref AND p.project = ?))"
+)
+
+
 def search(
     db: sqlite3.Connection,
     words: str,
@@ -36,9 +43,9 @@ def search(
         "FROM events_search s JOIN events e ON e.id = s.rowid WHERE events_search MATCH ? AND "
         "e.hidden = 0 "
         "AND e.cwd IN (SELECT cwd FROM allowed_folders)"
-        + (" AND e.project = ?" if project else "")
+        + (IN_PROJECT if project else "")
         + " ORDER BY e.at DESC, e.ref, e.session",
-        (query, project) if project else (query,),
+        (query, project, project) if project else (query,),
     ).fetchall()
     found, seen = [], set()
     for row in rows:
@@ -177,9 +184,8 @@ def search_partial(
         "SELECT e.ref, e.session, e.project, e.cwd, e.at, e.who, e.how, e.text, e.turn "
         "FROM events_search s JOIN events e ON e.id = s.rowid WHERE events_search MATCH ? AND "
         "e.hidden = 0 "
-        "AND e.cwd IN (SELECT cwd FROM allowed_folders)"
-        + (" AND e.project = ?" if project else ""),
-        (query, project) if project else (query,),
+        "AND e.cwd IN (SELECT cwd FROM allowed_folders)" + (IN_PROJECT if project else ""),
+        (query, project, project) if project else (query,),
     ).fetchall()
     found = []
     for row in without_forgotten(db, rows):

@@ -1,10 +1,9 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 17
-# The oldest schema a read-only call can still answer from. 14 to 15 only adds the to-do table,
-# which no contract call reads, so a contract read need not wait for a plain command to upgrade.
-# 15 to 16 only widens note IDs, and an older ID is the start of the wide one, so it still reads.
-READABLE_FROM = 14
+SCHEMA_VERSION = 18
+# The oldest schema a read-only call can still answer from. 18 added the tables every view reads to
+# know which project a note is filed under.
+READABLE_FROM = 18
 
 
 CODEX_TABLES = (
@@ -103,6 +102,11 @@ DERIVED_TABLES = (
     "source_ranges",
     "project_paths",
     "event_rows",
+    "note_projects",
+    "note_attribution",
+    "note_turns",
+    "turn_evidence",
+    "attribution_turns",
     "note_rows",
     "work",
     "problems",
@@ -117,6 +121,59 @@ DERIVED_TABLES = (
     "agent_cursors",
     "agent_pending",
 )
+
+
+ATTRIBUTION_SCHEMA = """
+CREATE TABLE note_attribution (
+    session TEXT NOT NULL,
+    event_ref TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'resolved', 'unresolved', 'legacy')),
+    cross_project INTEGER NOT NULL DEFAULT 0 CHECK (cross_project IN (0, 1)),
+    PRIMARY KEY (session, event_ref, position),
+    FOREIGN KEY (session, event_ref, position)
+        REFERENCES note_rows (session, event_ref, position) ON DELETE CASCADE
+);
+CREATE INDEX note_attribution_unresolved ON note_attribution (session, event_ref, position)
+    WHERE state = 'unresolved';
+CREATE TABLE note_projects (
+    session TEXT NOT NULL,
+    event_ref TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    project TEXT NOT NULL,
+    provenance TEXT NOT NULL CHECK (provenance IN ('tag', 'path', 'start_folder', 'legacy')),
+    PRIMARY KEY (session, event_ref, position, project),
+    FOREIGN KEY (session, event_ref, position)
+        REFERENCES note_attribution (session, event_ref, position) ON DELETE CASCADE
+);
+CREATE INDEX note_projects_project ON note_projects (project, session, event_ref, position);
+CREATE TABLE note_turns (
+    session TEXT NOT NULL,
+    event_ref TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    turn INTEGER NOT NULL,
+    PRIMARY KEY (session, event_ref, position),
+    FOREIGN KEY (session, event_ref, position)
+        REFERENCES note_rows (session, event_ref, position) ON DELETE CASCADE
+);
+CREATE INDEX note_turns_turn ON note_turns (session, turn);
+CREATE TABLE turn_evidence (
+    session TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    evidence_key TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('read', 'attempted_change', 'successful_change', 'command_cwd', 'command_path')),
+    project TEXT NOT NULL,
+    worktree_root TEXT NOT NULL,
+    PRIMARY KEY (session, turn, evidence_key)
+);
+CREATE TABLE attribution_turns (
+    session TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    start_project TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'settled', 'suppressed')),
+    PRIMARY KEY (session, turn)
+)
+"""  # noqa: E501
 
 
 EVENT_INDEXES = """

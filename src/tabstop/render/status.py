@@ -19,6 +19,7 @@ from .notes import (
     HOUSEKEEPING,
     last_active,
     latest_states,
+    older_line,
     project_seen,
     real_problems,
     session_ends,
@@ -463,6 +464,9 @@ class _Screen:
             hints.append(self.proof_hint())
             hints.append(codex_line(self.db, self.project))
         hints.append(self.todo_section())
+        if not self.short():
+            read = {row[0] for row in self.db.execute("SELECT session FROM sources")}
+            hints.append(older_line([n for n in self.notes if n.session in read]))
         self.needs_section(problems=bool(self.problems()) and self.short())
         if agentproof.disclose(self.db, self.project, self.found):
             hints.append("Edits made by subagents are not counted here.")

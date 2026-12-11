@@ -73,6 +73,7 @@ uninstall   turn it off, your notes stay
 folders     list where it is on
 update      update with uv or pipx
 ignore      keep a folder out
+attribution  file older notes by project
 
 Fix a note
 forget      hide a wrong note
@@ -814,9 +815,9 @@ class Commands(Screen):
         lines = self.run_tabstop("ignore", str(folder), tty=True).stdout.splitlines()
         self.assertEqual(lines[0], f"Tabstop · ignore · {folder}")
         self.assertEqual(lines[2], "kept out    for good, and nothing new from it is stored")
+        self.assertEqual(lines[3], "deleted     turns read since Tabstop 0.6 that name it")
         self.assertEqual(
-            lines[3],
-            "stored      what was stored stops showing, to delete it run tabstop erase <id> first",
+            lines[4], "hidden      older ones, to delete one run tabstop erase <id> first"
         )
 
     def test_forget_says_in_words_what_comes_back(self):

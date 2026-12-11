@@ -78,12 +78,16 @@ class Card(CardTest):
     def test_the_card_says_now_for_today(self):
         self.turn("tabstop now: export works")
         self.read()
-        self.assertRegex(self.card(), r"(?m)^now s[0-9a-f]+ \d{4}-\d\d-\d\d export works$")
+        self.assertRegex(
+            self.card(), r"(?m)^now s[0-9a-f]+ \d{4}-\d\d-\d\d \[fallback\] export works$"
+        )
 
     def test_the_card_says_stopped_at_for_an_older_note(self):
         self.turn("tabstop stopped: export works", days_ago=2)
         self.read()
-        self.assertRegex(self.card(), r"(?m)^stopped at s[0-9a-f]+ \d{4}-\d\d-\d\d export works$")
+        self.assertRegex(
+            self.card(), r"(?m)^stopped at s[0-9a-f]+ \d{4}-\d\d-\d\d \[fallback\] export works$"
+        )
 
 
 class Wording(unittest.TestCase):

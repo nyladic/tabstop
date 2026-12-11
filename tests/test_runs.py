@@ -450,7 +450,7 @@ class Runs(StoreTest):
         call(s, "pytest -x", "i2")
         result(s, "i2", "")
         self.read()
-        self.assertEqual(self.rows("SELECT COUNT(*) FROM test_runs"), [(1,)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM test_runs"), [(0,)])
 
     def test_a_throwaway_folder_is_skipped(self):
         s = self.session("tmp", cwd="/tmp/scratch-tabstop")

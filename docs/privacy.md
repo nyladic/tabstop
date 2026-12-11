@@ -10,19 +10,28 @@ What Tabstop reads and stores, what leaves your computer, and how to keep a fold
   ```
 
 - **Also read.** Tabstop always reads its `imports` folder, which holds notes an older version kept from its history import. An install from an older version that read every project keeps reading every project until you run `tabstop uninstall --global`. After `tabstop install --codex`, Tabstop reads six columns of Codex's session list, such as each session's ID, file and folder, and opens only the sessions that started in an installed project.
-- **Ignore.** `tabstop ignore <folder>` keeps a folder out for good. What was stored stops showing, and `tabstop erase <id>` no longer reaches it, so erase what you want gone before you ignore. There is no undo.
+- **Ignore.** `tabstop ignore <folder>` keeps a folder out for good. What was stored from inside it stops showing, and `tabstop erase <id>` no longer reaches it, so erase what you want gone before you ignore. A turn elsewhere that involved the folder is removed (see [project attribution](#project-attribution)). There is no undo.
 
   ```console
   $ tabstop ignore ~/proj/other
   Tabstop · ignore · ~/proj/other
 
   kept out    for good, nothing new from it is stored
-  stored      what was stored stops showing, to delete it run tabstop erase <id> first
+  deleted     turns read since Tabstop 0.6 that name it
+  hidden      older ones, to delete one run tabstop erase <id> first
   undo        none
   ```
 
 - **Edits and test runs.** `tabstop check` and the proof line read the file edits and test runs Tabstop recorded from Claude Code. Only a path inside the project is stored, relative to it, and a path outside is stored as "outside" with no name. `tabstop forget` hides notes and leaves edits and test runs in place, while `tabstop erase <id>` removes the ones on the same transcript entry.
 - **Limit.** A session is told the names of your other installed projects and can run `tabstop` on them, so this is not a wall between projects.
+
+## Project attribution
+
+Tabstop files a note under the projects its turn worked in, which it finds from the files and folders in the turn's tool calls. A turn is your message and everything up to your next one.
+
+- **Ignored folders.** A turn that names an ignored folder anywhere, reaches one through a link, or tags a note with an ignored project is left out whole, with its text, notes and search entries. A name that starts with the folder's path counts too, so ignoring `~/proj/shop` also leaves out a turn that shows `~/proj/shop-docs`. Tabstop keeps only that a turn was left out.
+- **Folders that are off.** A project you did not turn on gets no notes from other projects' turns, and the turn is kept.
+- **Limit.** A path put together from variables while a command runs, and not recorded in the turn, is not seen. A link to an ignored folder that Tabstop has not been told about is not seen when only the link's path shows.
 
 ## How it runs git and reads transcripts
 

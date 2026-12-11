@@ -39,6 +39,17 @@ def type_word(note: Status) -> str:
 HOUSEKEEPING = ("rewritten", "changed-text", "session-mismatch")
 
 
+def older_line(notes: list[Status]) -> str:
+    """One sentence about notes filed before 0.6, which looked only at where a session started."""
+    count = sum(
+        "legacy" in n.labels and n.status == "standing" and n.type in TYPE_NAMES for n in notes
+    )
+    if not count:
+        return ""
+    many = f"{count} notes are" if count > 1 else "1 note is"
+    return f"{many} filed as before 0.6. See tabstop attribution preview."
+
+
 def standing(notes: list[Status], note_type: str, unique: bool = True) -> list[Status]:
     """Return a type's standing notes, oldest first, repeated text once (its newest) if `unique`."""
     kept = [n for n in notes if n.type == note_type and n.status == "standing"]
@@ -137,6 +148,7 @@ def note_data(note: Status, name: str) -> dict:
         "status": note.status,
         "from_init": from_init(note.text, note.session),
         "replacement_version": note.version,
+        "labels": list(note.labels),
     }
     return data
 

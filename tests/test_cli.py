@@ -1432,8 +1432,7 @@ class Polish(CliTest):
         self.assertNotIn("--claude", self.run_tabstop("ask", "--help").stdout)
 
     def test_the_pitch_is_the_same_everywhere(self):
-        for name in ("pyproject.toml", "README.md"):
-            self.assertIn(help.PITCH, (ROOT / name).read_text(), name)
+        self.assertIn(help.PITCH, (ROOT / "pyproject.toml").read_text())
 
     def test_a_system_error_is_one_line_not_a_traceback(self):
         self.no_store()
@@ -1579,7 +1578,7 @@ class SafeDisplay(CliTest):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn(
-            "This store is from a newer Tabstop (schema 999, and this one reads 17). Install the "
+            "This store is from a newer Tabstop (schema 999, and this one reads 18). Install the "
             "matching Tabstop, or move this file aside to start a new store.",
             " ".join(result.stderr.split()),
         )

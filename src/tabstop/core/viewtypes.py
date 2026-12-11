@@ -29,6 +29,7 @@ class Status:
     version: int = field(
         default=1, compare=False
     )  # 1 + the earlier notes it replaced, followed through accepted replacements
+    labels: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

@@ -113,7 +113,7 @@ class Semantics(Case):
         )
 
     @new
-    def test_first_seen_ignores_unauthorized_events(self):
+    def test_a_name_two_projects_share_files_a_note_under_neither(self):
         w, s1, s2 = "/work/w", "/w1/shop", "/w2/shop"
         self.raw_event(
             "early", "e-early", "/elsewhere", "early", at="2026-11-01T00:00:00+00:00", root=s1
@@ -123,11 +123,14 @@ class Semantics(Case):
         self.talk("wr", w, "tabstop[shop] decided: which shop", at=START + timedelta(days=4))
         self.read()
         self.scope_only(w, s1, s2)
-        note = next(s for s in self.view().statuses if s.text == "which shop")
+        self.assertNotIn("which shop", [s.text for s in self.view().statuses])
         self.assertEqual(
-            note.project,
-            self.project(s2),
-            "S1's only early event is excluded, so S1 was not yet seen and the name resolves to S2",
+            [
+                tuple(r)
+                for r in self.sql("SELECT kind, detail FROM problems WHERE kind LIKE 'tag-%'")
+            ],
+            [("tag-ambiguous", "shop")],
+            "two projects have the name, so the note is filed under neither",
         )
 
     @new
@@ -160,7 +163,8 @@ class ReductionApi(Equiv):
             "tabstop decided: Z, was: d00000000",
             uuids=["ph-a", "ph-r1", "ph-r2", "ph-r3", "ph-d"],
         )
-        self.talk("s2", a, "tabstop[nowhere] decided: other", uuids=["ph-a"])
+        self.talk("s2", a, "tabstop decided: twice", uuids=["ph-e"])
+        self.talk("s3", a, "tabstop decided: twice over", uuids=["ph-e"])
         self.read()
         self.sql(
             "INSERT INTO problems (session, event_ref, kind, detail, at) VALUES ('s1', 'ph-a', "
@@ -174,7 +178,7 @@ class ReductionApi(Equiv):
         self.assert_project_equal(self.project(a))
         kinds = [f.kind for f in self.oracle_view().findings if f.project == self.project(a)]
         self.assertTrue(
-            {"colliding-project", "unknown-project", "colliding-ref", "unknown-target", "conflict"}
+            {"colliding-project", "tag-unknown", "colliding-ref", "unknown-target", "conflict"}
             <= set(kinds),
             kinds,
         )

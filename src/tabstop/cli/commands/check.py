@@ -22,9 +22,13 @@ from tabstop.core.clock import at_stamp
 from tabstop.render.facts import proof_text
 from tabstop.render.prose import Doc, Fact, Point
 from tabstop.render.text import printable
-from tabstop.store import refs
+from tabstop.store import privacy, refs
 
 USAGE_ERROR = 2
+HELD = (
+    "The turn under way is not counted until it ends, because you ignore a folder and it may "
+    "come up."
+)
 
 
 def check(db, name: str, as_json: bool) -> None:
@@ -53,6 +57,7 @@ def check(db, name: str, as_json: bool) -> None:
         elif project and refs.has_project(db, project):
             outcome["found"] = proof.read(ctx.db, project)
             outcome["note"] = agentproof.disclose(ctx.db, project, outcome["found"])
+            outcome["held"] = privacy.holding(ctx.db, project)
             outcome["name"] = ctx.meta.names.get(project, project)
         elif target:
             seen = views.view(db, datetime.now(timezone.utc))
@@ -68,7 +73,7 @@ def check(db, name: str, as_json: bool) -> None:
     report(outcome, as_json)
 
 
-def print_check(name: str, found, note: str) -> None:
+def print_check(name: str, found, note: str, held: bool = False) -> None:
     """The check's screen: a header that is the answer, what to do when it needs you, then a hint.
 
     With nothing, or only docs, edited it is one sentence.
@@ -86,6 +91,7 @@ def print_check(name: str, found, note: str) -> None:
         doc.hint(
             f"To see it, run tabstop status {shlex.quote(shown)}.",
             *(["Edits made by subagents are not counted here."] if note else []),
+            *([HELD] if held else []),
         )
         emit.line(doc.render())
         return
@@ -104,7 +110,10 @@ def print_check(name: str, found, note: str) -> None:
     if needs:
         again = "Run the tests again" if found.state == "failed" else "Run the tests"
         doc.section("Needs you", [Point(f"{again} before saying the work is done.")], needs=True)
-    doc.hint(*(["Edits made by subagents are not counted here."] if note else []))
+    doc.hint(
+        *(["Edits made by subagents are not counted here."] if note else []),
+        *([HELD] if held else []),
+    )
     emit.line(doc.render())
 
 
@@ -146,6 +155,6 @@ def report(outcome: dict, as_json: bool) -> None:
     if as_json:
         show_json({"version": 1, "project": outcome["name"], **proof.as_json(found)})
     else:
-        print_check(outcome["name"], found, outcome["note"])
+        print_check(outcome["name"], found, outcome["note"], outcome.get("held", False))
     if proof.EXIT[found.state]:
         sys.exit(proof.EXIT[found.state])

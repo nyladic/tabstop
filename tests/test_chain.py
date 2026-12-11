@@ -253,7 +253,7 @@ class ReadOrder(ChainTest):
         self.assertEqual(self.canonical(self.db), self.canonical(self.fresh()))
         self.assertEqual(helpers.dump(self.db)["sources"], helpers.dump(self.fresh())["sources"])
 
-    def test_ignore_after_reading_diverges_only_in_hidden_rows(self):
+    def test_ignore_after_reading_leaves_what_ignoring_first_would(self):
         fake = self.session()
         fake.ai("tabstop decided: hidden one")
         other = self.session("o", cwd="/work/beta")
@@ -261,7 +261,7 @@ class ReadOrder(ChainTest):
         self.read()
         scope.ignore(self.db, "/work/alpha", NOW)
         self.read()
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM note_rows").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM note_rows").fetchone()[0], 1)
         db = connection.connect(self.dir / "ignored-first.db")
         self.addCleanup(db.close)
         scope.ignore(db, "/work/alpha", NOW)
@@ -667,14 +667,14 @@ class Ignored(ChainTest):
                 self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table
             )
 
-    def test_ignored_after_reading_rows_stay_but_do_not_show(self):
+    def test_ignored_after_reading_its_turns_are_deleted(self):
         fake = self.session()
         fake.typed("private words")
         fake.tool_edit()
         fake.ai("tabstop decided: private")
         self.read()
         scope.ignore(self.db, "/work/alpha", NOW)
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM event_rows").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM event_rows").fetchone()[0], 0)
         self.assertEqual(search.search(self.db, "private"), [])
         self.assertEqual(helpers.compute(self.db, NOW)[0], [])
         self.assertEqual(tabstop_view.active_projects(self.db), [])
@@ -716,6 +716,7 @@ class Ignored(ChainTest):
         fake.typed("private")
         fake.cwd = "/work/beta"
         fake.typed("visible")
+        fake.typed("under way")  # with a folder ignored, a turn counts once it has ended
         self.read()
         self.assertEqual(self.db.execute("SELECT project FROM sources").fetchone()["project"], BETA)
         self.assertEqual(

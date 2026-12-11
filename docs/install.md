@@ -4,17 +4,25 @@ The other ways to install Tabstop, what it needs, and what to do when the comman
 
 ## Needs
 
-Tabstop installs with [uv](https://docs.astral.sh/uv/), which needs git for the address below. Python 3.10 or newer and no packages. With uv you do not need Python first, because uv fetches it. The SQLite in your Python must include FTS5 and the JSON functions. The python.org, Homebrew, uv and distribution builds do.
+Tabstop installs from [PyPI](https://pypi.org/project/tabstop/) with [uv](https://docs.astral.sh/uv/). It needs git and Python 3.10 or newer, and no packages. With uv you do not need Python first, because uv fetches it. The SQLite in your Python must include FTS5 and the JSON functions. The python.org, Homebrew, uv and distribution builds do.
 
 ## With pipx
 
 Use pipx instead of uv if you prefer it.
 
 ```sh
-pipx install git+https://github.com/nyladic/tabstop
+pipx install tabstop
 ```
 
 Install with one of them only. Any hooks `tabstop install` writes name the Python of the copy that ran `tabstop install`.
+
+## From GitHub
+
+A copy installed from GitHub before Tabstop was on PyPI keeps working, and `tabstop update` updates it from there. To move to PyPI, run this.
+
+```sh
+uv tool install --force tabstop
+```
 
 ## As a Claude Code plugin
 

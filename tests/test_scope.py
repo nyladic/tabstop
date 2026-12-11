@@ -185,7 +185,7 @@ class Install(ScopeTest):
         self.assertIn("Tabstop is off", self.run_tabstop("search", "please").stdout)
 
     def test_ignore_still_wins_over_scope(self):
-        self.talk(self.shop, "s1", "alpha")
+        self.talk(self.shop, "s1", "alpha", "next")  # a turn counts once it has ended
         self.talk(self.other, "s2", "beta")
         old_global_install(self.env, self.dir)
         self.run_tabstop("ignore", str(self.other))

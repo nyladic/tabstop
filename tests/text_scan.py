@@ -31,6 +31,11 @@ MODEL_WORDS = ("run_claude", "ask_model", "model reply", "model's reply", "reply
 # Text columns that hold machine values: IDs, times, paths, hashes, enums and counters. They
 # are printed only as names or IDs, never as prose, and a new column must go in one of the lists.
 MACHINE_COLUMNS = {
+    "note_attribution": ("session", "event_ref", "state"),
+    "note_projects": ("session", "event_ref", "project", "provenance"),
+    "note_turns": ("session", "event_ref"),
+    "turn_evidence": ("session", "evidence_key", "kind", "project", "worktree_root"),
+    "attribution_turns": ("session", "start_project", "state"),
     "erased_messages": ("event_ref",),
     "project_links": ("link", "project"),
     "erased_notes": (

@@ -11,10 +11,12 @@ from tabstop.core.projects import (
     project_id,
 )
 from tabstop.core.slim import dataclass
+from tabstop.ingest import evidence
 from tabstop.ingest.transcript import Counts, OutOfTime, Scan, scan_claude
 
-from . import transactions
-from .ingest import record_problem, store_event, store_work
+from . import checkpoint, privacy, transactions
+from . import evidence as stored_evidence
+from .ingest import record_problem, store_event, store_work, unplace
 from .meta import TOOL, meta_value
 from .paths import owning_session, testruns_module
 from .scope import Admission, admission_holds, ignored_paths, note_skips, readable, scope_folders
@@ -56,6 +58,8 @@ class Prepared:
     scope_generation: int | None = None
     # every ref this batch could consult the erase list for: its events, their notes, its test calls
     refs: frozenset = frozenset()
+    evidence: "evidence.Batch | None" = None
+    ignored: int = 0  # privacy.stamp when the batch was read
 
 
 def batch_refs(scan, waiting_events=()) -> frozenset:
@@ -68,7 +72,9 @@ def batch_refs(scan, waiting_events=()) -> frozenset:
     refs = {event.ref for event in scan.events}
     for event in scan.events:
         if event.how == "reply":
-            refs.update(note.ref for note in parse_reply(event.text, event.ref)[0])
+            refs.update(
+                note.ref for note in parse_reply(event.text, event.ref, retain_malformed=True)[0]
+            )
     refs.update(call.event_ref for call in scan.calls)
     refs.update(waiting_events)
     refs.update(scan.runs.refs())
@@ -226,7 +232,13 @@ def prepare_batch(
     stat = path.stat()
     size, mtime = snap or (stat.st_size, stat.st_mtime_ns)
     row = db.execute("SELECT * FROM sources WHERE path = ?", (str(path),)).fetchone()
-    if row and unchanged(row, stat, (size, mtime), mode):
+    ignored, again = privacy.stamp(db), privacy.lifted(db, path.stem)
+    if (
+        row
+        and not again
+        and unchanged(row, stat, (size, mtime), mode)
+        and not state.get("complete")
+    ):
         return None
     generation = meta_value(db, "rebuild_generation")
     scope_generation = meta_value(db, "scope_generation")
@@ -241,8 +253,9 @@ def prepare_batch(
             digest, rewritten = check_prefix(
                 db, file, windows, path, row, stat, start, mode, state, deadline
             )
-            if rewritten:
-                start, root, here, turn, digest, counts = 0, "", "", 0, None, Counts()
+            if rewritten or again:
+                digest = None
+                start, root, here, turn, counts = resume_point(None)
         before = counts.copy()
         parked = db.execute(
             "SELECT ref, event_ref FROM pending_tests WHERE session = ?", (owning_session(path)[0],)
@@ -250,23 +263,56 @@ def prepare_batch(
         waiting = frozenset(r[0] for r in parked)
         if meta_value(db, "scope_generation") != scope_generation and not readable(db, path):
             return None
-        scan = scan_claude(
-            path,
-            start,
-            root,
-            turn,
-            locate,
-            here,
-            state.get("limit", BATCH_BYTES),
-            deadline,
-            counts,
-            size,
-            waiting,
+        previous, ended = (
+            (None, False)
+            if rewritten or again
+            else stored_evidence.previous_turn(db, path.stem, start)
         )
+        watch = privacy.exclusions(db) if ignored else None
+        limit = state.get("limit", BATCH_BYTES)
+
+        def capture(upto, limit=0, complete=False):
+            return evidence.scan(
+                file,
+                "claude",
+                start,
+                upto,
+                previous=previous,
+                ended=ended,
+                complete=complete,
+                limit=limit,
+                deadline=deadline,
+                watch=watch,
+            )
+
+        def lines(limit, upto, skip=()):
+            return scan_claude(
+                path,
+                start,
+                root,
+                turn,
+                locate,
+                here,
+                limit,
+                deadline,
+                counts,
+                upto,
+                waiting,
+                skip=skip,
+            )
+
+        complete = bool(state.get("complete"))
+        if watch is None:
+            scan = lines(limit, size)
+            captured = capture(scan.settled, complete=complete and not scan.more)
+        else:  # a turn is judged whole, before any of it is kept
+            captured = capture(size, limit, complete)
+            scan = lines(0, captured.end, captured.private())
+            scan.more = captured.more
         if scan.error:
             counts = before
         more = scan.more and not scan.error and scan.settled > start
-        folder = (row["folder"] if row and start else "") or scan.folder
+        folder = (row["folder"] if row and start else "") or scan.folder or captured.start_folder
         head_hex, verified_to, unverified, span = verification(
             file, scan, mode, row, rewritten, digest, start, stat, state, deadline
         )
@@ -288,6 +334,8 @@ def prepare_batch(
             span,
             scope_generation,
             batch_refs(scan, (r[1] for r in parked)),
+            captured,
+            ignored,
         )
 
 
@@ -323,6 +371,9 @@ def commit_batch(
         ) != prepared.generation:
             db.execute("ROLLBACK")
             return False
+        if privacy.stamp(db) != prepared.ignored:
+            db.execute("ROLLBACK")  # a folder was ignored meanwhile, so read again under that
+            return False
         if meta_value(db, "scope_generation") != prepared.scope_generation and not readable(
             db, path
         ):
@@ -333,6 +384,8 @@ def commit_batch(
         store_scan(db, path, prepared, now, deadline)
         save_source(db, path, prepared, row, now)
         db.execute("COMMIT")
+        if prepared.ignored:
+            checkpoint.settle(db)  # a turn taken back may owe the journal a clean-up
         return True
     except BaseException:
         transactions.rollback(db)
@@ -350,6 +403,9 @@ def store_scan(
         Scope(scope_folders(db)),
     )
     if prepared.rewritten:
+        for table in ("note_turns", "turn_evidence", "attribution_turns"):
+            db.execute(f"DELETE FROM {table} WHERE session = ?", (session,))  # their bytes moved
+        unplace(db, session, str(path))
         assert prepared.row is not None  # a rewrite is found by comparing with the saved row
         record_problem(
             db,
@@ -359,6 +415,7 @@ def store_scan(
             f"from the start",
             now.isoformat(),
         )
+    fresh = stored_evidence.new_events(db, session, scan.events)
     stamp = Stamp(db, len(scan.events) + len(scan.work))
     for number, event in enumerate(scan.events):
         if deadline is not None and number % 256 == 255 and time.monotonic() > deadline:
@@ -379,6 +436,11 @@ def store_scan(
             stamp,
             erased_parents(db, prepared.refs),
         )
+    if prepared.evidence is not None:
+        stored_evidence.store(
+            db, session, "claude", prepared.evidence, scan.events, prepared.folder, fresh
+        )
+        privacy.remember(db, session, bool(prepared.evidence.private()), prepared.start == 0)
     stamp.flush()
     note_skips(db, path, scope)
 

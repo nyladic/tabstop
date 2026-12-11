@@ -19,8 +19,10 @@ from tabstop.core.viewfindings import (
 from tabstop.core.viewnotes import (
     RETIRED_TYPES,
     apply_references,
+    associated_statuses,
     distinct_notes,
     file_notes,
+    note_homes,
     note_key,
     replacement_versions,
     status_item,
@@ -106,7 +108,15 @@ def view(db: sqlite3.Connection, now: datetime) -> View:  # noqa: ARG001 (every 
     )
     findings += _shared_ref_findings(rows, colliding_refs, destination)
     replaced_by, closed = apply_references(
-        rows, destination, unresolved, colliding_refs, states, erased, names, findings
+        rows,
+        destination,
+        unresolved,
+        colliding_refs,
+        states,
+        erased,
+        names,
+        findings,
+        homes=lambda row: note_homes(db, row, destination, roots, shut),
     )
 
     retired = frozenset(row["ref"] for row in rows if row["type"] in RETIRED_TYPES)
@@ -123,6 +133,11 @@ def view(db: sqlite3.Connection, now: datetime) -> View:  # noqa: ARG001 (every 
             retired,
         )
         for row in rows
+    ]
+    statuses = [
+        item
+        for row, status in zip(rows, statuses)
+        for item in associated_statuses(db, row, status, roots)
     ]
     authorized = _authorized_refs(db, statuses, colliding_refs)
     usable = {ref for ref in authorized if (states.get(ref) or ActionState()).visible}
@@ -218,24 +233,28 @@ def authorized_event(have: set[str]) -> str:
 
 def newest_authorized(db: sqlite3.Connection, scope) -> dict[str, str]:
     """Each project's newest time over the events the SNAPSHOT authorized: folders in
-    `allowed_folders`, and an init import its own note authorizes (`allowed_init`).
+    `allowed_folders`, and an init import its own note authorizes (`allowed_init`). A note counts
+    for each project it is filed under, whichever project's session it was written in.
 
     Only a connection with neither table (a unit fixture) is judged per folder, the old way; one
     table alone is used as it is.
     """
     have = snapshot_tables(db)
-    if have:
-        return {
-            row["project"]: row["last"]
-            for row in db.execute(
-                f"SELECT e.project, MAX(e.at) AS last FROM events e WHERE e.project != '' AND "
-                f"{authorized_event(have)} GROUP BY e.project"
-            )
-        }
-    admitted: dict[str, bool] = {}
+    filed = "FROM note_projects p JOIN events e ON e.session = p.session AND e.ref = p.event_ref"
     newest: dict[str, str] = {}
+    if have:
+        for row in db.execute(
+            f"SELECT e.project, MAX(e.at) AS last FROM events e WHERE e.project != '' AND "
+            f"{authorized_event(have)} GROUP BY e.project UNION ALL "
+            f"SELECT p.project, MAX(e.at) {filed} WHERE {authorized_event(have)} GROUP BY p.project"
+        ):
+            newest[row["project"]] = max(row["last"], newest.get(row["project"], ""))
+        return newest
+    admitted: dict[str, bool] = {}
     for row in db.execute(
-        "SELECT project, cwd, MAX(at) AS last FROM events WHERE project != '' GROUP BY project, cwd"
+        "SELECT project, cwd, MAX(at) AS last FROM events WHERE project != '' "
+        "GROUP BY project, cwd UNION ALL "
+        f"SELECT p.project, e.cwd, MAX(e.at) {filed} GROUP BY p.project, e.cwd"
     ):
         cwd = row["cwd"]
         if cwd not in admitted:
@@ -250,8 +269,8 @@ def active_projects(
 ) -> list[str]:
     """List projects, most recent first, leaving out temporary folders (unless asked for).
 
-    A project is listed when the snapshot authorized an event of it: the snapshot's verdict decides,
-    so scope, ignores and the filesystem are not looked at again.
+    A project is listed when the snapshot authorized an event of it, or a note filed under it: the
+    snapshot's verdict decides, so scope, ignores and the filesystem are not looked at again.
     """
     seen = seen or view(db, datetime.now(timezone.utc))
     newest = newest_authorized(db, scope_folders(db))
@@ -264,8 +283,8 @@ def active_projects(
 
 
 def not_shut_out(db: sqlite3.Connection, seen: View) -> set[str]:
-    """The projects of the snapshot with an event the snapshot authorized (ignored and out-of-scope
-    folders are not in it); no re-resolution.
+    """The projects of the snapshot with an event or a note the snapshot authorized (ignored and
+    out-of-scope folders are not in it); no re-resolution.
     """
     return {
         project for project in newest_authorized(db, scope_folders(db)) if project in seen.roots

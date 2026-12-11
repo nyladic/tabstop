@@ -36,6 +36,10 @@ LOGO = (
     "  </picture>\n"
     "</h1>"
 )
+WHY = (
+    "You come back to a project and can't remember where you stopped. Neither can your AI. "
+    "Tabstop remembers for both of you."
+)
 PITCH = (
     "Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions "
     "start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and "
@@ -70,12 +74,12 @@ class Name(unittest.TestCase):
                 Path.home() / ".local" / "share" / "tabstop" / "tabstop.db",
             )
 
-    def test_the_readme_opens_with_the_name_and_the_pitch(self):
+    def test_the_readme_opens_with_the_name_and_why_you_would_want_it(self):
         readme = (ROOT / "README.md").read_text()
         self.assertTrue(readme.startswith(LOGO + "\n"))  # the logo's alt text is the name
         lines = readme[len(LOGO) :].splitlines()
         text = [line for line in lines[:10] if line and not line.startswith(("[![", "!["))]
-        self.assertEqual(text[:2], [HEADLINE, PITCH])  # badges may sit between
+        self.assertEqual(text[:2], [HEADLINE, WHY])  # badges may sit between
 
     def test_a_blank_line_ends_the_logo_html_block(self):
         # GitHub keeps every line up to the next blank one inside an HTML block, so without it the

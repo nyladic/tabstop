@@ -57,11 +57,14 @@ def search_projects(db, roots: dict) -> set[str]:
         for project, root in roots.items()
         if project
         and not viewprojects.shut_out(root, ignored, scope, projects.snapshot_facts(db), db=db)
-        and db.execute(
-            "SELECT 1 FROM event_rows INDEXED BY events_first_seen WHERE hidden = 0 AND project = "
-            "? LIMIT 1",
-            (project,),
-        ).fetchone()
+        and (
+            db.execute(
+                "SELECT 1 FROM event_rows INDEXED BY events_first_seen WHERE hidden = 0 AND "
+                "project = ? LIMIT 1",
+                (project,),
+            ).fetchone()
+            or refs.newest_filed(db, project)
+        )
     }
 
 
