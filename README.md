@@ -9,23 +9,25 @@ Press Tab, see where you stopped.
 
 [![Tests](https://github.com/nyladic/tabstop/actions/workflows/test.yml/badge.svg)](https://github.com/nyladic/tabstop/actions/workflows/test.yml) [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Tabstop keeps track of where each of your projects stopped, and new Claude Code sessions start knowing it. It is for developers who use Claude Code and Codex, and it shows tests and commits with no model call. It is in alpha, and the context it adds to a Claude Code session uses that session's tokens.
+You come back to a project and can't remember where you stopped. Neither can your AI. Tabstop remembers for both of you.
 
-```sh
-uv tool install git+https://github.com/nyladic/tabstop
-```
+1. **You see it.** Run `tabstop` to see where each project stopped and what needs you.
+2. **Your AI knows it.** A new session starts with what was done, what you decided and your rules.
+3. **Nothing to write.** Your AI adds the notes as it works, and reading them needs no model call.
+
+It is for developers who use Claude Code and Codex. It is free, open source and in alpha. The context it adds to a Claude Code session uses that session's tokens.
 
 ![The tabstop command listing three demo projects, what stopped in each, and what needs you](docs/demo.gif)
 
 ## Install
 
-Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer. Other ways to install are in [docs/install.md](docs/install.md). After installing, run `tabstop --version` to see the version.
+Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer.
 
 ```sh
-uv tool install git+https://github.com/nyladic/tabstop
+uv tool install tabstop
 ```
 
-To use the Claude Code plugin, also run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop`. [docs/install.md](docs/install.md) says how the two fit together.
+You can use pipx instead. To add the Claude Code plugin too, run `claude plugin marketplace add nyladic/tabstop && claude plugin install tabstop@tabstop`. [docs/install.md](docs/install.md) covers both.
 
 ## First run
 
@@ -35,8 +37,8 @@ To use the Claude Code plugin, also run `claude plugin marketplace add nyladic/t
    tabstop install PROJECT-FOLDER
    ```
 
-2. Restart Claude Code. New sessions then get a start card, and hooks ask for `tabstop now: ...` and `tabstop decided: ...` notes.
-3. Work as usual, then run `tabstop` in any folder to see the screen above. Run `tabstop status NAME` for one project, and `tabstop add` to write a note by hand.
+2. Restart Claude Code and work as usual. It now ends replies with notes such as `tabstop now: ...` and `tabstop decided: ...`.
+3. When you come back, run `tabstop` in any folder. Run `tabstop status NAME` to see one project.
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
 
@@ -61,16 +63,10 @@ Nyladic Labs makes two tools.
 
 You are reading about Tabstop. The two work on their own.
 
-## Move to another machine
-
-Run `pip install 'tabstop[sync]'` on both machines. On the old one, run `tabstop export shop -o shop.tsb`. On the new one, inside a clone, run `tabstop install --here` and `tabstop import shop.tsb --project shop`.
-
-Your notes, rules and tasks move, and your conversations do not. So the new machine knows where you stopped, but not your recent messages. Imported rules wait until you run `tabstop accept`. The file is encrypted, but keep secrets out of your notes. See [export and import](docs/reference.md#export-and-import).
-
 ## Privacy
 
 1. Tabstop reads the conversations of the projects you turn it on for.
-2. It stores them in `~/.local/share/tabstop` on your computer. Conversation messages are stored whole. It masks keys it knows but is not a full secret scanner. A secret in an unusual form can still show.
+2. It stores them in `~/.local/share/tabstop` on your computer. Conversation messages are stored whole. It masks keys it knows but is not a full secret scanner. A secret in an unusual form can still show, so keep secrets out of your notes.
 3. Tabstop itself sends nothing. Hooks add your notes and recent messages to the Claude Code session. That goes wherever Claude Code sends it.
 4. Run `tabstop folders` to see where it is on. [docs/privacy.md](docs/privacy.md) lists every file it reads and writes.
 
@@ -87,8 +83,8 @@ Run `tabstop update`. It updates Tabstop and prints what changed.
 
 ## Docs
 
-1. [Reference](docs/reference.md) documents every command, and [all docs](docs/README.md) lists the rest.
-2. [Architecture](docs/architecture.md) shows how it works and how it is built, and [Design](docs/design.md) says why.
+1. [Reference](docs/reference.md) documents every command, and [all docs](docs/README.md) lists the rest. It also covers [moving to another machine](docs/reference.md#export-and-import).
+2. [Architecture](docs/architecture.md) shows how it works and how it is built.
 3. [Privacy](docs/privacy.md) covers what is read, stored and run, including git, and [Security](SECURITY.md) says how to report a problem.
 
 ## Help and license

@@ -14,8 +14,8 @@ Armor, other recipients and streaming are not supported. The whole file is held 
   run needs about 128 * 8 * 2**log_n bytes of memory, 256 MiB at the default write value of 18
   and 1 GiB at the default read cap of 20.
 
-ChaCha20-Poly1305 and HKDF come from the optional `cryptography` package (`pip install
-"tabstop[sync]"`), imported inside the functions, so importing tabstop never needs it. The
+ChaCha20-Poly1305 and HKDF come from the optional `cryptography` package (the
+`tabstop[sync]` extra), imported inside the functions, so importing tabstop never needs it. The
 passphrase is encoded as UTF-8 and used as is, as the age tool does. A passphrase shorter than
 MIN_PASSPHRASE is refused by the CLI layer and not here.
 """
@@ -43,7 +43,7 @@ _SCRYPT_LABEL = b"age-encryption.org/v1/scrypt"
 _CHUNK = 64 * 1024
 _TAG = 16
 _MAX_HEADER = 4096
-_HINT = 'the cryptography package is missing, install it with pip install "tabstop[sync]"'
+_HINT = 'the cryptography package is missing, install it with uv tool install "tabstop[sync]"'
 
 
 class AgeError(Exception):

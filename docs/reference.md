@@ -75,8 +75,8 @@ Tabstop keeps a record you can read yourself. The AI ends its replies with short
 Needs Python 3.10 or newer. There are no dependencies. Tabstop reads Claude Code history (and Codex history if you ask), and calls no model.
 
 ```sh
-uv tool install git+https://github.com/nyladic/tabstop   # or: pipx install git+https://github.com/nyladic/tabstop
-tabstop install ~/path/to/project                        # in your own terminal
+uv tool install tabstop                # or: pipx install tabstop
+tabstop install ~/path/to/project      # in your own terminal
 ```
 
 Then restart Claude Code.
@@ -585,7 +585,7 @@ Both commands work for an agent, so neither asks for a terminal. Only `todo remo
 
 ### export and import
 
-`tabstop export [project] [-o file]` writes one project's notes, rules, erases and to-do items to an encrypted file, and `tabstop import <file>` reads it on another machine. No network is used and no model is called. The file is an age file in passphrase mode. Install the optional extra first with `pip install 'tabstop[sync]'`, which adds the `cryptography` package for the keys and the cipher.
+`tabstop export [project] [-o file]` writes one project's notes, rules, erases and to-do items to an encrypted file, and `tabstop import <file>` reads it on another machine. No network is used and no model is called. The file is an age file in passphrase mode. Your notes, rules and tasks move, and your conversations do not. Install the optional extra on both machines first with `uv tool install 'tabstop[sync]'`, or `pipx inject tabstop cryptography` if you use pipx. It adds the `cryptography` package for the keys and the cipher.
 
 ```console
 $ tabstop export shop

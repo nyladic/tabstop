@@ -91,6 +91,35 @@ class Triggers(unittest.TestCase):
         self.assertIn("needs: tag", job("test-tag"))
         self.assertIn("needs: [tag, test-tag]", job("mark-failed"))
 
+    def test_only_a_tag_that_passed_its_tests_reaches_pypi(self):
+        self.assertIn("needs: [tag, test-tag]", job("build"))
+        self.assertIn("ref: v${{ needs.tag.outputs.version }}", job("build"))
+        self.assertIn("needs: build", job("publish"))
+        self.assertNotIn("\n    if:", job("build") + job("publish"))  # a failed need stops both
+
+    def test_the_job_that_publishes_runs_none_of_our_code_and_holds_no_token(self):
+        block = job("publish")
+        self.assertNotIn("run:", block)
+        self.assertNotIn("actions/checkout", block)
+        self.assertNotIn("secrets.", block)
+        self.assertIn("environment: pypi", block)
+        self.assertNotIn("id-token", job("build"))
+
+
+class PyPi(unittest.TestCase):
+    """The PyPI page cannot follow a link inside the repository, so it has its own short text."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_the_page_opens_like_the_readme_and_its_links_are_whole(self):
+        page = (self.ROOT / "PYPI.md").read_text()
+        self.assertIn('readme = "PYPI.md"', (self.ROOT / "pyproject.toml").read_text())
+        readme = (self.ROOT / "README.md").read_text()
+        self.assertIn(page.split("\n\n")[2], readme)
+        self.assertIn(page.split("\n\n")[3], readme)
+        for link in re.findall(r"\]\(([^)]+)\)", page):
+            self.assertRegex(link, r"^https://")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 include tabstop.py
-include README.md CHANGELOG.md CONTRIBUTING.md AGENTS.md SECURITY.md LICENSE NOTICE
+include README.md PYPI.md CHANGELOG.md CONTRIBUTING.md AGENTS.md SECURITY.md LICENSE NOTICE
 recursive-include docs *.md *.gif *.cast *.svg
 recursive-include scripts *.py
 recursive-include tests *.py

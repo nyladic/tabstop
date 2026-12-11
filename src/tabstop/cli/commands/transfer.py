@@ -88,7 +88,7 @@ def from_file(path: str) -> str:
 
 
 def missing() -> None:
-    fail("This needs the cryptography package", "Run pip install 'tabstop[sync]'.", code=1)
+    fail("This needs the cryptography package", "Run uv tool install 'tabstop[sync]'.", code=1)
 
 
 def output_path(options) -> str:
@@ -145,7 +145,7 @@ def export(db, options) -> None:
     try:
         age = cipher.get()
     except cipher.Unavailable:
-        fail("This install cannot encrypt a bundle", "Run pip install 'tabstop[sync]'.", code=1)
+        fail("This install cannot encrypt a bundle", "Run uv tool install 'tabstop[sync]'.", code=1)
     secret, generated = passphrase_for_export(options, age)
     path = output_path(options)
     where = target_of(db, options.project or "", "export")
@@ -223,7 +223,7 @@ def decode_file(options):
     try:
         age = cipher.get()
     except cipher.Unavailable:
-        fail("This install cannot open a bundle", "Run pip install 'tabstop[sync]'.", code=1)
+        fail("This install cannot open a bundle", "Run uv tool install 'tabstop[sync]'.", code=1)
     try:
         return bundle.decode(data, secret)
     except bundle.Refused:

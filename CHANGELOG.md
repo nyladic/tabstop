@@ -17,7 +17,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 ### Changed
 
 - `tabstop ignore <folder>` deletes every turn read since 0.6 that names the folder, whichever project it was in. Older ones from inside it stop showing, as before. While any folder is ignored, the turn under way counts only once it ends, and `tabstop check` says so. The reason is that a turn elsewhere could hold an ignored folder's text.
-- The README is shorter, and says that a move carries your notes, rules and tasks but not your recent messages. The reason is that it said the new machine's start card is the same, which the messages make untrue.
+- Tabstop installs from PyPI with `uv tool install tabstop`, and each release is published there once its tests pass on the tag. The reason is that the command for moving to another machine, `pip install 'tabstop[sync]'`, named a package that was not on PyPI, so it failed and anyone could have taken the name. It is now `uv tool install 'tabstop[sync]'`.
+- The README is shorter and opens with why you would want Tabstop. The reference says that a move carries your notes, rules and tasks but not your recent messages. The reason is that the README said the new machine's start card is the same, which the messages make untrue.
 
 ## [0.5.0] - 2026-12-09
 

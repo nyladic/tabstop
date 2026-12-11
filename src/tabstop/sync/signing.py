@@ -1,7 +1,7 @@
 """Ed25519 signatures and X25519 keys, from the optional `cryptography` package. It is imported when
 a key is made or checked and never before, so a hook and every other command stay free of it."""
 
-MESSAGE = "This needs the cryptography package. Run pip install 'tabstop[sync]'"
+MESSAGE = "This needs the cryptography package. Run uv tool install 'tabstop[sync]'"
 
 _held: dict = {}
 
