@@ -6,7 +6,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- A note is now filed under the project it was about. A project named in the note comes first, written as `tabstop now [shop]`, then the projects whose files the turn worked on, then the folder the session started in. A note about two projects shows in both under one ID, marked `cross-project`, and one filed by its start folder is marked `fallback`. A name Tabstop does not know is never guessed at, and the next prompt says so. The reason is that a session often works in another project's files, and its notes were lost under the wrong one.
+- A note is now filed under the project it was about. A project named in square brackets at the start of the note comes first, then the projects whose files the turn worked on, then the folder the session started in. A note about two projects shows in both under one ID, marked `cross-project`, and one filed by its start folder is marked `fallback`. A name Tabstop does not know is never guessed at, and the next prompt says so. The reason is that a session often works in another project's files, and its notes were lost under the wrong one.
 - `tabstop attribution preview` and `tabstop attribution apply <token>` file notes from before 0.6 the same way, from the conversations they came from. Nothing changes until you apply. The reason is that older notes stay where they were, and `tabstop status --all` counts them.
 - The store moves to schema 18, with five new tables for which turn and project a note belongs to. An older Tabstop cannot open it.
 
