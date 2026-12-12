@@ -4,6 +4,11 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A command no longer fails with "Tabstop could not open or write its store" when another Tabstop command closes the store while it is being opened. The reason is that SQLite removes the store's log files at that moment, and opening still tried to make them private.
+- Two uninstalls of one folder at once no longer fail when the other removes the status style file first. The reason is that the file was looked at, then removed as if it had to be there.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
