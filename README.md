@@ -21,6 +21,8 @@ It is for developers who use Claude Code and Codex. It is free, open source and 
 
 ## Install
 
+Three steps. Run `uv tool install tabstop`, then `tabstop install PROJECT-FOLDER`, then open a new Claude Code session in that folder. It works when the first line of the session comes from Tabstop.
+
 Needs [uv](https://docs.astral.sh/uv/) and git, and uv fetches Python 3.10 or newer.
 
 ```sh

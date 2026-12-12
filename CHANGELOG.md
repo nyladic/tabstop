@@ -4,6 +4,10 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- `tabstop install` ends with a check row that says what the first line of a new session will be about, and the README's Install section opens with the three steps. The reason is that a new user had no single sign that setup worked.
+
 ## [0.6.1] - 2026-12-12
 
 ### Fixed

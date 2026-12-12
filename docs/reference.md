@@ -95,6 +95,7 @@ reads       ~/proj, its subfolders and its git worktrees, including ones added l
 stores      the text of your conversations, on this computer only
             no model runs when you read it
 next        restart Claude Code, because open sessions are not affected
+check       a new session there starts with a line from Tabstop about proj
 ```
 
 What you turn on is a project, meaning a git repository (its worktrees count as it) or, for a folder in no repository, the folder itself. Install from a folder inside a repository and the whole repository is turned on, and the message says so, with `~/repo, its subfolders and its git worktrees, including ones added later, because ~/repo/app is inside that repository`, and with a `worktrees` row when it has any. Uninstalling removes that project.
