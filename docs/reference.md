@@ -169,6 +169,8 @@ Every command answers `--help`, and `tabstop help <command>` prints the same. A 
 
 - `tabstop`: your projects and where they stand, and `--all` adds test folders and projects with no notes. A project with no stopped note shows its last commit instead (asked of git with a one-second limit, and only for a folder you turned on that git finds a repository for, other than your home folder's own repository or one that holds it, and git runs with every repository and config environment variable removed, no pager and no signature check). A `needs you` fact and a `!` appear only for a project active in the last 7 days, while `status` and `check` still show an older project's unrun or failed tests as a `tests` row in the header. Tabstop's own note-format problems are shown by `status --all`, not here
 - `tabstop status [project]`: a short view of where one project stands, with up to 4 recent `now` notes, a line for what needs you and a line of counts. `--progress`, `--problems`, `--decisions`, `--rules`, `--commits` and `--tests` show the newest 5 of one kind, `--all` shows every row (and every row of the kinds you name), `--with-unclear` adds test runs with no result, and `--rich` with `--json` prints every item in full, as the other commands print it, not the short form a reader program reads
+- `tabstop board [--port N] [--all] [--json]` shows each change and its recorded gates. See [gate and board](#gate-and-board)
+- `tabstop gate PROJECT BRANCH GATE STATE --sha SHA [--link URL] [--note TEXT]` records evidence for one revision. See [gate and board](#gate-and-board)
 - `tabstop check [project]`: whether a passing test run came after the last edit, with exit 0, 1 or 2 (see [exit codes](#exit-codes))
 - `tabstop agents [project or id]`: what each agent run did today, with its recorded evidence, and `--since`, `--all`, `--everywhere`, `--id` and `--json` for more
 - `tabstop resume <id>`: where one agent run stopped and how to carry its work on, with the `agent-snapshot restore` command and a brief for a new agent, and `--json` for scripts. Its edits, commits and tests are in `tabstop agents <id>`
@@ -687,6 +689,31 @@ When the upgrade works, the upgraded copy prints the sections of its own changel
 
 Tabstop makes no network call here and imports no network library. The package manager does the downloading. Like `install`, `update` runs only when its input is a terminal.
 
+### Gate and board
+
+`tabstop gate PROJECT BRANCH GATE STATE --sha SHA [--link URL] [--note TEXT]` appends one result for a known project. It uses the same project names, paths and ambiguity rules as `todo`. Ignored folders and folders that are off are refused. It reads no transcripts and calls no model. Project identity is the resolved project ID. Branch identity is stored exactly. Notes and links are cleaned before storage and again for display.
+
+The gates appear in this order. They are `contract`, `red`, `green`, `review`, `risk`, `localci`, `stanch`, `ci`, `merged` and `released`. States are `waiting`, `running`, `pass`, `fail` and `skipped`. The risk gate accepts the first four states only. A risk pass means low risk and a risk fail means high risk that waits for the owner. Gate recording does not perform a merge or enforce those decisions. The commit sha is required. A non-HTTPS link, a destination changed by credential or path cleaning, or an invalid address is dropped with a message.
+
+`tabstop board [--port N] [--all]` listens only on 127.0.0.1, on port 8765 unless given another port. Port 0 chooses an available port. It prints only the full address with a fresh private token for that run. Keep that address private. Requests need both the token and an exact Host of 127.0.0.1 or localhost with that port. The page permits only GET at `/`, has no scripts or external resources and refreshes every 5 seconds. It sends headers that prevent caching, referrer disclosure and framing. Requests are never logged and the token is never stored. Ctrl-C stops it. A busy port gives a usage error that names `--port`.
+
+A change is a project and branch pair. The event with the greatest increasing ID chooses its current sha, regardless of clock time. Only events for that sha contribute gates. Each gate shows its event with the greatest ID, or not recorded. The latest merged or released gate event for that revision hides the change when it passed more than 7 days ago. `--all` includes those changes. A new sha on a reused branch shows again. The project's newest standing now note appears beside the change.
+
+The board opens the store read-only and runs no migration, catch-up or background reader. Each refresh takes a fresh guarded snapshot, so ignoring a folder or turning it off removes the row, and forgetting or erasing a now note removes that note. A missing store or a readable older store without gate events gives an empty board. A store that needs other upgrades asks for one plain tabstop command. A newer store is refused with the update command. Writable commands migrate gate evidence to schema 19 while preserving the existing data. Gate events are local only and never part of an export.
+
+#### Board JSON
+
+`tabstop board --json [--all]` prints one independent document with `board` equal to 1. It starts no server and leaves JSON contract 2 unchanged. Its fields are registered in `render/jsonfields.py`. The fixture in `tests/fixtures/board/board.json` freezes the shape. HTML and JSON use the same cleaned model.
+
+The root fields, in order, are `board`, `gates` and `changes`. `gates` lists all ten gate names in their display order. `changes` is sorted by the stored project ID, then the exact stored branch, ascending. Cleaning happens after ordering, so two branches whose displays mask to the same text remain separate rows.
+
+Each change has `project`, the display name, `branch`, `sha`, `now` and `gates`, in that order. Project, branch and sha are display text with credential masking, path cleaning and control removal. `now` is null when no standing now note remains, otherwise it has `id`, `text` and `at`. Its ID stays exact. Notes are ordered by timestamp, sequence and ID to choose the newest.
+
+Each gate has `gate`, `state`, `id`, `at`, `note` and `link`, in that order. `id` is its increasing integer event ID. Missing evidence has null for every field except `gate`. An empty note or dropped link is null. Timestamps are the stored ISO 8601 values with a UTC offset, and new gate events use UTC. Text and links are cleaned before either format is rendered, and HTML escapes all fields.
+
+Errors follow the ordinary command convention. They print prose on stderr, leave stdout empty and exit 2. Success exits 0. They are not contract 2 error documents.
+
+
 ## What it writes, and where
 
 - **Your Claude Code settings.** Three hooks (session start, prompt and stop), marked `# tabstop-hook`, go in `<folder>/.claude/settings.local.json` for each folder you install while the plugin is off, and none when the plugin is on or cannot be asked. `uninstall --global` removes the ones an older version put in `~/.claude/settings.json`. If `CLAUDE_CONFIG_DIR` is set, that folder is used instead of `~/.claude`. A folder's `.claude` or settings file that is a link leading outside the folder is refused, and nothing changes. A link that stays inside the folder, or one for `~/.claude/settings.json`, is written through. The path is resolved once and written exactly, so a link that appears there after the check is refused too. With `--status-style`, `outputStyle` goes in the same file and the style goes in `<folder>/.claude/output-styles/tabstop-status.md`.
@@ -698,7 +725,7 @@ It reads Claude Code's transcripts in `~/.claude/projects`, or `projects` inside
 
 ## Privacy
 
-Tabstop makes no network calls itself, and has no telemetry, sync or update check. It runs your own `git`. It calls no model itself, but its hooks add your notes and recent messages to the Claude Code session, which goes wherever Claude Code sends it. Messages are stored as typed, so a secret you pasted into a session is stored too. See [privacy.md](privacy.md).
+Tabstop makes no outbound network calls and has no telemetry or update check. Only `tabstop board` listens on a loopback port. It runs your own `git`. It calls no model itself, but its hooks add your notes and recent messages to the Claude Code session, which goes wherever Claude Code sends it. Messages are stored as typed, so a secret you pasted into a session is stored too. See [privacy.md](privacy.md).
 
 Tabstop copies the text of your conversations into its store so you can search it, but only from the projects you turned it on for. A session is told the names of your other projects and can run `tabstop status` or `tabstop search` on them, so don't treat Tabstop as a wall between projects.
 

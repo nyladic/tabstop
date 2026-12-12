@@ -339,6 +339,9 @@ class NoNetwork(unittest.TestCase):
                     names = [node.module or ""]
                 for name in names:
                     with self.subTest(file=path.name, name=name):
+                        board = ROOT / "src" / "tabstop" / "cli" / "commands" / "board.py"
+                        if path == board and name == "http.server":
+                            continue
                         self.assertNotIn(name.split(".")[0], self.LIBRARIES)
 
 

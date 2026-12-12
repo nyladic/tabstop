@@ -115,6 +115,22 @@ def notes(prefix: str, extra: str = "") -> str:
 
 
 DOCUMENTS = {
+    "board": """
+board count
+gates[] enum
+changes[].project prose:LABEL
+changes[].branch prose:LABEL
+changes[].sha prose:LABEL
+changes[].now.id id
+changes[].now.text prose
+changes[].now.at time
+changes[].gates[].gate enum
+changes[].gates[].state enum?
+changes[].gates[].id count?
+changes[].gates[].at time?
+changes[].gates[].note prose?
+changes[].gates[].link prose:LABEL?
+""",
     "overview": f"""
 version count
 projects[].project name

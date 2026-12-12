@@ -1,6 +1,6 @@
 """Table definitions and schema constants."""
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 # The oldest schema a read-only call can still answer from. 18 added the tables every view reads to
 # know which project a note is filed under.
 READABLE_FROM = 18
@@ -443,4 +443,14 @@ TODO_TABLES = (
     "text TEXT NOT NULL, who TEXT NOT NULL, added_at TEXT NOT NULL, touched_at TEXT NOT NULL, "
     "done_at TEXT)",
     "CREATE INDEX IF NOT EXISTS todos_project ON todos (project, done_at)",
+)
+
+
+# Local gate evidence survives rebuilds and is never part of a sync bundle.
+GATE_TABLES = (
+    "CREATE TABLE IF NOT EXISTS gate_events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "project TEXT NOT NULL, branch TEXT NOT NULL, gate TEXT NOT NULL, state TEXT NOT NULL, "
+    "sha TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', "
+    "at TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS gate_events_change ON gate_events (project, branch, id)",
 )

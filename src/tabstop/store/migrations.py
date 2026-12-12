@@ -27,6 +27,7 @@ from .schema import (
     EVENT_INDEXES,
     FIELD_TABLES,
     FIELDS,
+    GATE_TABLES,
     INDEXES_10,
     INDEXES_11,
     INSTALL_TABLES,
@@ -508,6 +509,7 @@ def run_steps(db: sqlite3.Connection, version: int) -> tuple[int, bool]:
         (16, upgrade_16),
         (17, upgrade_17),
         (18, upgrade_18),
+        (19, upgrade_19),
     )
     for until, step in later:
         if due(until):
@@ -902,3 +904,10 @@ def park_unchecked(db: sqlite3.Connection) -> None:
     except BaseException:
         transactions.rollback(db)
         raise
+
+
+def upgrade_19(db: sqlite3.Connection) -> None:
+    """Schema 18 to 19 adds local gate evidence, preserving every existing row."""
+    for statement in GATE_TABLES:
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 19")

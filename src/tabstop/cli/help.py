@@ -15,6 +15,7 @@ PITCH = (
 
 
 JSON_COMMANDS = (
+    "board",
     "status",
     "check",
     "search",
@@ -29,6 +30,19 @@ JSON_COMMANDS = (
 
 
 COMMANDS = {
+    "gate": (
+        "record a gate result for a commit",
+        "Record evidence for one project, branch and commit without reading transcripts or "
+        "calling a model. The required sha keeps old passes from appearing on a new revision.",
+        "tabstop gate shop feature green pass --sha abc123\n  "
+        'tabstop gate shop feature review fail --sha abc123 --note "Needs a fix"',
+    ),
+    "board": (
+        "show each change and its recorded gates",
+        "Serve a private read-only page on 127.0.0.1 that refreshes every 5 seconds until Ctrl-C. "
+        "Keep its address private, or use --json for one snapshot without a server.",
+        "tabstop board\n  tabstop board --port 9000\n  tabstop board --json --all",
+    ),
     "attribution": (
         "file older notes under the projects they were about",
         "Look at the conversations older notes came from, and show which projects each would be "
@@ -172,6 +186,8 @@ DOCS = "https://github.com/nyladic/tabstop/blob/main/docs/reference.md"
 
 # The reference section each command's help links to, when it is not named after the command.
 SECTIONS = {
+    "gate": "gate-and-board",
+    "board": "gate-and-board",
     "forget": "forget-unforget-erase",
     "unforget": "forget-unforget-erase",
     "erase": "forget-unforget-erase",
@@ -212,6 +228,7 @@ GUIDE = (
         [
             ("status", "one project's current work"),
             ("check", "were the tests run after the last edit"),
+            ("board", "each change and its recorded gates"),
             ("agents", "what each agent did, with its proof"),
             ("resume", "where an agent stopped, and how to carry on"),
             ("search", "find anything said"),
@@ -223,6 +240,7 @@ GUIDE = (
         [
             ("todo", "a small to-do list for a project"),
             ("add", "record a now, decided or rule note"),
+            ("gate", "record a gate result for a commit"),
         ],
     ),
     (

@@ -52,6 +52,7 @@ Run tabstop alone to see every project and where it stands, or tabstop <command>
 See where you stopped (no model call)
 status      one project's current work
 check       were the tests run after the last edit
+board       each change and its recorded gates
 agents      what each agent did, with its proof
 resume      where an agent stopped, and how to carry on
 search      find anything said
@@ -60,6 +61,7 @@ show        read the whole turn of a message
 Keep notes and a to-do list (no model call)
 todo        a small to-do list for a project
 add         record a now, decided or rule note
+gate        record a gate result for a commit
 
 Move a project to another machine (no network)
 export      write a project's notes to an encrypted file
