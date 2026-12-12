@@ -2,6 +2,13 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-12
+
+### Fixed
+
+- A command no longer fails with "Tabstop could not open or write its store" when another Tabstop command closes the store while it is being opened. The reason is that SQLite removes the store's log files at that moment, and opening still tried to make them private.
+- Two uninstalls of one folder at once no longer fail when the other removes the status style file first. The reason is that the file was looked at, then removed as if it had to be there.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
