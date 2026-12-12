@@ -611,7 +611,7 @@ class Install(InstallKit):
             line(
                 None,
                 "check",
-                "a new session there starts with a line from Tabstop about notes",
+                "a new session there starts with a line from Tabstop",
                 named=False,
             ),
         ]

@@ -588,7 +588,7 @@ class Welcome(Screen):
             "stores      the text of your conversations, on this computer only\n"
             "            no model runs when you read it\n"
             "next        restart Claude Code, because open sessions are not affected\n"
-            "check       a new session there starts with a line from Tabstop about shop\n"
+            "check       a new session there starts with a line from Tabstop\n"
         )
 
     def test_install_prints_it_with_this_machines_paths(self):

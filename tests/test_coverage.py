@@ -145,6 +145,7 @@ class Runs(CliTest):
         self.assertIn("could not ask Claude Code whether the Tabstop plugin is on", said)
         self.assertIn("tabstop install --hooks", said)
         self.assertIn(self.folder.name, said)
+        self.assertNotIn("starts with a line from Tabstop", said)  # no hooks ran, so no promise
 
     def test_the_hooks_flag_writes_them_without_asking(self):
         self.claude([entry()])  # the plugin is on, and the person asks for hooks anyway
