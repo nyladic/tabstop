@@ -8,8 +8,13 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 - `tabstop gate` records commit-specific gate evidence and `tabstop board` serves a private loopback page that refreshes every 5 seconds, with a matching `--json` snapshot. The reason is that following a feature's gates meant asking an agent for status repeatedly. Evidence stays local, old passes cannot carry over to a new revision, and each refresh respects current note and folder privacy.
 
+### Fixed
+
+- `tabstop board` no longer shows a late result for an older commit as the current revision, drops a client that sits idle after 5 seconds, and listens on port 8791 by default so it does not clash with Connect's 8765. `tabstop gate` no longer re-points a folder to another project or records an empty folder. The reason is that each of these could show or record the wrong thing without a sign.
+
 ### Changed
 
+- The store moves to schema 19, with one new table for gate results. An older Tabstop cannot open it.
 - `tabstop install` ends, when its hooks are known to run, with a check row saying a new session starts with a line from Tabstop, and the README's Install section opens with the three steps. The reason is that a new user had no single sign that setup worked.
 
 ## [0.6.1] - 2026-12-12
