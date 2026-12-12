@@ -10,7 +10,7 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `tabstop board` no longer shows a late result for an older commit as the current revision, drops a client that sits idle after 5 seconds, and listens on port 8791 by default so it does not clash with Connect's 8765. `tabstop gate` no longer re-points a folder to another project or records an empty folder. The reason is that each of these could show or record the wrong thing without a sign.
+- `tabstop board` picks the current revision from the newest event, so a rollback to an older commit shows that commit's latest result. A late result for another commit appears as a note and never as a current pass. It also drops a client that sits idle after 5 seconds, and listens on port 8791 by default so it does not clash with Connect's 8765. `tabstop gate` no longer re-points a folder to another project or records an empty folder. The reason is that each of these could show or record the wrong thing without a sign.
 
 ### Changed
 
