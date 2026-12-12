@@ -238,15 +238,53 @@ class BoardTest(Screen):
         self.assertEqual(change["gates"][8]["state"], None)
         self.assertEqual(change["gates"][2]["state"], "running")
 
-    def test_late_event_for_older_sha_is_not_current(self):
+    def test_newest_event_sha_is_current_and_other_sha_is_a_note(self):
         self.recorded(gate="review", sha=SHA)
         self.recorded(gate="green", sha="b" * 40, state="running")
         self.recorded(gate="ci", sha=SHA)
         change = self.data()["changes"][0]
-        self.assertEqual(change["sha"], "b" * 40)
+        self.assertEqual(change["sha"], SHA)
         states = {g["gate"]: g["state"] for g in change["gates"]}
-        self.assertEqual((states["green"], states["review"], states["ci"]), ("running", None, None))
+        self.assertEqual((states["green"], states["review"], states["ci"]), (None, "pass", "pass"))
+        self.assertEqual(change["late"][0]["sha"], "b" * 40)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM gate_events").fetchone()[0], 3)
+
+    def test_old_sha_event_before_current_started_is_not_a_note(self):
+        self.recorded(gate="review", sha=SHA)
+        self.recorded(gate="green", sha="b" * 40, state="running")
+        change = self.data()["changes"][0]
+        self.assertEqual(change["sha"], "b" * 40)
+        self.assertEqual(change["late"], [])
+
+    def test_rollback_makes_the_older_sha_current_with_its_fail(self):
+        self.recorded(gate="green", sha=SHA, state="fail")
+        self.recorded(gate="green", sha="b" * 40, state="pass")
+        self.recorded(gate="green", sha=SHA, state="fail")
+        change = self.data()["changes"][0]
+        self.assertEqual(change["sha"], SHA)
+        self.assertEqual(change["gates"][2]["state"], "fail")
+        self.assertEqual(change["gates"][2]["id"], 3)
+        self.assertEqual([item["sha"] for item in change["late"]], ["b" * 40])
+
+    def test_late_result_for_older_sha_is_a_note_not_a_current_pass(self):
+        self.recorded(gate="green", sha=SHA, state="pass")
+        self.recorded(gate="green", sha="b" * 40, state="running")
+        self.recorded(gate="review", sha=SHA, state="pass")
+        change = self.data()["changes"][0]
+        self.assertEqual(change["sha"], SHA)
+        self.assertEqual(change["gates"][3]["state"], "pass")
+        self.assertEqual(
+            change["late"], [{"sha": "b" * 40, "gate": "green", "state": "running", "id": 2}]
+        )
+
+    def test_late_note_appears_on_the_page(self):
+        self.recorded(gate="review", sha=SHA)
+        self.recorded(gate="green", sha="b" * 40, state="running")
+        self.recorded(gate="ci", sha=SHA, state="fail")
+        _, port, path = self.start()
+        body = self.get(port, path)[2]
+        self.assertIn("Later result for another revision", body)
+        self.assertIn("b" * 40, body)
 
     def test_idle_connection_does_not_freeze_the_board(self):
         self.recorded()

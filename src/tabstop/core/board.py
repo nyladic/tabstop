@@ -51,6 +51,7 @@ def model(db, now: datetime, with_all: bool) -> dict:
                 "sha": sha,
                 "now": now_note,
                 "gates": [gate_data(name, newest.get(name)) for name in gates.GATES],
+                "late": late_results(events, sha),
             }
         )
     return jsonfields.clean_document(
@@ -59,11 +60,23 @@ def model(db, now: datetime, with_all: bool) -> dict:
 
 
 def current_sha(events: list) -> str:
-    """The revision whose first event came last. Late events for an older sha never win it back."""
-    first: dict[str, int] = {}
+    """The sha of the newest event by id, so a branch rolled back to an older commit shows it."""
+    return max(events, key=lambda event: event["id"])["sha"]
+
+
+def late_results(events: list, sha: str) -> list:
+    """Other shas with an event newer than the current sha's first event, newest first.
+
+    They are shown as a note and never as a current gate result."""
+    start = min(event["id"] for event in events if event["sha"] == sha)
+    newest: dict[str, dict] = {}
     for event in events:
-        first.setdefault(event["sha"], event["id"])
-    return max(first, key=lambda sha: first[sha])
+        if event["sha"] != sha and event["id"] > start:
+            newest[event["sha"]] = event
+    return [
+        {"sha": event["sha"], "gate": event["gate"], "state": event["state"], "id": event["id"]}
+        for event in sorted(newest.values(), key=lambda event: -event["id"])
+    ]
 
 
 def gate_data(name: str, event) -> dict:

@@ -58,6 +58,16 @@ def page(model: dict) -> str:
                 escape(note["at"]),
                 "</small></p>",
             ]
+        for late in change["late"]:
+            parts += [
+                "<p>Later result for another revision: ",
+                escape(late["sha"]),
+                " · ",
+                escape(late["gate"]),
+                " ",
+                escape(late["state"]),
+                "</p>",
+            ]
         parts.append(
             '<table><thead><tr><th scope="col">Gate</th><th scope="col">State</th>'
             '<th scope="col">Evidence</th></tr></thead><tbody>'

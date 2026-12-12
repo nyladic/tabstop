@@ -130,6 +130,10 @@ changes[].gates[].id count?
 changes[].gates[].at time?
 changes[].gates[].note prose?
 changes[].gates[].link prose:LABEL?
+changes[].late[].sha prose:LABEL
+changes[].late[].gate enum
+changes[].late[].state enum
+changes[].late[].id count
 """,
     "overview": f"""
 version count
