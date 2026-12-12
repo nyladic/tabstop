@@ -41,9 +41,9 @@ def page(model: dict) -> str:
         parts.append("<p>No changes recorded.</p>")
     projects: dict[str, list] = {}
     for change in model["changes"]:
-        projects.setdefault(change["project"], []).append(change)
-    for project, changes in projects.items():
-        parts += ["<section><h2>", escape(project), "</h2>"]
+        projects.setdefault(change["project_id"], []).append(change)
+    for changes in projects.values():
+        parts += ["<section><h2>", escape(changes[0]["project"]), "</h2>"]
         note = next((c["now"] for c in changes if c["now"]), None)
         if note:
             parts += [

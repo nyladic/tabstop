@@ -119,6 +119,7 @@ DOCUMENTS = {
 board count
 gates[] enum
 changes[].project prose:LABEL
+changes[].project_id id
 changes[].branch prose:LABEL
 changes[].sha prose:LABEL
 changes[].now.id id

@@ -175,7 +175,10 @@ def add_board_arguments(subs: dict[str, Parser]) -> None:
     gate.add_argument("gate", help=f"the gate, one of {', '.join(gates.GATES)}")
     gate.add_argument(
         "state",
-        help=f"the result, one of {', '.join(gates.STATES[:-1])} or {gates.STATES[-1]}",
+        help=(
+            f"the result, one of {', '.join(gates.STATES[:-1])}, or "
+            f"{gates.STATES[-1]} for any gate except {gates.NO_SKIP}"
+        ),
     )
     gate.add_argument("--sha", required=True, help="the commit this evidence is for")
     gate.add_argument("--link", help="an HTTPS evidence address")

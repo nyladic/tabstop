@@ -47,6 +47,7 @@ def model(db, now: datetime, with_all: bool) -> dict:
         rows.append(
             {
                 "project": seen.names.get(project, project),
+                "project_id": project,
                 "branch": branch,
                 "sha": sha,
                 "now": now_note,

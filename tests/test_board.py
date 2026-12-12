@@ -526,7 +526,10 @@ class BoardTest(Screen):
 
         self.recorded()
         self.db.execute("UPDATE gate_events SET at = '2026-12-12T00:00:00+00:00'")
-        self.assertEqual(self.data(), json.loads((FIXTURES / "board.json").read_text()))
+        data = self.data()
+        for change in data["changes"]:  # the id follows the folder, so only its shape is fixed
+            self.assertRegex(change.pop("project_id"), r"^p[0-9a-f]+$")
+        self.assertEqual(data, json.loads((FIXTURES / "board.json").read_text()))
         self.assertIn("board", jsonfields.FIELDS)
 
     def test_gate_success_refusals_and_help_golden(self):
@@ -594,8 +597,8 @@ class BoardTest(Screen):
             "board": 1,
             "gates": ["red"],
             "changes": [
-                dict(base, project="demo", branch="one", now=note),
-                dict(base, project="demo", branch="two", now=note),
+                dict(base, project="demo", project_id="p1", branch="one", now=note),
+                dict(base, project="demo", project_id="p1", branch="two", now=note),
             ],
         }
         html = page_module.page(model)
@@ -607,11 +610,39 @@ class BoardTest(Screen):
         self.assertIn(core_clock.stamp(raw), html)
         self.assertEqual(html.count("Working"), 1)
 
+    def test_page_keeps_projects_that_clean_alike_apart(self):
+        from tabstop.render import board as page_module
+
+        gate = {"gate": "red", "state": None, "id": None, "at": None, "note": None, "link": None}
+
+        def change(pid, text):
+            now = {"id": pid, "text": text, "at": "2026-12-12T15:30:33+00:00"}
+            return {
+                "project": "same",
+                "project_id": pid,
+                "branch": "b",
+                "sha": "abc",
+                "now": now,
+                "late": [],
+                "gates": [gate],
+            }
+
+        model = {
+            "board": 1,
+            "gates": ["red"],
+            "changes": [change("p1", "First"), change("p2", "Second")],
+        }
+        html = page_module.page(model)
+        self.assertEqual(html.count("<h2>same</h2>"), 2)
+        self.assertIn("First", html)
+        self.assertIn("Second", html)
+
     def test_gate_help_describes_each_argument(self):
         text = self.run_tabstop("help", "gate").stdout
         for line in ("the project's name", "the branch name", "waiting, running, pass"):
             self.assertIn(line, text)
         self.assertIn("contract, red, green", text)
+        self.assertIn("skipped for any gate except risk", " ".join(text.split()))
 
     def test_json_keeps_exact_times(self):
         self.recorded()

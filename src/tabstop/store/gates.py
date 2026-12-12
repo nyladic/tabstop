@@ -17,6 +17,11 @@ GATES = (
     "released",
 )
 STATES = ("waiting", "running", "pass", "fail", "skipped")
+NO_SKIP = "risk"  # a risk check cannot be skipped
+
+
+def states_for(gate: str) -> tuple[str, ...]:
+    return STATES[:-1] if gate == NO_SKIP else STATES
 
 
 def record(
