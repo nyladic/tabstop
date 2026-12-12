@@ -70,9 +70,12 @@ def welcome(
     width: int = grid.MAX_WIDTH,
     extra: Sequence[tuple] = (),
     hooks_said: str | None = None,
+    check: bool = False,
 ) -> str:
     """Return what `tabstop install` prints. `hooks_said` is what was done to the settings file,
-    taken from the write itself, and None when nothing was done to it."""
+    taken from the write itself, and None when nothing was done to it. `check` is true only when
+    Tabstop's hooks or plugin are known to run, so the last row never promises a line that may not
+    come."""
     done = hooks_said if hooks_said is not None else f"hooks in {settings}"
     items = [
         *([("changed", done)] if done else []),
@@ -83,6 +86,7 @@ def welcome(
         ("", "no model runs when you read it"),
         *extra,
         ("next", "restart Claude Code, because open sessions are not affected"),
+        *([("check", "a new session there starts with a line from Tabstop")] if check else []),
     ]
     return grid.screen("install", [folder, "on"], items, "", width, style)
 
@@ -256,6 +260,7 @@ def install(  # noqa: PLR0912, PLR0915 - one linear walk over the settings, spli
         screen_width(),
         [*([] if codex_too else codex_items(codex)), *([STYLE_ROW] if status_style else [])],
         hooks_said=hooks_said,
+        check=by_plugin or (wrote and not unknown),
     )
     lines = screen.split("\n")
     hint = ""

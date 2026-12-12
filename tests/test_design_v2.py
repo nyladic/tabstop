@@ -608,6 +608,12 @@ class Install(InstallKit):
                 "restart Claude Code, because open sessions are not affected",
                 named=False,
             ),
+            line(
+                None,
+                "check",
+                "a new session there starts with a line from Tabstop",
+                named=False,
+            ),
         ]
         want = blocks(
             [header("install", "~/proj/notes", "on")],
