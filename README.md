@@ -40,7 +40,7 @@ You can use pipx instead. To add the Claude Code plugin too, run `claude plugin 
    ```
 
 2. Restart Claude Code and work as usual. It now ends replies with notes such as `tabstop now: ...` and `tabstop decided: ...`.
-3. When you come back, run `tabstop` in any folder. Run `tabstop status NAME` to see one project.
+3. When you come back, run `tabstop` in any folder. Run `tabstop status NAME` to see one project. Run `tabstop board` for a page that follows each change through its gates, which tools record with `tabstop gate`.
 
 ![tabstop status shop, showing where it stopped, what was decided and what needs you](docs/demo-status.gif)
 

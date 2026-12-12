@@ -25,6 +25,7 @@ TEXT_COLUMNS = {
     "project_paths": ("project",),
     "todos": ("text",),
     "peer_notes": ("text", "named", "target"),
+    "gate_events": ("link", "note"),
 }
 FLAG_ACTIONS = {"store_true", "store_false", "version", "count", "help"}
 MODEL_WORDS = ("run_claude", "ask_model", "model reply", "model's reply", "reply_points")
@@ -38,6 +39,7 @@ MACHINE_COLUMNS = {
     "attribution_turns": ("session", "start_project", "state"),
     "erased_messages": ("event_ref",),
     "project_links": ("link", "project"),
+    "gate_events": ("project", "branch", "gate", "state", "sha", "at"),
     "erased_notes": (
         "key",
         "ref",

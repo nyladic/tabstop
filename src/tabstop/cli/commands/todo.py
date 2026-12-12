@@ -71,12 +71,13 @@ def named_project(db, seen, name: str, command: str = "todo") -> tuple[str, str]
     from tabstop.cli.commands.folders import settle
 
     project, matches = views.resolve(db, seen, name)
+    flag = "" if command == "gate" else "--project"
     if matches:
-        ambiguous(command, name, matches, flag="--project")
+        ambiguous(command, name, matches, flag=flag)
     named = dict(views.visible_roots(db, seen))
     project, found, same = settle(db, named, name, project)
     if same:
-        ambiguous(command, name, same, flag="--project")
+        ambiguous(command, name, same, flag=flag)
     root = found["folder"] if found else seen.roots.get(project, "")
     if not project and not found:
         unknown_project(name, views.did_you_mean(db, seen, name), command=command)

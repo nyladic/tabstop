@@ -203,6 +203,9 @@
     },
     "attribution_turns": {
       "class": "L"
+    },
+    "gate_events": {
+      "class": "L"
     }
   }
 }

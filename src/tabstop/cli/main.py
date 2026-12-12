@@ -162,9 +162,28 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
     add_reading_arguments(subs)
     add_action_arguments(subs)
     add_todo_arguments(subs)
+    add_board_arguments(subs)
     add_transfer_arguments(subs)
     add_attribution_arguments(subs)
     return parser, subs
+
+
+def add_board_arguments(subs: dict[str, Parser]) -> None:
+    gate = subs["gate"]
+    for name in ("project", "branch", "gate", "state"):
+        gate.add_argument(name)
+    gate.add_argument("--sha", required=True, help="the commit this evidence is for")
+    gate.add_argument("--link", help="an HTTPS evidence address")
+    gate.add_argument("--note", help="a short note about the result")
+    subs["board"].add_argument(
+        "--port", type=int, default=8791, help="the loopback port, by default 8791"
+    )
+    subs["board"].add_argument(
+        "--all",
+        action="store_true",
+        dest="all_changes",
+        help="also show revisions completed more than 7 days ago",
+    )
 
 
 def add_attribution_arguments(subs: dict[str, Parser]) -> None:
@@ -494,7 +513,19 @@ def guarded(command: str, options) -> bool:
 
 def dispatch(command: str, options, as_json: bool) -> None:
     """Run one command. Each command's module loads only when it is used."""
-    if command in ("install", "uninstall"):
+    if command == "board":
+        from tabstop.cli.commands.board import board
+
+        board(options, as_json)
+    elif command == "gate":
+        from tabstop.cli.commands.gate import gate
+
+        db = connection.connect()
+        try:
+            gate(db, options)
+        finally:
+            db.close()
+    elif command in ("install", "uninstall"):
         from tabstop.cli.commands.install import switch
 
         switch(command, options)

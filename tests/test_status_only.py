@@ -21,7 +21,7 @@ from test_cli import ROOT, CliTest
 REMOVED = ("done", "reopen", "review", "watch", "report", "standup", "ask", "init")
 KEPT = (
     "status check agents resume search show whats-new install uninstall folders ignore forget "
-    "unforget erase todo add update export import rules accept attribution"
+    "unforget erase todo gate board add update export import rules accept attribution"
 ).split()
 OLD_LINES = (
     "tabstop todo: Wire the zebra exporter.",

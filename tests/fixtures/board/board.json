@@ -1,0 +1,106 @@
+{
+  "board": 1,
+  "gates": [
+    "contract",
+    "red",
+    "green",
+    "review",
+    "risk",
+    "localci",
+    "stanch",
+    "ci",
+    "merged",
+    "released"
+  ],
+  "changes": [
+    {
+      "project": "shop",
+      "branch": "feature",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "now": null,
+      "gates": [
+        {
+          "gate": "contract",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "red",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "green",
+          "state": "pass",
+          "id": 1,
+          "at": "2026-12-12T00:00:00+00:00",
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "review",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "risk",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "localci",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "stanch",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "ci",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "merged",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        },
+        {
+          "gate": "released",
+          "state": null,
+          "id": null,
+          "at": null,
+          "note": null,
+          "link": null
+        }
+      ],
+      "late": []
+    }
+  ]
+}

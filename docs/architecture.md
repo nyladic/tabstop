@@ -139,7 +139,7 @@ Tabstop's rule is that it stores nothing until you say so, and then only what yo
 
   Every query that produces rows or counts joins against that table, so a row from outside the project cannot be shown, counted, or used to answer an "is there anything here" question. Before output is emitted, the snapshot rechecks the generation counters and discards the result if you ran `ignore`, `erase` or `forget` meanwhile. Code that would resolve a folder without a store connection inside a snapshot raises instead of guessing.
 
-- **No network.** Tabstop's code imports no network library, and it has no telemetry, update check or sync of its own. It runs your `git`.
+- **No outbound network.** Only the board imports the HTTP server to listen on 127.0.0.1. Serving and refreshing use no outbound connection or DNS lookup. Tabstop has no telemetry or update check. It runs your `git`.
 
 - **No model call.** No command calls a model, and the hooks never do. They do add your notes and recent messages to the Claude Code session, which Claude Code sends wherever it is configured to. The assistant that writes the note lines is the session you were already running.
 
@@ -151,7 +151,7 @@ Tabstop's rule is that it stores nothing until you say so, and then only what yo
 
 The store is one SQLite file, by default `tabstop.db` in `~/.local/share/tabstop` (or the path in `TABSTOP_DB`). It runs in WAL mode, with `secure_delete` on and owner-only file modes, which are 0600 for the files and 0700 for the default folder. A folder named by `TABSTOP_DB` that already exists keeps its own permissions (`store/connection.py`). A `-wal` and `-shm` file sit next to it, plus a `.reader.lock` file so only one background reader runs.
 
-The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_18`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
+The schema version is kept in `PRAGMA user_version`. `store/migrations.py` holds numbered functions (`upgrade_5` ... `upgrade_19`). All the steps a store needs run in one transaction, and each sets the new version at its end. Opening a database newer than the code refuses to run rather than guess.
 
 An older one is upgraded in place, and your messages and notes stay. Each migration checks what already exists before it changes anything, so a run interrupted halfway can be repeated. The upgrade runs in whichever hook opens the store first, so a step whose work grows with your history only leaves a mark. Schema 14 adds its columns and the `relist_14` mark, and the readers that read the whole history (the background reader, and `tabstop agents` and `check`) list the subagent files it owes a read from their first byte, 64 sessions per committed batch, carrying on from the last batch after a kill.
 

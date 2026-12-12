@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from tabstop.core.notes import parse_reply
 from tabstop.store import actions, ingest, migrations
 from tabstop.store.connection import connect
+from tabstop.store.schema import SCHEMA_VERSION
 
 # T06-06-C01 specifies legacy routing using the old authorized filing rules.
 CASES = (
@@ -38,7 +39,10 @@ class Schema18(unittest.TestCase):
         self.db = sqlite3.connect(":memory:", isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.addCleanup(self.db.close)
-        with mock.patch.object(migrations, "upgrade_18", lambda _db: None, create=True):
+        with (
+            mock.patch.object(migrations, "upgrade_18", lambda _db: None),
+            mock.patch.object(migrations, "upgrade_19", lambda _db: None),
+        ):
             migrations.run_steps(self.db, 0)
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 17)
         self.db.execute(
@@ -192,10 +196,10 @@ class Schema18(unittest.TestCase):
         self.db.execute("INSERT INTO actions (ref, at, action) VALUES ('n1', '', 'forget')")
         before = list(self.db.iterdump())
         self.db.execute("BEGIN")
-        self.assertEqual(migrations.run_steps(self.db, 17), (18, False))
+        self.assertEqual(migrations.run_steps(self.db, 17), (SCHEMA_VERSION, False))
         self.db.execute("COMMIT")
         after = list(self.db.iterdump())
-        self.assertEqual(migrations.run_steps(self.db, 18), (18, False))
+        self.assertEqual(migrations.run_steps(self.db, SCHEMA_VERSION), (SCHEMA_VERSION, False))
         self.assertEqual(list(self.db.iterdump()), after)
         self.assertEqual(
             [line for line in before if line.startswith('INSERT INTO "actions"')],
@@ -221,10 +225,10 @@ class Schema18(unittest.TestCase):
         self.db.execute("ROLLBACK")
         self.assertEqual(list(self.db.iterdump()), before)
 
-    def test_fresh_connection_uses_schema18(self):
+    def test_fresh_connection_includes_schema18(self):
         db = connect(self.root / "fresh.db")
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 18)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
         for table in (
             "note_attribution",
             "note_projects",

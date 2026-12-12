@@ -213,7 +213,7 @@ class NewerStore(CliTest):
         said = " ".join(" ".join(lines[:-1]).split())
         self.assertEqual(
             said,
-            "This store is from a newer Tabstop (schema 99, and this one reads 18). "
+            "This store is from a newer Tabstop (schema 99, and this one reads 19). "
             "Install the matching Tabstop, or move this file aside to start a new store.",
         )
 
