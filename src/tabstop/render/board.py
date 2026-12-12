@@ -2,6 +2,8 @@
 
 from html import escape
 
+from tabstop.core.clock import stamp
+
 # CSS and the CSP are protocol text, assembled without prose punctuation.
 STYLE = "".join(
     (
@@ -37,62 +39,65 @@ def page(model: dict) -> str:
     ]
     if not model["changes"]:
         parts.append("<p>No changes recorded.</p>")
+    projects: dict[str, list] = {}
     for change in model["changes"]:
-        parts += [
-            "<section><h2>",
-            escape(change["project"]),
-            "</h2><p>",
-            escape(change["branch"]),
-            " · ",
-            escape(change["sha"]),
-            "</p>",
-        ]
-        if change["now"]:
-            note = change["now"]
+        projects.setdefault(change["project_id"], []).append(change)
+    for changes in projects.values():
+        parts += ["<section><h2>", escape(changes[0]["project"]), "</h2>"]
+        note = next((c["now"] for c in changes if c["now"]), None)
+        if note:
             parts += [
                 "<p>",
                 escape(note["text"]),
                 "<small>",
                 escape(note["id"]),
                 " · ",
-                escape(note["at"]),
+                escape(stamp(note["at"])),
                 "</small></p>",
             ]
-        for late in change["late"]:
-            parts += [
-                "<p>Later result for another revision ",
-                escape(late["sha"]),
-                " · ",
-                escape(late["gate"]),
-                " ",
-                escape(late["state"]),
-                "</p>",
-            ]
-        parts.append(
-            '<table><thead><tr><th scope="col">Gate</th><th scope="col">State</th>'
-            '<th scope="col">Evidence</th></tr></thead><tbody>'
-        )
-        for gate in change["gates"]:
-            state = gate["state"] or "not recorded"
-            parts += [
-                '<tr><th scope="row">',
-                escape(gate["gate"]),
-                '</th><td class="',
-                escape(state, quote=True),
-                '">',
-                escape(state),
-                "</td><td>",
-            ]
-            if gate["note"]:
-                parts.append(escape(gate["note"]))
-            if gate["link"]:
-                parts += [
-                    ' <a rel="noreferrer" href="',
-                    escape(gate["link"], quote=True),
-                    '">Evidence link</a>',
-                ]
-            if gate["at"]:
-                parts += ["<small>", escape(gate["at"]), "</small>"]
-            parts.append("</td></tr>")
-        parts.append("</tbody></table></section>")
+        for change in changes:
+            parts += change_parts(change)
+        parts.append("</section>")
     return "".join(parts) + "</body></html>"
+
+
+def change_parts(change: dict) -> list[str]:
+    parts = ["<h3>", escape(change["branch"]), " · ", escape(change["sha"]), "</h3>"]
+    for late in change["late"]:
+        parts += [
+            "<p>Later result for another revision ",
+            escape(late["sha"]),
+            " · ",
+            escape(late["gate"]),
+            " ",
+            escape(late["state"]),
+            "</p>",
+        ]
+    parts.append(
+        '<table><thead><tr><th scope="col">Gate</th><th scope="col">State</th>'
+        '<th scope="col">Evidence</th></tr></thead><tbody>'
+    )
+    for gate in change["gates"]:
+        state = gate["state"] or "not recorded"
+        parts += [
+            '<tr><th scope="row">',
+            escape(gate["gate"]),
+            '</th><td class="',
+            escape(state, quote=True),
+            '">',
+            escape(state),
+            "</td><td>",
+        ]
+        if gate["note"]:
+            parts.append(escape(gate["note"]))
+        if gate["link"]:
+            parts += [
+                ' <a rel="noreferrer" href="',
+                escape(gate["link"], quote=True),
+                '">Evidence link</a>',
+            ]
+        if gate["at"]:
+            parts += ["<small>", escape(stamp(gate["at"])), "</small>"]
+        parts.append("</td></tr>")
+    parts.append("</tbody></table>")
+    return parts

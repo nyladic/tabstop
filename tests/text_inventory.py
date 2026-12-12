@@ -141,6 +141,33 @@ SOURCES = {
             }
         ),
     ),
+    ("argument", "branch"): Source(
+        "LABEL",
+        "the user's own argument, echoed only through textclean",
+        frozenset(
+            {
+                "cli/main.py",
+            }
+        ),
+    ),
+    ("argument", "gate"): Source(
+        "LABEL",
+        "the user's own argument, echoed only through textclean",
+        frozenset(
+            {
+                "cli/main.py",
+            }
+        ),
+    ),
+    ("argument", "state"): Source(
+        "LABEL",
+        "the user's own argument, echoed only through textclean",
+        frozenset(
+            {
+                "cli/main.py",
+            }
+        ),
+    ),
     ("argument", "question"): Source(
         "LABEL",
         "the user's own argument, echoed only through printable",

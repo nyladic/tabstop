@@ -12,7 +12,7 @@ from tabstop.store import gates
 def gate(db, options) -> None:
     if options.gate not in gates.GATES:
         fail("That gate is not known", f"Choose from {', '.join(gates.GATES)}.")
-    states = gates.STATES[:-1] if options.gate == "risk" else gates.STATES
+    states = gates.states_for(options.gate)
     if options.state not in states:
         fail("That gate state is not known", f"Choose from {', '.join(states)}.")
     if not options.sha.strip():
