@@ -60,7 +60,7 @@ def page(model: dict) -> str:
             ]
         for late in change["late"]:
             parts += [
-                "<p>Later result for another revision: ",
+                "<p>Later result for another revision ",
                 escape(late["sha"]),
                 " · ",
                 escape(late["gate"]),
