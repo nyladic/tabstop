@@ -4,6 +4,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-12
+
 ### Fixed
 
 - A command no longer fails with "Tabstop could not open or write its store" when another Tabstop command closes the store while it is being opened. The reason is that SQLite removes the store's log files at that moment, and opening still tried to make them private.
