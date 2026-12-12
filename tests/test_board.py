@@ -582,6 +582,41 @@ class BoardTest(Screen):
         self.recorded(gate="released")
         self.assertEqual(len(self.data()["changes"]), 1)
 
+    def test_page_groups_changes_by_project_with_friendly_times(self):
+        from tabstop.core import clock as core_clock
+        from tabstop.render import board as page_module
+
+        raw = "2026-12-12T15:30:33.965461+00:00"
+        gate = {"gate": "red", "state": "pass", "id": 1, "at": raw, "note": "n", "link": None}
+        base = {"sha": "a1b2c3d", "late": [], "gates": [gate]}
+        note = {"id": "n1", "text": "Working", "at": raw}
+        model = {
+            "board": 1,
+            "gates": ["red"],
+            "changes": [
+                dict(base, project="demo", branch="one", now=note),
+                dict(base, project="demo", branch="two", now=note),
+            ],
+        }
+        html = page_module.page(model)
+        self.assertEqual(html.count("<h2>demo</h2>"), 1)
+        self.assertEqual(html.count("<h3>"), 2)
+        self.assertIn("<h3>one · a1b2c3d</h3>", html)
+        self.assertNotIn(raw, html)
+        self.assertNotIn("965461", html)
+        self.assertIn(core_clock.stamp(raw), html)
+        self.assertEqual(html.count("Working"), 1)
+
+    def test_gate_help_describes_each_argument(self):
+        text = self.run_tabstop("help", "gate").stdout
+        for line in ("the project's name", "the branch name", "waiting, running, pass"):
+            self.assertIn(line, text)
+        self.assertIn("contract, red, green", text)
+
+    def test_json_keeps_exact_times(self):
+        self.recorded()
+        self.assertRegex(self.data()["changes"][0]["gates"][2]["at"], r"T\d\d:\d\d:\d\d\.\d+")
+
     def test_documentation_and_local_sync_class(self):
         for name in ("README.md", "docs/reference.md", "CHANGELOG.md"):
             content = (ROOT / name).read_text()

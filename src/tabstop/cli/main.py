@@ -37,7 +37,7 @@ from tabstop.hooks.prompt import prompt
 from tabstop.hooks.session import hook
 from tabstop.ingest import reader
 from tabstop.render import text
-from tabstop.store import connection, errors, scope
+from tabstop.store import connection, errors, gates, scope
 from tabstop.store import reader as store_reader
 
 
@@ -170,8 +170,13 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
 
 def add_board_arguments(subs: dict[str, Parser]) -> None:
     gate = subs["gate"]
-    for name in ("project", "branch", "gate", "state"):
-        gate.add_argument(name)
+    gate.add_argument("project", help="the project's name")
+    gate.add_argument("branch", help="the branch name")
+    gate.add_argument("gate", help=f"the gate, one of {', '.join(gates.GATES)}")
+    gate.add_argument(
+        "state",
+        help=f"the result, one of {', '.join(gates.STATES[:-1])} or {gates.STATES[-1]}",
+    )
     gate.add_argument("--sha", required=True, help="the commit this evidence is for")
     gate.add_argument("--link", help="an HTTPS evidence address")
     gate.add_argument("--note", help="a short note about the result")

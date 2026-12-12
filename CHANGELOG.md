@@ -8,6 +8,10 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 - `tabstop gate` records commit-specific gate evidence and `tabstop board` serves a private loopback page that refreshes every 5 seconds, with a matching `--json` snapshot. The reason is that following a feature's gates meant asking an agent for status repeatedly. Evidence stays local, old passes cannot carry over to a new revision, and each refresh respects current note and folder privacy.
 
+### Changed
+
+- The `tabstop board` page shows times the way other screens do, groups changes under one heading per project with each branch and short sha below it, and `tabstop gate --help` now describes the project, branch, gate and state arguments. The reason is that raw ISO times and repeated project headings made the page hard to read. The `--json` output keeps exact times.
+
 ### Fixed
 
 - `tabstop board` picks the current revision from the newest event, so a rollback to an older commit shows that commit's latest result. A late result for another commit appears as a note and never as a current pass. It also drops a client that sits idle after 5 seconds, and listens on port 8791 by default so it does not clash with Connect's 8765. `tabstop gate` no longer re-points a folder to another project or records an empty folder. The reason is that each of these could show or record the wrong thing without a sign.
