@@ -63,6 +63,8 @@ class LoopbackServer(HTTPServer):
 
 def make_server(port: int, token: str, read) -> HTTPServer:
     class Handler(BaseHTTPRequestHandler):
+        timeout = 5  # an idle or slow client cannot hold the single-threaded server
+
         def log_message(self, _format, *args):
             pass  # neither the token nor any note goes to a request log
 

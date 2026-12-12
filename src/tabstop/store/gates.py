@@ -33,9 +33,11 @@ def record(
 ) -> int:
     """Record evidence inside the caller's authorized write transaction."""
     with writing(db):
-        db.execute(
-            "INSERT OR REPLACE INTO project_paths (path, project) VALUES (?, ?)", (root, project)
-        )
+        if root:
+            db.execute(
+                "INSERT OR IGNORE INTO project_paths (path, project) VALUES (?, ?)",
+                (root, project),
+            )
         row = db.execute(
             "INSERT INTO gate_events (project, branch, gate, state, sha, link, note, at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

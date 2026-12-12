@@ -176,7 +176,7 @@ def add_board_arguments(subs: dict[str, Parser]) -> None:
     gate.add_argument("--link", help="an HTTPS evidence address")
     gate.add_argument("--note", help="a short note about the result")
     subs["board"].add_argument(
-        "--port", type=int, default=8765, help="the loopback port, by default 8765"
+        "--port", type=int, default=8791, help="the loopback port, by default 8791"
     )
     subs["board"].add_argument(
         "--all",

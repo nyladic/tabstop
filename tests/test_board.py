@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import clock  # noqa: F401
-from tabstop.store import addnote, connection, scope
+from tabstop.store import addnote, connection, gates, scope
 from test_cli import ROOT
 from test_output import Screen
 
@@ -237,6 +237,40 @@ class BoardTest(Screen):
         self.assertEqual(change["sha"], "b" * 40)
         self.assertEqual(change["gates"][8]["state"], None)
         self.assertEqual(change["gates"][2]["state"], "running")
+
+    def test_late_event_for_older_sha_is_not_current(self):
+        self.recorded(gate="review", sha=SHA)
+        self.recorded(gate="green", sha="b" * 40, state="running")
+        self.recorded(gate="ci", sha=SHA)
+        change = self.data()["changes"][0]
+        self.assertEqual(change["sha"], "b" * 40)
+        states = {g["gate"]: g["state"] for g in change["gates"]}
+        self.assertEqual((states["green"], states["review"], states["ci"]), ("running", None, None))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM gate_events").fetchone()[0], 3)
+
+    def test_idle_connection_does_not_freeze_the_board(self):
+        self.recorded()
+        _, port, path = self.start()
+        with socket.create_connection(("127.0.0.1", port), timeout=5):
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            self.addCleanup(client.close)
+            try:
+                client.request("GET", path, headers={"Host": f"127.0.0.1:{port}"})
+                status = client.getresponse().status
+            except OSError:
+                status = None
+        self.assertEqual(status, 200)
+
+    def test_gate_never_repoints_a_folder_or_writes_an_empty_root(self):
+        self.recorded()
+        before = self.db.execute("SELECT path, project FROM project_paths").fetchall()
+        now = datetime.now(timezone.utc)
+        root = before[0][0]
+        gates.record(self.db, "other", root, "b", "green", "pass", SHA, "", "", now)
+        gates.record(self.db, "shop", "", "b", "green", "pass", SHA, "", "", now)
+        after = self.db.execute("SELECT path, project FROM project_paths").fetchall()
+        self.assertEqual(sorted(map(tuple, after)), sorted(map(tuple, before)))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM gate_events").fetchone()[0], 3)
 
     def test_event_id_wins_timestamp_ties_and_clock_reversal(self):
         self.recorded(state="fail")

@@ -21,7 +21,7 @@ def model(db, now: datetime, with_all: bool) -> dict:
             changes.setdefault((event["project"], event["branch"]), []).append(event)
     rows = []
     for (project, branch), events in sorted(changes.items()):
-        sha = events[-1]["sha"]
+        sha = current_sha(events)
         newest = {event["gate"]: event for event in events if event["sha"] == sha}
         completion = max(
             (event for name, event in newest.items() if name in ("merged", "released")),
@@ -56,6 +56,14 @@ def model(db, now: datetime, with_all: bool) -> dict:
     return jsonfields.clean_document(
         "board", {"board": 1, "gates": list(gates.GATES), "changes": rows}
     )
+
+
+def current_sha(events: list) -> str:
+    """The revision whose first event came last. Late events for an older sha never win it back."""
+    first: dict[str, int] = {}
+    for event in events:
+        first.setdefault(event["sha"], event["id"])
+    return max(first, key=lambda sha: first[sha])
 
 
 def gate_data(name: str, event) -> dict:
