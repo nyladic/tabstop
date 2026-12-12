@@ -30,6 +30,7 @@ TEXT_TABLES = {
     "erased_notes": "holds IDs, a time and an origin only: no text",
     "erased_messages": "holds message IDs only: the gate every later write passes",
     "project_links": "holds IDs only: which local project a file's source project is",
+    "gate_events": "holds gate results of a change: a sha, a link and a note typed by the owner",
     "problems": "scrub deletes by event_ref",
     "test_runs": "scrub deletes by event_ref",
     "pending_tests": "scrub deletes by event_ref",

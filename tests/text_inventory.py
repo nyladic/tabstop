@@ -34,6 +34,36 @@ SOURCES = {
         "the user's own option value, echoed only through printable",
         frozenset({"cli/main.py"}),
     ),
+    ("argument", "--sha"): Source(
+        "LABEL",
+        "a commit id the user gave, echoed only through printable",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "--link"): Source(
+        "LABEL",
+        "a web address the user gave, cleaned before it is stored",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "--note"): Source(
+        "LABEL",
+        "the user's own words, cleaned before they are stored",
+        frozenset({"cli/main.py"}),
+    ),
+    ("argument", "--port"): Source(
+        "LABEL",
+        "a port number the user gave, never echoed as text",
+        frozenset({"cli/main.py"}),
+    ),
+    ("sql", "gate_events.link"): Source(
+        "NOTE",
+        "a web address the owner gave, cleaned before it is stored",
+        frozenset({"store/gates.py"}),
+    ),
+    ("sql", "gate_events.note"): Source(
+        "NOTE",
+        "the owner's own words, cleaned before they are stored",
+        frozenset({"store/gates.py"}),
+    ),
     ("argument", "--project"): Source(
         "LABEL",
         "the user's own option value, echoed only through printable",

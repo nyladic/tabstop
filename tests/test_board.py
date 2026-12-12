@@ -290,7 +290,7 @@ class BoardTest(Screen):
             "--sha",
             SHA,
             "--note",
-            "Use " + secret + " at /home/alice/file",
+            "Use " + secret + " at /home/user/file",
             "--link",
             "https://example.com/?token=" + secret,
         )
@@ -302,7 +302,7 @@ class BoardTest(Screen):
         self.assertIn("link", done.stdout.lower())
         data = self.data()
         self.assertNotIn(secret, json.dumps(data))
-        self.assertNotIn("/home/alice", json.dumps(data))
+        self.assertNotIn("/home/user/file", json.dumps(data))
         self.assertIn("[redacted]", data["changes"][0]["branch"])
         _, port, path = self.start()
         body = self.get(port, path)[2]
@@ -517,7 +517,7 @@ class BoardTest(Screen):
     def test_display_drops_link_changed_by_fresh_cleaning(self):
         self.recorded()
         self.db.execute(
-            "UPDATE gate_events SET link = ?", ("https://example.com/?path=/home/alice/file",)
+            "UPDATE gate_events SET link = ?", ("https://example.com/?path=/home/user/file",)
         )
         self.assertIsNone(self.data()["changes"][0]["gates"][2]["link"])
         self.db.execute(
