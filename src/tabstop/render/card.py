@@ -4,9 +4,10 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
-from tabstop.core import textclean
+from tabstop.core import gitrun, textclean
 from tabstop.core.viewtypes import Status
 
+from .evidence import Evidence
 from .messages import card_messages
 from .notes import (
     BODY_TYPES,
@@ -180,15 +181,18 @@ def _cramped(
     units: Units,
     names: tuple[str, str],
     limit: int,
+    held: tuple = (),
 ) -> str:
     """Build a card too small for its mandatory part: whole lines from the end, then the problem
-    line becomes its summary. Nothing is cut; the header, a warning and the footer always stay."""
+    line becomes its summary. Nothing is cut; the header, a warning and the footer always stay.
+    The `held` lines go only after every other line."""
     command_name, project = names
     fixed = [head, *_problem_block(problems, 1 if problems else 0, command_name), *after]
     keep = 2 if problems else 1
     dropped = 0
     while len(fixed) > keep and _size(fixed) + 1 + RESERVE > limit:
-        fixed.pop()
+        last = len(fixed) - 1
+        del fixed[next((i for i in range(last, keep - 1, -1) if fixed[i] not in held), last)]
         dropped += 1
     if _size(fixed) + 1 + RESERVE > limit and problems:
         # a warning is never dropped or cut: it becomes the one whole line that counts them
@@ -240,6 +244,7 @@ def card(
     now: datetime | None = None,
     limit: int = CARD_CHARS,
     ctx=None,
+    evidence: Evidence | None = None,
 ) -> str:
     """Build a project's card from scratch within `limit` characters.
 
@@ -269,11 +274,14 @@ def card(
     today = (now or datetime.now(timezone.utc)).astimezone().date()
     shown = latest_states(notes, session_ends(db, found), now)
     states = [card_line(n, today=today) for n in shown]
-    activity = activity_line(db, seen, found, notes, shown)
+    # the git warnings ask first, so the since counts get what they leave of the one budget
+    held = evidence.lines(db, found) if evidence and found else []
+    with gitrun.bounded(evidence.budget if evidence else None):
+        activity = activity_line(db, seen, found, notes, shown, with_files=evidence is None)
     from tabstop.hooks.guard import proof_line
 
     proof = proof_line(db, found) if found else ""
-    after = states + [line for line in (activity, proof) if line]
+    after = states + [line for line in (activity, proof, *held) if line]
     units = _units(db, found, notes)
 
     count = min(len(problems), MAX_PROBLEMS)
@@ -282,5 +290,5 @@ def card(
     if all(kind != "decided+" for kind, _ in units) and _size(everything) <= limit:
         return "\n".join(everything)
     if (limited := _mandatory(head, problems, after, command_name, limit)) is None:
-        return _cramped(head, problems, after, units, names, limit)
+        return _cramped(head, problems, after, units, names, limit, tuple(held))
     return _fill(limited, units, names, limit)

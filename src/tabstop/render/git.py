@@ -159,7 +159,7 @@ def uncommitted(folder: str) -> int | None:
     return None if dirty is None else len(dirty.splitlines())
 
 
-def repo_since(folder: str, since: str) -> tuple[int, int, str]:
+def repo_since(folder: str, since: str, with_files: bool = True) -> tuple[int, int, str]:
     """Return commits since a note, uncommitted files, and what could not be known.
 
     The last part is "no commits yet", "commits unknown" or "git unknown", or empty. A folder that
@@ -172,6 +172,7 @@ def repo_since(folder: str, since: str) -> tuple[int, int, str]:
 
     from tabstop.core import gitrun
 
+    # with_files False counts no file, for a card that warns about them on their own line
     try:
         gitrun.toplevel(folder)
         gitrun.check_filters(folder)
@@ -181,6 +182,8 @@ def repo_since(folder: str, since: str) -> tuple[int, int, str]:
         return 0, 0, "git unknown"
 
     def count(why: str) -> tuple[int, int, str]:
+        if not with_files:
+            return 0, 0, why
         files = uncommitted(folder)
         if files is None:
             return 0, 0, "uncommitted files unknown" if not why else why + ", files unknown"

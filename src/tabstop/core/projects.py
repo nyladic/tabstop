@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
-from tabstop.core import jsontext
+from tabstop.core import jsontext, safeopen
 from tabstop.store.paths import refuse_real_claude
 
 TYPE_CHECKING = False  # a bare name, so a type checker reads the import and a run never does
@@ -86,6 +86,24 @@ def pointed_folder(target: str, base: str) -> str:
     return os.path.realpath(target if os.path.isabs(target) else os.path.join(base, target))
 
 
+POINTER_BYTES = 4096
+
+
+def pointer_text(path: Path) -> str:
+    """The text of a git pointer file. OSError for a link, a pipe, a device or a file past 4 KB,
+    and nothing waits on any of them."""
+    data = b""
+    with safeopen.open_regular(path) as handle:
+        while len(data) <= POINTER_BYTES:
+            chunk = handle.read(POINTER_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+    if len(data) > POINTER_BYTES:
+        raise OSError("the git pointer file is too large")
+    return data.decode("utf-8", "replace").strip()
+
+
 def git_file_root(folder: str, *, strict: bool = False) -> str:
     """Resolve the Git directory and commondir relative to their containing files.
 
@@ -93,7 +111,7 @@ def git_file_root(folder: str, *, strict: bool = False) -> str:
     historical answer for incomplete old pointers when no commondir is available.
     """
     try:
-        pointer = (Path(folder) / ".git").read_text(errors="replace").strip()
+        pointer = pointer_text(Path(folder) / ".git")
         match = re.fullmatch(r"gitdir:\s*(.+)", pointer)
         if match is None:
             return "" if strict else folder
@@ -102,7 +120,7 @@ def git_file_root(folder: str, *, strict: bool = False) -> str:
             return ""
         common = gitdir / "commondir"
         if os.path.lexists(common):
-            target = common.read_text(errors="replace").strip()
+            target = pointer_text(common)
             shared = Path(pointed_folder(target, str(gitdir)))
             return (
                 str(shared.parent) if target and shared.name == ".git" and shared.is_dir() else ""
@@ -328,7 +346,7 @@ def worktree_pointers(folder: str) -> list[tuple[str, Path]]:
 def pointed_tree(pointer: Path) -> str:
     """The worktree a pointer file names now, or empty."""
     try:
-        text = pointer.read_text(errors="replace").strip()
+        text = pointer_text(pointer)
     except OSError:
         return ""
     return (

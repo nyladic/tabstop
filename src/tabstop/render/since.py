@@ -101,7 +101,12 @@ def unnoted(seen: View, project: str, work: str) -> int:
 
 
 def activity_line(
-    db: sqlite3.Connection, seen: View, project: str, notes: list[Status], shown: list[Status]
+    db: sqlite3.Connection,
+    seen: View,
+    project: str,
+    notes: list[Status],
+    shown: list[Status],
+    with_files: bool = True,
 ) -> str:
     """Say how much happened after the note the line counts from, because an old note may no
     longer be true. `shown` is the stopped notes shown with it."""
@@ -109,7 +114,7 @@ def activity_line(
     if found is None:
         return ""
     since, anchor = found
-    commits, files, unknown = repo_since(seen.roots.get(project, ""), since)
+    commits, files, unknown = repo_since(seen.roots.get(project, ""), since, with_files)
     return since_note(
         typed_since(db, project, since),
         commits,

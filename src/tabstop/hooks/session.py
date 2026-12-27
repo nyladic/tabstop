@@ -122,7 +122,9 @@ def folder_open(db, folder: str) -> bool:
     )
 
 
-def session_context(db, folder: str, session: str, notice: str = "", ctx=None) -> str:
+def session_context(
+    db, folder: str, session: str, notice: str = "", ctx=None, evidence=None
+) -> str:
     """Join the card, the note instruction and anything the reader still owes.
 
     An ignored folder gets nothing. The session start passes `ctx`, its one snapshot, and the card
@@ -146,7 +148,7 @@ def session_context(db, folder: str, session: str, notice: str = "", ctx=None) -
     if not root:
         parts = ["This folder is not a Tabstop project, so there are no notes for it."]
     elif refs.has_project(db, project):
-        parts = [card.card(db, project, ctx=ctx)]
+        parts = [card.card(db, project, ctx=ctx, evidence=evidence)]
     else:
         parts = [
             f"Tabstop has no notes yet for {projects.base_name(root)}, a project new to it. "
@@ -154,6 +156,8 @@ def session_context(db, folder: str, session: str, notice: str = "", ctx=None) -
         ]
         if line := proof_line(db, project):
             parts.append(line)
+        if evidence:
+            parts += evidence.lines(db, project)
     if notice:
         parts.append(notice)
     others = other_projects(db, project, ctx=ctx)
@@ -208,6 +212,7 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
     """Read this session's transcript, say the card once, and acknowledge what was said."""
     from tabstop.core import readctx, readtypes
     from tabstop.render import delta
+    from tabstop.render.evidence import Evidence
 
     codex_input.adapt(db, data)
     cwd, session = data.get("cwd") or os.getcwd(), data.get("session_id", "")
@@ -217,11 +222,13 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
     why: list = []
     gate = {}
     names = session_names(data, session)
+    evidence = Evidence(cwd)  # one git budget, shared by a second render
 
     def build(ctx):
         # One read snapshot: the card, the other projects and the problem lines come from it,
         # and only its `top` is acknowledged.
         cursor = ctx.cursor or 0
+        evidence.start(ctx.snapshot)
         gate["open"] = folder_open(db, cwd)  # the folder gate first, then the authorized query
         found = (
             delta.source_problem_lines(db, names, cursor, ctx.snapshot.top, authorized=True)
@@ -233,7 +240,8 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
         )
         lines = "\n".join(part for part in (notice, backlog) if part)
         lines = "\n".join(part for part in (lines, *found) if part)
-        return readtypes.Rendered(session_context(db, cwd, session, lines, ctx=ctx))
+        context = session_context(db, cwd, session, lines, ctx=ctx, evidence=evidence)
+        return readtypes.Rendered(context)
 
     delivery = readctx.read_surface(db, build, session=session, refused=why.append)
     if delivery is None:
@@ -244,7 +252,9 @@ def start_session(db, data: dict, dog, said: list, deadline: float, hard: float)
                 "They return on your next prompt."
             )
         return ""
-    context = delivery.text
+    context = evidence.current(db, delivery.text)  # the last look before the print
+    if delivery.text and not context:
+        return ""
     # A card with nothing to show is the whole answer: it is recorded while this call holds the
     # claim (`hold` takes it without printing), so a watchdog sentence is never followed by it.
     if context:
