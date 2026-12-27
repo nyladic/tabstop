@@ -414,7 +414,7 @@ class RealCodex(unittest.TestCase):
         (tmp / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [OTHER]}]}}))
         home = str(tmp)
         with mock.patch.dict(os.environ, {"CODEX_HOME": home, "PATH": HOST_PATH}):
-            self.assertEqual(codex_trust.state(home), "")
+            self.assertEqual(codex_trust.state(home), codex_trust.NOT_LISTED)
             from tabstop.cli.commands.codex import write_hooks
 
             write_hooks(home)
