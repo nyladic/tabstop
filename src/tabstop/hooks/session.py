@@ -148,7 +148,9 @@ def session_context(
     if not root:
         parts = ["This folder is not a Tabstop project, so there are no notes for it."]
     elif refs.has_project(db, project):
-        parts = [card.card(db, project, ctx=ctx, evidence=evidence)]
+        # the notices go out with the card, so they come out of its limit
+        room = card.CARD_CHARS - (len(for_claude(notice)) + 1 if notice else 0)
+        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence)]
     else:
         parts = [
             f"Tabstop has no notes yet for {projects.base_name(root)}, a project new to it. "

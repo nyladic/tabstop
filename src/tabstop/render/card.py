@@ -185,14 +185,17 @@ def _cramped(
 ) -> str:
     """Build a card too small for its mandatory part: whole lines from the end, then the problem
     line becomes its summary. Nothing is cut; the header, a warning and the footer always stay.
-    The `held` lines go only after every other line."""
+    The `held` lines are never dropped."""
     command_name, project = names
     fixed = [head, *_problem_block(problems, 1 if problems else 0, command_name), *after]
     keep = 2 if problems else 1
     dropped = 0
     while len(fixed) > keep and _size(fixed) + 1 + RESERVE > limit:
         last = len(fixed) - 1
-        del fixed[next((i for i in range(last, keep - 1, -1) if fixed[i] not in held), last)]
+        at = next((i for i in range(last, keep - 1, -1) if fixed[i] not in held), None)
+        if at is None:
+            break
+        del fixed[at]
         dropped += 1
     if _size(fixed) + 1 + RESERVE > limit and problems:
         # a warning is never dropped or cut: it becomes the one whole line that counts them
