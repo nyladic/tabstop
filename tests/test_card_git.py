@@ -7,6 +7,7 @@ except ModuleNotFoundError:
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -94,7 +95,50 @@ class Warned(Small):
         return found[0]
 
 
+class Short:
+    """An open file that gives at most 3 bytes for each read."""
+
+    def __init__(self, file):
+        self.file = file
+
+    def read(self, size=-1):
+        return self.file.read(3 if size is None or size < 0 else min(size, 3))
+
+    read1 = read
+
+    def readinto(self, buffer):
+        data = self.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
+
+    def fileno(self):
+        return self.file.fileno()
+
+    def close(self):
+        self.file.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.file.close()
+
+
 class Lines(Warned):
+    def test_modified_and_staged_files_count_as_uncommitted(self):
+        folder = self.repo()
+        (folder / "staged.txt").write_text("x\n")
+        git(folder, "add", "staged.txt")
+        (folder / "tracked.txt").write_text("changed\n")
+        (folder / "untracked.txt").write_text("x\n")
+        self.assertEqual(self.git_lines(folder), ["! Git shows 3 uncommitted files."])
+
+    def test_every_unpushed_commit_is_counted(self):
+        folder = self.repo()
+        self.commit(folder, "a.txt")
+        self.commit(folder, "b.txt")
+        self.assertEqual(self.git_lines(folder), ["! Git shows 2 commits on no remote branch."])
+
     def test_uncommitted_and_detached_are_said_once(self):
         folder = self.repo()
         git(folder, "checkout", "-q", "--detach")
@@ -173,7 +217,10 @@ class Lines(Warned):
         git(nested, "init", "-q")
         for number in range(3):
             (nested / f"n{number}.txt").write_text("x\n")
+        self.fake_git()
         card = self.hook(parent, session="parent")
+        asked = [c["argv"][c["argv"].index("-C") + 1] for c in self.calls() if "-C" in c["argv"]]
+        self.assertEqual([one for one in asked if one.startswith(str(nested))], [])
         self.assertEqual(self.lines(card, GIT_START), ["! Git shows 1 uncommitted file."])
         self.assertNotIn("3 uncommitted", card)
 
@@ -259,6 +306,41 @@ class Deadline(Warned):
                 time.sleep(0.1)  # a killed process takes a moment to leave
                 self.assertEqual([pid for pid in self.pids() if alive(pid)], [])
 
+    def test_later_git_calls_share_what_discovery_left(self):
+        folder = self.messy()
+        self.note(folder)
+        slow = dict.fromkeys(("status", "symbolic-ref", "rev-list", "log", "rev-parse"), 0.4)
+        self.fake_git(sleep_on=slow)
+        card, given, spent = self.timed_hook(folder)
+        self.assertIn("unknown", self.only_line(card, GIT_START))
+        self.assertEqual(given, sorted(given, reverse=True))
+        self.assertLessEqual(sum(spent), 1.3)
+
+    def test_spent_deadline_starts_no_git_and_says_unknown(self):
+        folder = self.messy()
+        self.note(folder)
+        self.fake_git(sleep=30)
+        card = self.hook(folder)
+        self.assertEqual(self.lines(card, GIT_START), [NOTHING])
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_cleanup_never_waits_for_a_child_that_left_the_group(self):
+        folder = self.messy()
+        self.note(folder)
+        every = ["toplevel", "config", "status", "symbolic-ref", "rev-list", "log", "rev-parse"]
+        self.fake_git(escape_on=every)
+
+        def reap():
+            for pid in self.pids():
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)  # only what this test's stand-in started
+
+        self.addCleanup(reap)
+        began = time.monotonic()
+        card = self.hook(folder)
+        self.assertLess(time.monotonic() - began, 3, "the hook waited on a pipe left open")
+        self.assertIn("unknown", self.only_line(card, GIT_START))
+
     def test_retry_shares_the_git_deadline(self):
         folder = self.messy()
         self.note(folder)
@@ -277,6 +359,7 @@ class Deadline(Warned):
             card, _, spent = self.timed_hook(folder)
         self.assertEqual(len(renders), 2)
         self.assertIn("From Tabstop for", card)
+        self.assertEqual(self.lines(card, GIT_START), [NOTHING])
         self.assertTrue(spent)
         self.assertLessEqual(sum(spent), 1.3)
 
@@ -370,6 +453,11 @@ class Pointers(Warned):
         folder = self.work / "piped"
         folder.mkdir()
         os.mkfifo(folder / ".git")
+        # registered first, so visible_paths reads this folder
+        self.db.execute(
+            "INSERT INTO project_paths (path, project) VALUES (?, ?)",
+            (str(folder), projects.project_id(str(folder))),
+        )
         code = (
             "import json, sys\n"
             "sys.path.insert(0, sys.argv[1])\n"
@@ -378,7 +466,7 @@ class Pointers(Warned):
             "folder = sys.argv[2]\n"
             "root, main = resolution.roots_of(folder)\n"
             "db = connection.connect(sys.argv[3])\n"
-            "resolution.visible_paths(db, [folder + '/a'])\n"
+            "resolution.visible_paths(db)\n"
             "privacy.Exclusions(('/nowhere',), frozenset()).covers(folder + '/a')\n"
             "print(json.dumps(main))\n"
         )
@@ -401,34 +489,6 @@ class Pointers(Warned):
         real = safeopen.open_regular
         short = []
 
-        class Short:
-            """An open file that gives at most 3 bytes for each read."""
-
-            def __init__(self, file):
-                self.file = file
-
-            def read(self, size=-1):
-                return self.file.read(3 if size is None or size < 0 else min(size, 3))
-
-            read1 = read
-
-            def readinto(self, buffer):
-                data = self.read(len(buffer))
-                buffer[: len(data)] = data
-                return len(data)
-
-            def fileno(self):
-                return self.file.fileno()
-
-            def close(self):
-                self.file.close()
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *error):
-                self.file.close()
-
         def opened(path):
             short.append(str(path))
             return Short(real(path))
@@ -441,6 +501,27 @@ class Pointers(Warned):
             found = projects.git_file_root(str(tree))
         self.assertIn(str(tree / ".git"), short, "the pointer is not read by open_regular")
         self.assertEqual(found, str(main))
+
+    def test_short_reads_give_the_whole_worktree_pointer(self):
+        main = self.repo()
+        tree = self.work / "tree"
+        git(main, "worktree", "add", "-q", "-b", "topic", str(tree))
+        pointer = main / ".git" / "worktrees" / "tree" / "gitdir"
+        real = safeopen.open_regular
+        short = []
+
+        def opened(path):
+            short.append(str(path))
+            return Short(real(path))
+
+        with mock.patch.object(safeopen, "open_regular", opened):
+            if hasattr(projects, "open_regular"):
+                patcher = mock.patch.object(projects, "open_regular", opened)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            found = projects.pointed_tree(pointer)
+        self.assertIn(str(pointer), short, "the pointer is not read by open_regular")
+        self.assertEqual(found, str(tree))
 
     def test_fifo_inside_git_is_bounded(self):
         for name in (".git/HEAD", ".git/config", ".git/index", ".gitignore", "tracked.txt"):
@@ -464,6 +545,14 @@ class Pointers(Warned):
 
 
 class Unchanged(Warned):
+    def snapshot_of(self, folder):
+        """Every file of the checkout and its git directory, by inode, time and bytes."""
+        return {
+            str(p): (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes())
+            for p in folder.rglob("*")
+            if p.is_file()
+        }
+
     def status_text(self):
         code, out, err = self.cli("status", "alpha")
         self.assertEqual(code, 0, err)
@@ -489,12 +578,11 @@ class Unchanged(Warned):
         git(folder, "push", "-q", "zz-remote-unique", "zz-branch-unique")
         (folder / "zz-file-unique.txt").write_text("x\n")
         os.utime(folder / "tracked.txt", (1, 1))  # a stale index that a plain status rewrites
-        index = folder / ".git" / "index"
-        before = (index.stat().st_ino, index.read_bytes())
+        before = self.snapshot_of(folder)
         self.fake_git()
         card = self.hook(folder)
         self.assertEqual(self.lines(card, GIT_START), ["! Git shows 1 uncommitted file."])
-        self.assertEqual((index.stat().st_ino, index.read_bytes()), before)
+        self.assertEqual(self.snapshot_of(folder), before, "the repository was written to")
         for call in self.calls():
             self.assertEqual(call["env"].get("GIT_OPTIONAL_LOCKS"), "0")
         stored = b"".join(p.read_bytes() for p in self.path.parent.rglob("*") if p.is_file())

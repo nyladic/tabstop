@@ -16,6 +16,7 @@ from fake import FakeSession
 from smalllib import RUN_START, Small
 from tabstop.core import projects, readctx, textclean
 from tabstop.core.testparse import display_command
+from tabstop.hooks import session as hooks_session
 from tabstop.store import actions, connection, meta, scope
 from test_runs import PYTEST_BAD, call, result
 
@@ -37,6 +38,28 @@ class Latest(Small):
         self.run_row(folder, "pytest a", "passed", f"{day}T00:00:10Z")
         self.run_row(folder, "pytest b", "failed", f"{day}T00:00:10.500Z")
         self.assertIn("test run failed", self.hook(folder))
+
+    def test_latest_run_is_by_instant_not_id(self):
+        folder = self.repo()
+        self.run_row(folder, "pytest newer", "failed", self.at(10))
+        self.run_row(folder, "pytest older", "passed", self.at(40))
+        self.assertIn("from `pytest newer`", self.only_line(self.hook(folder), RUN_START))
+
+    def test_no_run_means_no_line(self):
+        ran = self.repo("ran")
+        self.run_row(ran, "pytest a")
+        quiet = self.repo("quiet")
+        self.note(quiet)
+        self.assertEqual(len(self.lines(self.hook(ran, session="ran"), RUN_START)), 1)
+        card = self.hook(quiet, session="quiet")
+        self.assertIn("From Tabstop for", card)
+        self.assertEqual(self.lines(card, "Latest "), [])
+
+    def test_shaping_of_the_output_is_not_part_of_the_command(self):
+        folder = self.repo()
+        at = self.run_row(folder, "pytest -q 2>&1 | tail -5")
+        line = self.only_line(self.hook(folder), RUN_START)
+        self.assertEqual(line, self.expected_run("pytest -q", at=at))
 
     def test_equal_instants_pick_the_higher_id(self):
         cases = (
@@ -164,6 +187,8 @@ class Latest(Small):
         self.assertIn(RUN_START, card)
         self.assertLess(card.index("! tests failed"), card.index(RUN_START))
         self.assertNotIn("lowest-priority-message-0", card)
+        self.assertGreaterEqual(card.count("\nrule "), 5, "rules that fit were dropped")
+        self.assertIn(" not shown. ", card)
         self.assertLessEqual(len(card), 2000)
 
     def test_project_with_no_notes_shows_both_lines(self):
@@ -185,6 +210,7 @@ class Latest(Small):
         card = self.hook(folder)
         self.assertIn("From Tabstop for", card)
         self.assertIn("at --:--", card)
+        self.assertIn("keep it small", card)
 
 
 class Changed(Small):
@@ -258,6 +284,7 @@ class Changed(Small):
                 )
                 self.assertIn("From Tabstop for", out)
                 self.assertNotIn(command, out)
+                self.assertNotIn(RUN_START, out)
 
     def test_hidden_run_between_render_and_print_is_dropped(self):
         for seam in ("rendered", "print"):
@@ -274,6 +301,7 @@ class Changed(Small):
                 )
                 self.assertIn("From Tabstop for", out)
                 self.assertNotIn(OWN, out)
+                self.assertNotIn(RUN_START, out)
 
     def test_reused_id_between_render_and_print_is_dropped(self):
         """SQLite hands a deleted row's ID out again, so the ID alone does not name the run."""
@@ -287,6 +315,7 @@ class Changed(Small):
         out = self.hooked(folder, "print", replace, "after")
         self.assertIn("From Tabstop for", out)
         self.assertNotIn(OWN, out)
+        self.assertNotIn(RUN_START, out)
 
     def test_revoke_between_render_and_print_prints_no_run(self):
         revoke = {
@@ -305,14 +334,15 @@ class Changed(Small):
                         lambda mutate=mutate, folder=folder: mutate(folder),
                         f"{name}-{seam}-after",
                     )
-                    self.assertNotIn(OWN, out)
+                    self.assertEqual(out, "")
 
 
 class Bounded(Small):
-    LATEST = re.compile(r"julianday\((\w+\.)?at\)\s+DESC\s*,\s*(\w+\.)?id\s+DESC", re.I)
+    NEWEST = "pytest zz_newest"
 
     def measure(self, count):
-        """Fill `count` runs, run the hook, and replay its latest-run query counting steps."""
+        """Fill `count` runs and count the database work of the whole hook, then find the queries
+        that return the newest run, however they are spelled."""
         folder = self.repo(f"p{count}")
         project = projects.project_id(str(folder))
         self.db.execute("BEGIN")
@@ -321,19 +351,23 @@ class Bounded(Small):
             "source, cwd, root, seq, changed_seq) VALUES (?, 's', ?, ?, ?, 'pytest -q', "
             "'passed', 't', ?, ?, 1, 1)",
             (
-                (project, f"{count}-{n}", f"e{count}-{n}", self.at(100000 - n), str(folder),
+                (project, f"{count}-{n}", f"e{count}-{n}", self.at(200000 - n), str(folder),
                  str(folder))
                 for n in range(count)
             ),
         )  # fmt: skip
         self.db.execute("INSERT OR IGNORE INTO folders VALUES (?)", (str(folder),))
         self.db.execute("COMMIT")
-        statements, builds = [], []
+        # unclear, so no query for passed or failed runs returns it
+        ref = f"newest-{count}"
+        self.run_row(folder, self.NEWEST, "unclear", self.at(1), ref=ref, seq=1, changed_seq=1)
+        statements, builds, steps = [], [], []
         real_connect, real_build = connection.connect, projects.authorize_folders
 
         def traced(*args, **kwargs):
             db = real_connect(*args, **kwargs)
             db.set_trace_callback(statements.append)
+            db.set_progress_handler(lambda: steps.append(1) and 0, 100)
             return db
 
         def build(*args, **kwargs):
@@ -343,27 +377,30 @@ class Bounded(Small):
         with (
             mock.patch.object(connection, "connect", traced),
             mock.patch.object(projects, "authorize_folders", build),
+            # the hook's own deadline handler would replace the counter
+            mock.patch.object(hooks_session, "limit_queries", lambda *_: None),
         ):
             card = self.hook(folder, session=str(count))
-        self.assertIn(RUN_START, card)
         self.assertEqual(len(builds), 1, "folders are authorized once per snapshot")
-        found = [one for one in statements if "test_runs" in one and self.LATEST.search(one)]
-        self.assertTrue(found, "no query picks the latest run by instant, then ID")
         db = real_connect(self.path)
         self.addCleanup(db.close)
+        newest = db.execute("SELECT id FROM test_runs WHERE ref = ?", (ref,)).fetchone()[0]
         projects.authorize_folders(db, scope.scope_folders(db))
-        steps = []
-        db.set_progress_handler(lambda: steps.append(1) and 0, 1)
-        db.execute(found[0]).fetchall()
-        db.set_progress_handler(None, 0)
-        plan = " ".join(str(row[-1]) for row in db.execute(f"EXPLAIN QUERY PLAN {found[0]}"))
-        return len(steps), plan
+        plans = []
+        for one in statements:
+            if "test_runs" not in one or not one.lstrip().upper().startswith(("SELECT", "WITH")):
+                continue
+            rows = db.execute(one).fetchall()
+            if any(value in (self.NEWEST, ref, newest) for row in rows for value in row):
+                plans.append(" ".join(str(r[-1]) for r in db.execute(f"EXPLAIN QUERY PLAN {one}")))
+        return card, len(steps), plans
 
     def test_latest_run_work_is_bounded(self):
-        small, _ = self.measure(1_000)
-        large, plan = self.measure(100_000)
-        self.assertLess(large, 2 * small)
-        self.assertIn("tests_time", plan)
+        _, small, _ = self.measure(1_000)
+        card, large, plans = self.measure(100_000)
+        self.assertLess(large, 2 * small + 100, "the hook's work grows with the run history")
+        self.assertIn(self.NEWEST, self.only_line(card, RUN_START))
+        self.assertTrue(any("tests_time" in plan for plan in plans), plans)
 
 
 if __name__ == "__main__":

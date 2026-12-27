@@ -22,7 +22,8 @@ SESSION_GIT = (
 )
 FROM_GIT = "latest recorded test command and counts from git"
 HOOKS = (
-    f"they add your saved notes, recent messages, the {FROM_GIT} to the Claude Code session as "
+    "They never call a model, but they add your saved notes, recent messages, "
+    f"the {FROM_GIT} to the Claude Code session as "
     "context."
 )
 CARD_FACTS = (
@@ -40,6 +41,24 @@ HEADING = "Every new session starts knowing it"
 
 def read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
+
+
+def flat(text: str) -> str:
+    """Wrapped lines as one, so where a sentence wraps does not matter."""
+    return " ".join(text.split())
+
+
+def bullet_text(text: str, label: str) -> str:
+    """A Markdown bullet with its wrapped lines."""
+    found, inside = [], False
+    for line in text.split("\n"):
+        if label in line:
+            inside = True
+        elif inside and (not line.strip() or line.lstrip().startswith(("- ", "#"))):
+            break
+        if inside:
+            found.append(line)
+    return flat(" ".join(found))
 
 
 def section(text: str, title: str) -> str:
@@ -85,25 +104,32 @@ class Docs(unittest.TestCase):
         for title, bullet, sentence in cases:
             with self.subTest(section=title, bullet=bullet):
                 part = section(privacy, title) if title else privacy
-                found = "\n".join(line for line in part.split("\n") if bullet in line)
-                self.says(sentence, found, f"docs/privacy.md {bullet}")
+                self.says(sentence, bullet_text(part, bullet), f"docs/privacy.md {bullet}")
         reference = read("docs/reference.md")
-        with self.subTest("reference hooks sentence"):
-            found = "\n".join(line for line in reference.split("\n") if "but its hooks" in line)
-            self.says(FROM_GIT, found, "docs/reference.md hooks sentence")
-        with self.subTest("Codex path"):
-            self.says(
-                FROM_GIT, section(reference, "Codex CLI sessions"), "the Codex part of reference.md"
-            )
+        model = re.compile(r"calls? no model|never calls? a model")
+        privacy_part = section(reference, "Privacy")
+        codex = section(reference, "Codex CLI sessions")
+        for where, part in (("reference hooks sentence", privacy_part), ("Codex path", codex)):
+            with self.subTest(where):
+                text = flat(part)
+                self.assertRegex(text, model, f"{where} drops the model disclaimer")
+                for words in ("notes", "recent messages", FROM_GIT):
+                    self.says(words, text, where)
 
     def test_reference_example_shows_both_lines(self):
         part = section(read("docs/reference.md"), HEADING)
         self.assertTrue(part, "the section is gone")
-        self.assertRegex(part, r"(?m)^Latest recorded test run \w+ at .*, from `.+`\.$")
-        self.assertRegex(part, r"(?m)^! Git shows .+\.$")
-        self.says(CARD_FACTS, part, "the section")
-        architecture = read("docs/architecture.md")
-        for fact in ("last recorded run", "commits on no remote branch and a detached HEAD"):
+        blocks = re.findall(r"(?ms)^```text$(.*?)^```$", part)
+        example = "".join(block for block in blocks if "From Tabstop for" in block)
+        self.assertRegex(example, r"(?m)^Latest recorded test run \w+ at .*, from `.+`\.$")
+        self.assertRegex(example, r"(?m)^! Git shows .+\.$")
+        self.says(CARD_FACTS, flat(part), "the section")
+        architecture = flat(read("docs/architecture.md"))
+        for fact in (
+            "last recorded run",
+            "commits on no remote branch and a detached HEAD",
+            "may not be read yet",
+        ):
             self.says(fact, architecture, "docs/architecture.md")
 
     def test_changelog_entries_sit_under_0_8_0(self):

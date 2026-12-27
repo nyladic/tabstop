@@ -57,7 +57,11 @@ if control.get("grandchild"):
     child = subprocess.Popen(["sleep", "30"])
     log({{"child": child.pid}})
     time.sleep(30)
-time.sleep(control.get("sleep", 0))
+if name_of() in control.get("escape_on", []):
+    child = subprocess.Popen(["sleep", "6"], start_new_session=True)
+    log({{"child": child.pid}})
+    time.sleep(30)
+time.sleep(control.get("sleep_on", {{}}).get(name_of(), control.get("sleep", 0)))
 how = control.get("fail", {{}}).get(name_of())
 if how == "exit128":
     sys.exit(128)
