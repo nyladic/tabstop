@@ -145,12 +145,17 @@ def session_context(
         cwd, sources.session_root(db, session), projects.snapshot_facts(db), db=db
     )
     project = projects.project_id(root)
+
+    def final(text: str) -> str:
+        """Every rewrite of what is delivered, done once, so the card can be measured on it."""
+        return render_text.printable_lines(for_claude(text))
+
     if not root:
-        parts = ["This folder is not a Tabstop project, so there are no notes for it."]
+        parts = [final("This folder is not a Tabstop project, so there are no notes for it.")]
     elif refs.has_project(db, project):
         # the notices go out with the card, so they come out of its limit
-        room = card.CARD_CHARS - (len(for_claude(notice)) + 1 if notice else 0)
-        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence)]
+        room = card.CARD_CHARS - (len(final(notice)) + 1 if notice else 0)
+        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence, final=final)]
     else:
         parts = [
             f"Tabstop has no notes yet for {projects.base_name(root)}, a project new to it. "
@@ -160,13 +165,14 @@ def session_context(
             parts.append(line)
         if evidence:
             parts += evidence.lines(db, project)
+        parts = [final(part) for part in parts]
     if notice:
-        parts.append(notice)
+        parts.append(final(notice))
     others = other_projects(db, project, ctx=ctx)
     if others:
-        parts.append(others)
-    parts.append(NOTE_INSTRUCTION)
-    return render_text.printable_lines(for_claude("\n".join(parts)))
+        parts.append(final(others))
+    parts.append(final(NOTE_INSTRUCTION))
+    return "\n".join(parts)
 
 
 def session_names(data: dict, session: str) -> tuple:

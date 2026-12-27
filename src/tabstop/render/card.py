@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from tabstop.core import gitrun, textclean
@@ -92,8 +93,22 @@ def not_shown_line(left: dict[str, int], command_name: str) -> str:
     return f"{sum(left.values())} more not shown. {command}"
 
 
-def _size(lines: list[str]) -> int:
-    return len("\n".join(lines))
+Final = Callable[[str], str]  # what is done to the card's text before it is delivered
+
+
+def _as_written(text: str) -> str:
+    return text
+
+
+def _size(lines: list[str], final: Final) -> int:
+    """The length of the lines as they are delivered."""
+    return len(final("\n".join(lines)))
+
+
+def _reserve(final: Final) -> int:
+    """Room for a footer as delivered. Its command is the one part that can be rewritten."""
+    command = "See tabstop status"
+    return RESERVE + len(final(command)) - len(command)
 
 
 def _fixed(head: str, problems: list, count: int, after: list[str], name: str) -> Fixed:
@@ -163,13 +178,13 @@ def _footer(left: dict[str, int], command_name: str, project: str) -> str:
 
 
 def _mandatory(
-    head: str, problems: list, after: list[str], name: str, limit: int
+    head: str, problems: list, after: list[str], name: str, limit: int, final: Final
 ) -> list[str] | None:
     """Keep the header, the problems and the since-lines, with fewer problems until they fit."""
     counts = range(min(len(problems), MAX_PROBLEMS), -1, -1) if problems else (0,)
     for count in counts:  # fewer problems, down to one line that says how many
         fixed = _fixed(head, problems, count, after, name)
-        if _size(fixed) + 1 + RESERVE <= limit:
+        if _size(fixed, final) + 1 + _reserve(final) <= limit:
             return fixed
     return None
 
@@ -182,6 +197,7 @@ def _cramped(
     names: tuple[str, str],
     limit: int,
     held: tuple = (),
+    final: Final = _as_written,
 ) -> str:
     """Build a card too small for its mandatory part: whole lines from the end, then the problem
     line becomes its summary. Nothing is cut; the header, a warning and the footer always stay.
@@ -190,17 +206,19 @@ def _cramped(
     fixed = [head, *_problem_block(problems, 1 if problems else 0, command_name), *after]
     keep = 2 if problems else 1
     dropped = 0
-    while len(fixed) > keep and _size(fixed) + 1 + RESERVE > limit:
+    room = limit - 1 - _reserve(final)
+    while len(fixed) > keep and _size(fixed, final) > room:
         last = len(fixed) - 1
         at = next((i for i in range(last, keep - 1, -1) if fixed[i] not in held), None)
         if at is None:
             break
         del fixed[at]
         dropped += 1
-    if _size(fixed) + 1 + RESERVE > limit and problems:
+    if _size(fixed, final) > room and problems:
         # a warning is never dropped or cut: it becomes the one whole line that counts them
         fixed[1] = _problem_block(problems, 0, command_name)[0]
-    return "\n".join([*fixed, _footer(_counts(units, set(), dropped), command_name, project)])
+    footer = _footer(_counts(units, set(), dropped), command_name, project)
+    return final("\n".join([*fixed, footer]))
 
 
 def _fill(
@@ -208,19 +226,20 @@ def _fill(
     units: Units,
     names: tuple[str, str],
     limit: int,
+    final: Final,
 ) -> str:
     """Choose units by priority, then drop the lowest chosen one until the card fits.
 
     Each pass removes one unit from a finite set, and with none chosen the card is the mandatory
     part plus a footer of at most CARD_FOOTER_CHARS, which the caller made fit, so this ends.
     """
-    chosen = _select(units, limit - _size(fixed) - 1)
+    chosen = _select(units, limit - _size(fixed, final) - 1)
     while True:
         left = _counts(units, chosen, 0)
         footer = _footer(left, *names) if any(left.values()) else ""
         lines = [*_assemble(units, fixed, chosen), *([footer] if footer else [])]
-        if _size(lines) <= limit or not chosen:
-            return "\n".join(lines)
+        if _size(lines, final) <= limit or not chosen:
+            return final("\n".join(lines))
         chosen.discard(max(chosen))
 
 
@@ -248,8 +267,12 @@ def card(
     limit: int = CARD_CHARS,
     ctx=None,
     evidence: Evidence | None = None,
+    final: Final = _as_written,
 ) -> str:
     """Build a project's card from scratch within `limit` characters.
+
+    The limit holds for `final` of the card, which is what is returned, so nothing may lengthen it
+    afterwards.
 
     Always kept: the header, a problem, the states, the footer. Then, as room allows, rules, the
     newest 3 decisions and your last messages, each newest first, so nothing is kept
@@ -290,8 +313,8 @@ def card(
     count = min(len(problems), MAX_PROBLEMS)
     fixed = _fixed(head, problems, count, after, command_name)
     everything = _assemble(units, fixed, set(range(len(units))))
-    if all(kind != "decided+" for kind, _ in units) and _size(everything) <= limit:
-        return "\n".join(everything)
-    if (limited := _mandatory(head, problems, after, command_name, limit)) is None:
-        return _cramped(head, problems, after, units, names, limit, tuple(held))
-    return _fill(limited, units, names, limit)
+    if all(kind != "decided+" for kind, _ in units) and _size(everything, final) <= limit:
+        return final("\n".join(everything))
+    if (limited := _mandatory(head, problems, after, command_name, limit, final)) is None:
+        return _cramped(head, problems, after, units, names, limit, tuple(held), final)
+    return _fill(limited, units, names, limit, final)
