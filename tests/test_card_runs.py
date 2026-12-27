@@ -5,6 +5,7 @@ try:  # pins the local zone to noon; see clock.py
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
 import re
+import shutil
 import sys
 import unittest
 from datetime import timedelta
@@ -189,6 +190,34 @@ class Latest(Small):
         self.assertNotIn("lowest-priority-message-0", card)
         self.assertGreaterEqual(card.count("\nrule "), 5, "rules that fit were dropped")
         self.assertIn(" not shown. ", card)
+        self.assertLessEqual(len(card), 2000)
+
+    def test_limit_holds_after_the_program_path_is_written_in(self):
+        folder = self.messy()
+        for number in range(40):
+            self.turn(
+                f"tabstop rule: rule {number} " + "padded to be long " * 5,
+                cwd=str(folder),
+                folder="alpha",
+                days_ago=2,
+            )
+        self.read()
+        at = self.run_row(folder, "pytest a")
+        program = Path("/opt" + "/a-very-long-folder-name" * 12 + "/tabstop.py")
+        real_which = shutil.which
+
+        def which(name, *args, **kwargs):
+            return None if name == "tabstop" else real_which(name, *args, **kwargs)
+
+        with (
+            mock.patch.object(hooks_session, "SELF", program),
+            mock.patch.object(shutil, "which", which),
+        ):
+            card = self.card_part(self.hook(folder, as_typed=False))
+        self.assertIn(f"{program} status alpha --all", card)
+        self.assertIn("Tabstop was not given this session's transcript path", card)
+        self.assertEqual(self.lines(card, RUN_START), [self.expected_run("pytest a", at=at)])
+        self.assertEqual(len(self.lines(card, "! Git")), 1)
         self.assertLessEqual(len(card), 2000)
 
     def test_project_with_no_notes_shows_both_lines(self):

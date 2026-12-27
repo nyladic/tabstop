@@ -5,6 +5,7 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock
+import contextlib
 import io
 import json
 import os
@@ -178,14 +179,17 @@ class Small(Base):
             **more,
         }
 
-    def hook(self, folder, session="s-card", **data) -> str:
-        """Run the real SessionStart hook in this process and return the context it prints."""
+    def hook(self, folder, session="s-card", as_typed=True, **data) -> str:
+        """Run the real SessionStart hook in this process and return the context it prints.
+        With `as_typed` off, the hook rewrites the command names as it does for Claude."""
         gitrun.forget()
         out = io.StringIO()
         payload = {"cwd": str(folder), "session_id": session, **data}
         with (
             mock.patch.dict(os.environ, self.env()),
-            mock.patch.object(hooks_session, "for_claude", lambda text: text),
+            mock.patch.object(hooks_session, "for_claude", lambda text: text)
+            if as_typed
+            else contextlib.nullcontext(),
             redirect_stdout(out),
         ):
             hooks_session.hook(json.dumps(payload))
