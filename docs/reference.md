@@ -44,6 +44,8 @@ From Tabstop for shop, and possibly out of date. Rules are your standing rules, 
 rule rf1ea7204c3a9e5 2026-11-19 use the standard library unless the owner agrees to a package
 now sfdc11aac07b42d 2026-11-19 delivery fee is in cart.py
 1 commit since this note
+Latest recorded test run passed at 13:37, from `pytest -q`.
+! Git shows 2 uncommitted files and 1 commit on no remote branch.
 decided de832b48b6d1f0a 2026-11-19 the delivery fee is 40, because the owner asked for it
 decided dfa07abf95e2c81 2026-11-19 no GST on the delivery fee, because the owner said so
 Your last messages, oldest first, as you wrote them, not decisions.
@@ -51,6 +53,8 @@ Your last messages, oldest first, as you wrote them, not decisions.
 - use unittest only, no new packages
 Other projects are api, blog. See one with tabstop status <name>.
 ```
+
+The card names the last recorded run and warns about uncommitted files, commits on no remote branch and a detached HEAD. A run the last session made a moment ago may not be read yet.
 
 "Every new session" has limits.
 
@@ -725,7 +729,7 @@ It reads Claude Code's transcripts in `~/.claude/projects`, or `projects` inside
 
 ## Privacy
 
-Tabstop makes no outbound network calls and has no telemetry or update check. Only `tabstop board` listens on a loopback port. It runs your own `git`. It calls no model itself, but its hooks add your notes and recent messages to the Claude Code session, which goes wherever Claude Code sends it. Messages are stored as typed, so a secret you pasted into a session is stored too. See [privacy.md](privacy.md).
+Tabstop makes no outbound network calls and has no telemetry or update check. Only `tabstop board` listens on a loopback port. It runs your own `git`. It calls no model itself, but its hooks add your notes, recent messages, the latest recorded test command and counts from git to the Claude Code session, which goes wherever Claude Code sends it. Messages are stored as typed, so a secret you pasted into a session is stored too. See [privacy.md](privacy.md).
 
 Tabstop copies the text of your conversations into its store so you can search it, but only from the projects you turned it on for. A session is told the names of your other projects and can run `tabstop status` or `tabstop search` on them, so don't treat Tabstop as a wall between projects.
 
@@ -738,6 +742,8 @@ A Codex session is read only when Codex's own session list (`state_N.sqlite` in 
 Tabstop reads no Codex session content outside the projects you chose. It never opens a rollout of another project, an unindexed rollout, a sub-agent session whose parent ran outside them, or anything under a home you did not turn on, and it never reads `auth.json`, `config.toml`, `history.jsonl` or memories. The one thing it does look at for projects you excluded is the `.git` pointer file while working out which repository a folder belongs to, never a session. The hooks do not widen this: a hook for a rollout in a home you did not turn on, or in a project you did not choose, reads nothing and says nothing of the session.
 
 It stores your messages, the agent's replies and their `tabstop` notes, plus a run record for each thread, with times, status, duration, token count and folder, and for a sub-agent its name and parent. From a rollout it also keeps each test command (the command with key-like values removed, as for Claude Code, and the verdict from its exit code and the end of its output), each file an `apply_patch` changed, as a path inside the project, and the sha a `git commit` printed. A sub-agent thread keeps these under its own run. It stores no other commands, no patch text, no command output beyond what a failing test run names, and no sub-agent conversations. `tabstop uninstall --codex` stops reading the one Codex home it selects (`$TABSTOP_CODEX_HOME`, else `$CODEX_HOME`, else `~/.codex`) and removes only the hooks Tabstop wrote from its `hooks.json`, deleting the file when nothing else was in it. What was stored stays, and turning it back on keeps the same home ID. Any other home you registered earlier stays on until you run the same command with that home selected, for example `TABSTOP_CODEX_HOME=<folder> tabstop uninstall --codex`. The command lists each home that is still on, and says the home was already off when it was.
+
+Tabstop calls no model for Codex either, but its Codex hooks add your notes, recent messages, the latest recorded test command and counts from git to the Codex session as context.
 
 #### Codex hooks
 
