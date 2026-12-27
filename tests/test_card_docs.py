@@ -1,0 +1,134 @@
+"""The docs, changelogs and version say what the two new card lines read (card S3)."""
+
+try:  # pins the local zone to noon; see clock.py
+    import clock
+except ModuleNotFoundError:
+    from tests import clock  # noqa: F401
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+import tabstop
+
+SESSION_GIT = (
+    "At session start it reads whether your checkout has uncommitted files, commits on no remote "
+    "branch or a detached HEAD. It stores none of this and prints no branch, file or remote name. "
+    "Remote branches are as of your last fetch."
+)
+FROM_GIT = "latest recorded test command and counts from git"
+HOOKS = (
+    f"they add your saved notes, recent messages, the {FROM_GIT} to the Claude Code session as "
+    "context."
+)
+CARD_FACTS = (
+    "The card names the last recorded run and warns about uncommitted files, commits on no remote "
+    "branch and a detached HEAD. A run the last session made a moment ago may not be read yet."
+)
+ADDED = (
+    "The session-start card shows the latest recorded test run and warns about uncommitted files, "
+    "unpushed commits and a detached HEAD. The reason is that a new session could start believing "
+    "work was tested and saved when it was not."
+)
+FIXED = "A named pipe or a slow git in a project no longer costs the session its start card."
+HEADING = "Every new session starts knowing it"
+
+
+def read(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def section(text: str, title: str) -> str:
+    """One section, from its heading to the next heading of the same or a higher level."""
+    lines = text.split("\n")
+    fenced, start, level = False, None, 0
+    for number, line in enumerate(lines):
+        if line.startswith("```"):
+            fenced = not fenced
+        found = None if fenced else re.match(r"(#+) (.*)", line)
+        if not found:
+            continue
+        if start is None and found.group(2).startswith(title):
+            start, level = number, len(found.group(1))
+        elif start is not None and len(found.group(1)) <= level:
+            return "\n".join(lines[start:number])
+    return "" if start is None else "\n".join(lines[start:])
+
+
+class Docs(unittest.TestCase):
+    def says(self, sentence: str, text: str, where: str):
+        self.assertTrue(sentence in text, f"{where} does not say: {sentence}")
+
+    def test_docs_say_what_the_card_reads(self):
+        privacy = read("docs/privacy.md")
+        cases = (
+            (
+                "",
+                "**Edits and test runs.**",
+                "The session-start card shows the latest test run recorded for that project, "
+                "with its result, time and command.",
+            ),
+            ("What it touches", "**Git:**", SESSION_GIT),
+            ("What leaves your computer", "**Git.**", SESSION_GIT),
+            ("What leaves your computer", "**Hooks.**", HOOKS),
+            (
+                "How it runs git",
+                "**Filters.**",
+                "A repository that names a filter shows uncommitted files as unknown on the start "
+                "card too.",
+            ),
+        )
+        for title, bullet, sentence in cases:
+            with self.subTest(section=title, bullet=bullet):
+                part = section(privacy, title) if title else privacy
+                found = "\n".join(line for line in part.split("\n") if bullet in line)
+                self.says(sentence, found, f"docs/privacy.md {bullet}")
+        reference = read("docs/reference.md")
+        with self.subTest("reference hooks sentence"):
+            found = "\n".join(line for line in reference.split("\n") if "but its hooks" in line)
+            self.says(FROM_GIT, found, "docs/reference.md hooks sentence")
+        with self.subTest("Codex path"):
+            self.says(
+                FROM_GIT, section(reference, "Codex CLI sessions"), "the Codex part of reference.md"
+            )
+
+    def test_reference_example_shows_both_lines(self):
+        part = section(read("docs/reference.md"), HEADING)
+        self.assertTrue(part, "the section is gone")
+        self.assertRegex(part, r"(?m)^Latest recorded test run \w+ at .*, from `.+`\.$")
+        self.assertRegex(part, r"(?m)^! Git shows .+\.$")
+        self.says(CARD_FACTS, part, "the section")
+        architecture = read("docs/architecture.md")
+        for fact in ("last recorded run", "commits on no remote branch and a detached HEAD"):
+            self.says(fact, architecture, "docs/architecture.md")
+
+    def test_changelog_entries_sit_under_0_8_0(self):
+        for name in ("CHANGELOG.md", "src/tabstop/CHANGELOG.md"):
+            with self.subTest(file=name):
+                found = re.search(r"(?ms)^## \[0\.8\.0\].*?$(.*?)(?=^## \[|\Z)", read(name))
+                self.assertIsNotNone(found, f"{name} has no 0.8.0 heading")
+                release = found.group(1)
+                for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
+                    block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
+                    self.assertIsNotNone(block, f"{name} 0.8.0 has no {heading}")
+                    self.says(sentence, block.group(1), f"{name} {heading}")
+
+    def test_versions_are_0_8_0(self):
+        version = re.search(r'(?m)^version = "(.+)"$', read("pyproject.toml")).group(1)
+        self.assertEqual(version, "0.8.0")
+        self.assertEqual(tabstop.__version__, "0.8.0")
+        done = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "version_sync.py"), "--check"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
