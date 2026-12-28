@@ -133,6 +133,19 @@ class Lines(Warned):
         (folder / "untracked.txt").write_text("x\n")
         self.assertEqual(self.git_lines(folder), ["! Git shows 3 uncommitted files."])
 
+    def test_untracked_files_count_when_config_hides_them(self):
+        folder = self.repo()
+        git(folder, "config", "status.showUntrackedFiles", "no")
+        (folder / "untracked.txt").write_text("x\n")
+        self.assertEqual(self.git_lines(folder), ["! Git shows 1 uncommitted file."])
+
+    def test_files_in_a_new_folder_each_count(self):
+        folder = self.repo()
+        (folder / "new").mkdir()
+        for name in ("one.txt", "two.txt", "three.txt"):
+            (folder / "new" / name).write_text("x\n")
+        self.assertEqual(self.git_lines(folder), ["! Git shows 3 uncommitted files."])
+
     def test_every_unpushed_commit_is_counted(self):
         folder = self.repo()
         self.commit(folder, "a.txt")
