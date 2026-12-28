@@ -133,32 +133,31 @@ class Docs(unittest.TestCase):
         ):
             self.says(fact, architecture, "docs/architecture.md")
 
-    def test_changelog_entries_sit_under_unreleased(self):
-        # The packaged copy holds released sections only (version_sync.py).
-        self.assertFalse(
-            "## [0.8.0]" in read("src/tabstop/CHANGELOG.md"),
-            "src/tabstop/CHANGELOG.md has a 0.8.0 heading",
-        )
-        for name in ("CHANGELOG.md",):
-            with self.subTest(file=name):
-                text = read(name)
-                self.assertFalse("## [0.8.0]" in text, f"{name} has a 0.8.0 heading")
-                found = re.search(r"(?ms)^## \[Unreleased\].*?$(.*?)(?=^## \[|\Z)", text)
-                self.assertIsNotNone(found, f"{name} has no Unreleased heading")
-                release = found.group(1)
-                for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
-                    block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
-                    self.assertIsNotNone(block, f"{name} Unreleased has no {heading}")
-                    self.says(sentence, block.group(1), f"{name} {heading}")
-
-    def test_version_is_left_to_the_release_pull_request(self):
-        # The release pull request sets the new version (release.yml).
+    def test_changelog_entries_sit_under_unreleased_or_this_version(self):
+        # The release pull request renames Unreleased to the version (release.yml), and the
+        # suite runs there too, so both states are right.
         version = re.search(r'(?m)^version = "(.+)"$', read("pyproject.toml")).group(1)
-        self.assertEqual(version, "0.7.0")
-        self.assertEqual(tabstop.__version__, "0.7.0")
+        text = read("CHANGELOG.md")
+        sections = dict(re.findall(r"(?ms)^## \[([^\]]+)\][^\n]*$(.*?)(?=^## \[|\Z)", text))
+        release = sections.get("Unreleased", "")
+        if ADDED not in flat(release):
+            release = sections.get(version, "")
+        for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
+            block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
+            self.assertIsNotNone(
+                block, f"CHANGELOG.md has no {heading} under Unreleased or {version}"
+            )
+            self.says(sentence, block.group(1), f"CHANGELOG.md {heading}")
+
+    def test_versions_agree_with_the_newest_released_heading(self):
+        # A feature branch keeps the last release, and the release pull request moves both.
+        version = re.search(r'(?m)^version = "(.+)"$', read("pyproject.toml")).group(1)
+        newest = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", read("CHANGELOG.md")).group(1)
+        self.assertEqual(version, newest)
+        self.assertEqual(tabstop.__version__, version)
         for name in ("plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"):
             with self.subTest(file=name):
-                self.assertEqual(json.loads(read(name))["version"], "0.7.0")
+                self.assertEqual(json.loads(read(name))["version"], version)
         done = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "version_sync.py"), "--check"],
             capture_output=True,
