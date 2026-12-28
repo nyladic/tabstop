@@ -215,7 +215,7 @@ def _ask(root: str, *args: str) -> subprocess.CompletedProcess | None:
 
 
 def _uncommitted(root: str) -> int | None:
-    done = _ask(root, "status", "--porcelain")
+    done = _ask(root, "status", "--porcelain", "--untracked-files=all")
     if done is None or done.returncode:
         return None
     rows = done.stdout.splitlines()
