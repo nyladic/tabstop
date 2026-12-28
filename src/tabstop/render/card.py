@@ -93,37 +93,38 @@ def not_shown_line(left: dict[str, int], command_name: str) -> str:
     return f"{sum(left.values())} more not shown. {command}"
 
 
-Final = Callable[[str], str]  # what is done to the card's text before it is delivered
+Own = Callable[[str], str]  # the rewrite of Tabstop's own command, never of recorded text
 
 
 def _as_written(text: str) -> str:
     return text
 
 
-def _size(lines: list[str], final: Final) -> int:
-    """The length of the lines as they are delivered."""
-    return len(final("\n".join(lines)))
+def _size(lines: list[str]) -> int:
+    return len("\n".join(lines))
 
 
-def _reserve(final: Final) -> int:
+def _reserve(own: Own) -> int:
     """Room for a footer as delivered. Its command is the one part that can be rewritten."""
     command = "See tabstop status"
-    return RESERVE + len(final(command)) - len(command)
+    return RESERVE + len(own(command)) - len(command)
 
 
-def _fixed(head: str, problems: list, count: int, after: list[str], name: str) -> Fixed:
-    lines = Fixed([head, *_problem_block(problems, count, name), *after])
+def _fixed(
+    head: str, problems: list, count: int, after: list[str], name: str, own: Own = _as_written
+) -> Fixed:
+    lines = Fixed([head, *_problem_block(problems, count, name, own), *after])
     lines.at = len(lines) - len(after)
     return lines
 
 
-def _problem_block(problems: list, count: int, command_name: str) -> list[str]:
+def _problem_block(
+    problems: list, count: int, command_name: str, own: Own = _as_written
+) -> list[str]:
     lines = [f"Needs attention. {textclean.clean(f.detail, 'DETAIL')}" for f in problems[:count]]
     if hidden := problems[count:]:
-        lines.append(
-            f"Needs attention. {len(hidden)} more not shown. "
-            f"See tabstop status {command_name} --all"
-        )
+        see = own(f"See tabstop status {command_name} --all")
+        lines.append(f"Needs attention. {len(hidden)} more not shown. {see}")
     return lines
 
 
@@ -178,13 +179,13 @@ def _footer(left: dict[str, int], command_name: str, project: str) -> str:
 
 
 def _mandatory(
-    head: str, problems: list, after: list[str], name: str, limit: int, final: Final
+    head: str, problems: list, after: list[str], name: str, limit: int, own: Own
 ) -> list[str] | None:
     """Keep the header, the problems and the since-lines, with fewer problems until they fit."""
     counts = range(min(len(problems), MAX_PROBLEMS), -1, -1) if problems else (0,)
     for count in counts:  # fewer problems, down to one line that says how many
-        fixed = _fixed(head, problems, count, after, name)
-        if _size(fixed, final) + 1 + _reserve(final) <= limit:
+        fixed = _fixed(head, problems, count, after, name, own)
+        if _size(fixed) + 1 + _reserve(own) <= limit:
             return fixed
     return None
 
@@ -197,28 +198,28 @@ def _cramped(
     names: tuple[str, str],
     limit: int,
     held: tuple = (),
-    final: Final = _as_written,
+    own: Own = _as_written,
 ) -> str:
     """Build a card too small for its mandatory part: whole lines from the end, then the problem
     line becomes its summary. Nothing is cut; the header, a warning and the footer always stay.
     The `held` lines are never dropped."""
     command_name, project = names
-    fixed = [head, *_problem_block(problems, 1 if problems else 0, command_name), *after]
+    fixed = [head, *_problem_block(problems, 1 if problems else 0, command_name, own), *after]
     keep = 2 if problems else 1
     dropped = 0
-    room = limit - 1 - _reserve(final)
-    while len(fixed) > keep and _size(fixed, final) > room:
+    room = limit - 1 - _reserve(own)
+    while len(fixed) > keep and _size(fixed) > room:
         last = len(fixed) - 1
         at = next((i for i in range(last, keep - 1, -1) if fixed[i] not in held), None)
         if at is None:
             break
         del fixed[at]
         dropped += 1
-    if _size(fixed, final) > room and problems:
+    if _size(fixed) > room and problems:
         # a warning is never dropped or cut: it becomes the one whole line that counts them
-        fixed[1] = _problem_block(problems, 0, command_name)[0]
+        fixed[1] = _problem_block(problems, 0, command_name, own)[0]
     footer = _footer(_counts(units, set(), dropped), command_name, project)
-    return final("\n".join([*fixed, footer]))
+    return "\n".join([*fixed, own(footer)])
 
 
 def _fill(
@@ -226,20 +227,20 @@ def _fill(
     units: Units,
     names: tuple[str, str],
     limit: int,
-    final: Final,
+    own: Own,
 ) -> str:
     """Choose units by priority, then drop the lowest chosen one until the card fits.
 
     Each pass removes one unit from a finite set, and with none chosen the card is the mandatory
     part plus a footer of at most CARD_FOOTER_CHARS, which the caller made fit, so this ends.
     """
-    chosen = _select(units, limit - _size(fixed, final) - 1)
+    chosen = _select(units, limit - _size(fixed) - 1)
     while True:
         left = _counts(units, chosen, 0)
-        footer = _footer(left, *names) if any(left.values()) else ""
+        footer = own(_footer(left, *names)) if any(left.values()) else ""
         lines = [*_assemble(units, fixed, chosen), *([footer] if footer else [])]
-        if _size(lines, final) <= limit or not chosen:
-            return final("\n".join(lines))
+        if _size(lines) <= limit or not chosen:
+            return "\n".join(lines)
         chosen.discard(max(chosen))
 
 
@@ -267,12 +268,11 @@ def card(
     limit: int = CARD_CHARS,
     ctx=None,
     evidence: Evidence | None = None,
-    final: Final = _as_written,
+    own: Own = _as_written,
 ) -> str:
     """Build a project's card from scratch within `limit` characters.
 
-    The limit holds for `final` of the card, which is what is returned, so nothing may lengthen it
-    afterwards.
+    `own` rewrites the command in Tabstop's footer lines, before they are measured.
 
     Always kept: the header, a problem, the states, the footer. Then, as room allows, rules, the
     newest 3 decisions and your last messages, each newest first, so nothing is kept
@@ -303,18 +303,21 @@ def card(
     # the git warnings ask first, so the since counts get what they leave of the one budget
     held = evidence.lines(db, found) if evidence and found else []
     with gitrun.bounded(evidence.budget if evidence else None):
-        activity = activity_line(db, seen, found, notes, shown, with_files=evidence is None)
+        activity = activity_line(
+            db, seen, found, notes, shown, count=evidence.since if evidence else None
+        )
     from tabstop.hooks.guard import proof_line
 
-    proof = proof_line(db, found) if found else ""
+    say = evidence.proof_line if evidence else proof_line
+    proof = say(db, found) if found else ""
     after = states + [line for line in (activity, proof, *held) if line]
     units = _units(db, found, notes)
 
     count = min(len(problems), MAX_PROBLEMS)
-    fixed = _fixed(head, problems, count, after, command_name)
+    fixed = _fixed(head, problems, count, after, command_name, own)
     everything = _assemble(units, fixed, set(range(len(units))))
-    if all(kind != "decided+" for kind, _ in units) and _size(everything, final) <= limit:
-        return final("\n".join(everything))
-    if (limited := _mandatory(head, problems, after, command_name, limit, final)) is None:
-        return _cramped(head, problems, after, units, names, limit, tuple(held), final)
-    return _fill(limited, units, names, limit, final)
+    if all(kind != "decided+" for kind, _ in units) and _size(everything) <= limit:
+        return "\n".join(everything)
+    if (limited := _mandatory(head, problems, after, command_name, limit, own)) is None:
+        return _cramped(head, problems, after, units, names, limit, tuple(held), own)
+    return _fill(limited, units, names, limit, own)

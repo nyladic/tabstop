@@ -1,33 +1,66 @@
 """The two lines of the session-start card that say what is verified: the latest recorded test run
 and what git warns about in the session's own checkout. Nothing here is stored."""
 
+import json
 import os
 import re
 import sqlite3
 import subprocess
 from pathlib import Path
 
-from tabstop.core import gitrun, projects, proof, readctx, testruns, textclean
+from tabstop.core import factbook, gitrun, projects, proof, testruns
 from tabstop.core.clock import at_stamp
-from tabstop.core.testparse import display_command
-from tabstop.hooks.guard import record_hook_failure
+from tabstop.hooks.guard import proof_line, record_hook_failure
 
+from .git import repo_since, unborn
 from .testview import result_word
 from .text import counted
 
 CARD_GIT_SECONDS = 1.0  # for all the git calls of one card
 COMMAND_CHARS = 120
+CARD_CHARS = 2000  # for the card and every notice, in every branch of the hook
+NOTICE_CHARS = 1200  # of those for the notices, so a card keeps its room
+NOT_ALL = "Some lines are not shown."
 RUN_START = "Latest recorded test run"
 RUNS_PARKED = "Latest test run unknown, older runs are still being checked."
 RUN_UNKNOWN = "Latest test run unknown."
 GIT_UNKNOWN = "! Git state unknown, so check for uncommitted and unpushed work."
 STATUS_LINE = re.compile(r"[ MTADRCU?!]{2} .")
-# by the instant, since the stored text of two times does not sort as the times do
-LATEST_SQL = (
-    "SELECT id, ref, at, command, result FROM test_runs INDEXED BY tests_time "
-    f"WHERE project = ? AND hidden = 0 AND {testruns.ALLOWED} "
-    "ORDER BY julianday(at) DESC, id DESC LIMIT 1"
+# one statement, so the generations and the runs are read at one moment
+CURRENT_SQL = (
+    "SELECT COALESCE((SELECT value FROM meta WHERE key = 'scope_generation'), 0), "
+    "COALESCE((SELECT value FROM meta WHERE key = 'ignore_generation'), 0), "
+    "json_group_array(ref) FROM test_runs "
+    f"WHERE ref IN (SELECT value FROM json_each(?)) AND {factbook.visible()}"
 )
+
+
+def _held(line: str) -> bool:
+    """Whether a line is evidence, which is cut only when nothing else is left to cut."""
+    starts = (RUN_START + " ", RUNS_PARKED, RUN_UNKNOWN, "! ")
+    return line.startswith(starts)
+
+
+def capped(lines: list[str], limit: int = CARD_CHARS) -> str:
+    """The lines as one text of at most `limit` characters, the last step of what a hook says.
+
+    Whole lines go first, from the end, never the first line or evidence. Then the longest line
+    is shortened, evidence last, until the text fits.
+    """
+    lines = list(lines)
+    if len("\n".join(lines)) <= limit:
+        return "\n".join(lines)
+    while len("\n".join([*lines, NOT_ALL])) > limit:
+        at = next((i for i in range(len(lines) - 1, 0, -1) if not _held(lines[i])), None)
+        if at is None:
+            break
+        del lines[at]
+    lines.append(NOT_ALL)
+    while (over := len("\n".join(lines)) - limit) > 0:
+        rank = [(not _held(line), len(line), i) for i, line in enumerate(lines)]
+        _, size, at = max(one for one in rank if one[1] > 1)
+        lines[at] = lines[at][: max(size - over - 1, 0)] + "…"
+    return "\n".join(lines)
 
 
 class Evidence:
@@ -36,54 +69,69 @@ class Evidence:
     def __init__(self, folder: str):
         self.folder = folder
         self.budget = gitrun.Budget(CARD_GIT_SECONDS)
-        self.run: tuple | None = None
-        self.shown = False
         self.generations: tuple = ()
+        self.start(None)
 
     def start(self, snapshot) -> None:
         """Begin one render. The budget is kept, so a second render gets only what is left."""
-        self.run, self.shown = None, False
-        self.generations = (snapshot.scope_generation, snapshot.ignore_generation)
+        self.run = ""  # the ref of the run the run line names
+        self.proof_refs: list = []  # the refs of the runs the proof line rests on
+        self.checkout: str | None = ""  # None when git or its files could not be read
+        self.shown = False
+        if snapshot:
+            self.generations = (snapshot.scope_generation, snapshot.ignore_generation)
+
+    def proof_line(self, db: sqlite3.Connection, project: str) -> str:
+        line = proof_line(db, project, refs=self.proof_refs)
+        self.shown = self.shown or bool(line)
+        return line
 
     def lines(self, db: sqlite3.Connection, project: str) -> list[str]:
         found = [self._run_line(db, project), self._git_line(db, project)]
         lines = [line for line in found if line]
-        self.shown = bool(lines)
+        self.shown = self.shown or bool(lines)
         return lines
+
+    def since(self, since: str) -> tuple[int, int, str]:
+        """The commits since a moment in the same admitted checkout the warnings are about."""
+        if not self.checkout:
+            return 0, 0, "" if self.checkout == "" else "git unknown"
+        with gitrun.bounded(self.budget):
+            return repo_since(self.checkout, since, with_files=False)
 
     def current(self, db: sqlite3.Connection, context: str) -> str:
         """The context as it may still be printed. Empty when the scope or the ignores changed
-        since the render, and without the run line when its run is gone or hidden."""
+        since the render. A run line or a proof line is dropped when a run it rests on is gone
+        or hidden."""
         if not context or not self.shown:
             return context
-        if readctx.fresh_generations(db) != self.generations:
-            return ""
-        if self.run is None:
-            return context
+        asked = [ref for ref in (self.run, *self.proof_refs) if ref]
         try:
-            held = db.execute(
-                "SELECT 1 FROM test_runs WHERE id = ? AND ref = ? AND hidden = 0", self.run
-            ).fetchone()
+            row = db.execute(CURRENT_SQL, (json.dumps(asked),)).fetchone()
         except sqlite3.Error:
             record_hook_failure("test run")
-            held = None
-        if held:
-            return context
-        return "\n".join(x for x in context.split("\n") if not x.startswith(RUN_START + " "))
+            return ""
+        if (row[0], row[1]) != self.generations:
+            return ""
+        held = set(json.loads(row[2]))
+        lines = context.split("\n")
+        if self.run and self.run not in held:
+            lines = [x for x in lines if not x.startswith(RUN_START + " ")]
+        if not held.issuperset(self.proof_refs):
+            lines = [x for x in lines if not (x.startswith("! ") and "saying it is done" in x)]
+        return "\n".join(lines)
 
     def _run_line(self, db: sqlite3.Connection, project: str) -> str:
         try:
             if proof.waiting(db):
                 return RUNS_PARKED
-            testruns.allow_folders(db)
-            row = db.execute(LATEST_SQL, (project,)).fetchone()
+            row = testruns.latest(db, project)
             if row is None:
                 return ""
-            command = textclean.clean(display_command(row["command"]), "COMMAND")
-            command = " ".join(command.split())  # masked whole first, then one line, then cut
+            command = " ".join(row["shown"].split())  # masked whole first, then one line, then cut
             if len(command) > COMMAND_CHARS:
                 command = command[: COMMAND_CHARS - 1] + "…"
-            self.run = (row["id"], row["ref"])
+            self.run = row["ref"]
             word = result_word(row["result"])
             return f"{RUN_START} {word} {at_stamp(row['at'])}, from `{command}`."
         except Exception:
@@ -92,23 +140,27 @@ class Evidence:
 
     def _git_line(self, db: sqlite3.Connection, project: str) -> str:
         try:
-            root = _checkout(db, self.folder, project)
-            if not root:
-                return ""
+            self.checkout = None
             with gitrun.bounded(self.budget):
-                return _warnings(root)
+                self.checkout = _checkout(db, self.folder, project)
+                if self.checkout:
+                    return _warnings(self.checkout)
+            return "" if self.checkout == "" else GIT_UNKNOWN
         except Exception:
             record_hook_failure("git warnings")
+            self.checkout = None
             return GIT_UNKNOWN
 
 
-def _checkout(db: sqlite3.Connection, folder: str, project: str) -> str:
-    """The top of the session's own checkout, found from the files alone, when it belongs to the
-    card's project and the snapshot admits it. Empty otherwise, and then git is not started."""
+def _checkout(db: sqlite3.Connection, folder: str, project: str) -> str | None:
+    """The one checkout every git read of the card goes to: the top of the session's own, when it
+    belongs to the card's project and the snapshot admits it. It is found and admitted from the
+    files alone, then git must name the same top. Empty when there is none to read, and None when
+    its pointer or git could not be read."""
     facts = projects.snapshot_facts(db)
     path = Path(facts.realpath(folder) if facts else os.path.realpath(folder))
     for top in (path, *path.parents):
-        if (top / ".git").is_dir() or (top / ".git").is_file():
+        if os.path.lexists(top / ".git"):
             break
     else:
         return ""
@@ -116,7 +168,14 @@ def _checkout(db: sqlite3.Connection, folder: str, project: str) -> str:
     if root in projects.broad_places() or not projects.snapshot_admits(db, root):
         return ""
     owner = projects.attribute(root, "", facts, db=db)
-    return root if projects.project_id(owner) == project else ""
+    if projects.project_id(owner) != project:
+        return ""
+    if not (top / ".git").is_dir() and not projects.git_file_root(root):
+        return None
+    try:
+        return root if str(gitrun.toplevel(root)) == root else None
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _ask(root: str, *args: str) -> subprocess.CompletedProcess | None:
@@ -141,9 +200,7 @@ def _unpushed(root: str, attached: bool) -> int | None:
     if done is None:
         return None
     if done.returncode:
-        head = _ask(root, "rev-parse", "--verify", "-q", "HEAD")
-        unborn = attached and head is not None and head.returncode == 1
-        return 0 if unborn else None
+        return 0 if attached and unborn(root) else None
     count = done.stdout.strip()
     if not count.isdigit():
         return None
@@ -158,11 +215,6 @@ def _unpushed(root: str, attached: bool) -> int | None:
 
 def _warnings(root: str) -> str:
     """One line of what is true and what is unknown in a checkout, empty when all is clean."""
-    try:
-        if str(gitrun.toplevel(root)) != root:
-            return GIT_UNKNOWN
-    except (OSError, subprocess.SubprocessError):
-        return GIT_UNKNOWN
     files = _uncommitted(root)
     head = _ask(root, "symbolic-ref", "-q", "HEAD")
     attached = head is not None and not head.returncode and head.stdout.startswith("refs/")

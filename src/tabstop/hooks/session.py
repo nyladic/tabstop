@@ -132,6 +132,7 @@ def session_context(
     """
     from tabstop.render import card
     from tabstop.render import text as render_text
+    from tabstop.render.evidence import CARD_CHARS, NOTICE_CHARS, capped
 
     cwd = real_folder(db, folder)
     if projects.open_snapshot(db) is not None:
@@ -145,34 +146,30 @@ def session_context(
         cwd, sources.session_root(db, session), projects.snapshot_facts(db), db=db
     )
     project = projects.project_id(root)
-
-    def final(text: str) -> str:
-        """Every rewrite of what is delivered, done once, so the card can be measured on it."""
-        return render_text.printable_lines(for_claude(text))
-
+    if notice:  # Tabstop's own words, so its command is named as this machine runs it
+        notice = capped(render_text.printable_lines(for_claude(notice)).split("\n"), NOTICE_CHARS)
     if not root:
-        parts = [final("This folder is not a Tabstop project, so there are no notes for it.")]
+        parts = ["This folder is not a Tabstop project, so there are no notes for it."]
     elif refs.has_project(db, project):
         # the notices go out with the card, so they come out of its limit
-        room = card.CARD_CHARS - (len(final(notice)) + 1 if notice else 0)
-        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence, final=final)]
+        room = CARD_CHARS - (len(notice) + 1 if notice else 0)
+        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence, own=for_claude)]
     else:
         parts = [
             f"Tabstop has no notes yet for {projects.base_name(root)}, a project new to it. "
             "Each note gets an ID, which is not a commit."
         ]
-        if line := proof_line(db, project):
+        say = evidence.proof_line if evidence else proof_line
+        if line := say(db, project):
             parts.append(line)
         if evidence:
             parts += evidence.lines(db, project)
-        parts = [final(part) for part in parts]
     if notice:
-        parts.append(final(notice))
+        parts.append(notice)
+    body = capped(render_text.printable_lines("\n".join(parts)).split("\n"))
     others = other_projects(db, project, ctx=ctx)
-    if others:
-        parts.append(final(others))
-    parts.append(final(NOTE_INSTRUCTION))
-    return "\n".join(parts)
+    tail = [for_claude(part) for part in (others, NOTE_INSTRUCTION) if part]
+    return "\n".join([body, render_text.printable_lines("\n".join(tail))])
 
 
 def session_names(data: dict, session: str) -> tuple:

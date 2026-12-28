@@ -159,6 +159,23 @@ def uncommitted(folder: str) -> int | None:
     return None if dirty is None else len(dirty.splitlines())
 
 
+def unborn(folder: str) -> bool | None:
+    """Whether the branch has no commit yet. None when git did not say, as when a check failed or
+    ran out of time."""
+    import subprocess
+
+    from tabstop.core import gitrun
+
+    try:
+        branch = gitrun.run(folder, "symbolic-ref", "-q", "HEAD", check=False)
+        if branch.returncode:
+            return False if branch.returncode == 1 else None  # 1 is a detached HEAD
+        head = gitrun.run(folder, "rev-parse", "--verify", "-q", "HEAD", check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: False, 1: True}.get(head.returncode)
+
+
 def repo_since(folder: str, since: str, with_files: bool = True) -> tuple[int, int, str]:
     """Return commits since a note, uncommitted files, and what could not be known.
 
@@ -189,16 +206,22 @@ def repo_since(folder: str, since: str, with_files: bool = True) -> tuple[int, i
             return 0, 0, "uncommitted files unknown" if not why else why + ", files unknown"
         return 0, files, why
 
-    if (
-        git_output(folder, "symbolic-ref", "-q", "HEAD") is not None
-        and git_output(folder, "rev-parse", "--verify", "-q", "HEAD") is None
-    ):
+    empty = unborn(folder)
+    if empty:
         return count("no commits yet")
-    log = git_output(folder, "log", "--oneline", "--first-parent", f"--since={since}")
-    if git_output(folder, "rev-parse", "--abbrev-ref", "HEAD") is None or log is None:
+    # a count, so no subject is ever read
+    found = git_output(
+        folder, "rev-list", "--count", "--first-parent", f"--since={since}", "HEAD", "--"
+    )
+    commits = (found or "").strip()
+    if (
+        empty is None
+        or not commits.isdigit()
+        or git_output(folder, "rev-parse", "--abbrev-ref", "HEAD") is None
+    ):
         return count("commits unknown")
     _none, files, why = count("")
-    return len(log.splitlines()), files, why
+    return int(commits), files, why
 
 
 def branch_of(root: str) -> str | None:

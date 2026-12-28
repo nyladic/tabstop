@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tabstop.core import agentgit, isotime, proof, testruns, textclean
+from tabstop.core import agentgit, factbook, isotime, proof, testruns, textclean
 from tabstop.core.slim import dataclass, field
 from tabstop.render.text import first_sentence, note_text
 
@@ -429,7 +429,7 @@ def project_tests_after(db, row: sqlite3.Row, edited_at: str | None) -> tuple[st
         return None
     testruns.allow_folders(db)
     found = db.execute(
-        f"SELECT at, agent FROM test_runs WHERE project = ? AND hidden = 0 AND {testruns.ALLOWED} "
+        f"SELECT at, agent FROM test_runs WHERE project = ? AND {factbook.visible()} "
         "AND result IN (?,?) AND agent != ? ORDER BY at DESC, id DESC LIMIT 1",
         (row["project"], *PASSED, row["agent_id"]),
     ).fetchone()
