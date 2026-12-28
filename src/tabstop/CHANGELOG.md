@@ -2,16 +2,6 @@
 
 All notable changes to Tabstop are listed here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] - 2026-12-28
-
-### Added
-
-- The session-start card shows the latest recorded test run and warns about uncommitted files, unpushed commits and a detached HEAD. The reason is that a new session could start believing work was tested and saved when it was not.
-
-### Fixed
-
-- A named pipe or a slow git in a project no longer costs the session its start card.
-
 ## [0.7.0] - 2026-12-12
 
 ### Added

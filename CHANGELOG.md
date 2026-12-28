@@ -4,8 +4,6 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-28
-
 ### Added
 
 - The session-start card shows the latest recorded test run and warns about uncommitted files, unpushed commits and a detached HEAD. The reason is that a new session could start believing work was tested and saved when it was not.
