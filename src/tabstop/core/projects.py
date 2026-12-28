@@ -90,8 +90,8 @@ POINTER_BYTES = 4096
 
 
 def pointer_text(path: Path) -> str:
-    """The text of a git pointer file. OSError for a link, a pipe, a device or a file past 4 KB,
-    and nothing waits on any of them."""
+    """The text of a git pointer file. OSError for a link, a pipe, a device, a file past 4 KB or
+    one holding a NUL, which no path can, and nothing waits on any of them."""
     data = b""
     with safeopen.open_regular(path) as handle:
         while len(data) <= POINTER_BYTES:
@@ -99,8 +99,8 @@ def pointer_text(path: Path) -> str:
             if not chunk:
                 break
             data += chunk
-    if len(data) > POINTER_BYTES:
-        raise OSError("the git pointer file is too large")
+    if len(data) > POINTER_BYTES or b"\0" in data:
+        raise OSError("the git pointer file cannot be read")
     return data.decode("utf-8", "replace").strip()
 
 
