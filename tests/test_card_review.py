@@ -18,10 +18,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake import FakeSession
 from smalllib import GIT_START, RUN_START, Small, git
-from tabstop.core import projects, readctx
+from tabstop.core import gitrun, projects, readctx
 from tabstop.hooks import session as hooks_session
 from tabstop.render import delta
-from tabstop.store import connection, scope
+from tabstop.store import connection, refs, scope
 from test_card_git import matches
 from test_runs import result
 
@@ -70,7 +70,7 @@ class Checkout(Review):
 class Gone(Review):
     """A failed run with a named test, gone between the render and the print."""
 
-    def failed(self, name, notes, newer):
+    def failed(self, name, notes, newer, output=FAILED_OUTPUT):
         folder = self.repo(name)
         if notes:
             self.note(folder, text=f"keep {name} small")
@@ -85,7 +85,7 @@ class Gone(Review):
             {"type": "assistant", "message": {"role": "assistant", "content": content}},
             f"ev-{name}",
         )
-        result(work, name, "Exit code 1\n" + FAILED_OUTPUT, error=True)
+        result(work, name, "Exit code 1\n" + output, error=True)
         self.read()
         if newer:  # the latest run is another one, so only the proof line holds the failed run
             self.run_row(folder, "pytest later", "unclear", self.at(1))
@@ -108,6 +108,51 @@ class Gone(Review):
                         self.assertNotIn("tests failed", out)
                         self.assertIn("Tabstop", out)
 
+    def reassign(self, db, column, value):
+        """As `ingest.repair` files a run again: another project and folder, the same ref."""
+        elsewhere = self.work / "elsewhere"
+        elsewhere.mkdir(exist_ok=True)
+        db.execute(
+            f"UPDATE test_runs SET project = ?, cwd = ?, root = ? WHERE {column} = ?",
+            (projects.project_id(str(elsewhere)), str(elsewhere), str(elsewhere), value),
+        )
+
+    def test_a_cut_proof_line_of_a_gone_run_is_dropped_too(self):
+        other = connection.connect(self.path)
+        self.addCleanup(other.close)
+        long_name = "test_zz_secret_name_" + "n" * 2500
+        output = FAILED_OUTPUT.replace("test_zz_secret_name", long_name)
+        # the no-notes card, the branch that cuts a long evidence line to fit
+        with mock.patch.object(refs, "has_project", lambda *_a: False):
+            for how in ("erase", "hidden"):
+                for seam in ("rendered", "print"):
+                    name = f"cut-{how}-{seam}"
+                    with self.subTest(how=how, seam=seam):
+                        folder = self.failed(name, False, False, output=output)
+                        before = self.hook(folder, session=f"{name}-a")
+                        self.assertIn("tests failed", before)
+                        self.assertIn("zz_secret_name", before)
+                        self.assertNotIn("before saying it is done", before, "the line was not cut")
+                        out = self.gone(folder, name, how, seam, other)
+                        self.assertNotIn("zz_secret_name", out)
+                        self.assertNotIn("tests failed", out)
+                        self.assertIn("Tabstop", out)
+
+    def test_a_run_filed_elsewhere_before_the_print_leaves_the_card(self):
+        other = connection.connect(self.path)
+        self.addCleanup(other.close)
+        for seam in ("rendered", "print"):
+            for line in ("run", "proof"):
+                name = f"move-{line}-{seam}"
+                with self.subTest(line=line, seam=seam):
+                    # with a newer run, only the proof line holds the failed one
+                    folder = self.failed(name, True, line == "proof", output=FAILED_OUTPUT)
+                    before = self.hook(folder, session=f"{name}-a")
+                    wanted = "tests failed" if line == "proof" else "from `pytest -q`"
+                    self.assertIn(wanted, before)
+                    out = self.gone(folder, name, "move", seam, other)
+                    self.assertNotIn(wanted, out)
+
     def gone(self, folder, name, how, seam, other):
         from tabstop.store import actions
 
@@ -119,6 +164,8 @@ class Gone(Review):
             done.append(1)
             if how == "erase":
                 actions.erase(other, f"ev-{name}")
+            elif how == "move":
+                self.reassign(other, "event_ref", f"ev-{name}")
             else:
                 other.execute(
                     "UPDATE test_runs SET hidden = 1 WHERE event_ref = ?", (f"ev-{name}",)
@@ -273,6 +320,19 @@ class Head(Review):
                 self.assertTrue(hit, "HEAD was never verified")
                 self.assertNotIn("no commits yet", card)
                 self.assertIn("unknown", card)
+
+
+class Stdin(Review):
+    def test_git_given_input_does_not_wait_for_the_deadline(self):
+        folder = self.repo()
+        began = time.monotonic()
+        try:
+            with gitrun.bounded(gitrun.Budget(2.0)):
+                done = gitrun.run(str(folder), "hash-object", "--stdin", stdin="one\n")
+        except subprocess.TimeoutExpired:
+            self.fail(f"git never got its input, {time.monotonic() - began:.1f} s")
+        self.assertLess(time.monotonic() - began, 1.0, "git waited before it got its input")
+        self.assertEqual(len(done.stdout.strip()), 40)
 
 
 class Huge(Review):
