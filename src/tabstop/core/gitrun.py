@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import subprocess
+import threading
 import time
 from contextvars import ContextVar
 from pathlib import Path
@@ -101,6 +102,18 @@ class Budget:
 
 _BUDGET: ContextVar[Budget | None] = ContextVar("git_budget", default=None)
 REAP_SECONDS = 0.2  # for a killed git to leave
+CAPTURE_BYTES = 1 << 20  # of one stream under a budget, and past it there is no answer
+
+
+class Oversized(OSError):
+    """Git wrote more than is read, so its answer is not known."""
+
+
+def _drain(pipe, held: bytearray) -> None:
+    """Read a pipe to its end, keeping no more than one byte past the cap."""
+    with contextlib.suppress(OSError, ValueError), pipe:
+        while chunk := pipe.read1(65536):
+            held += chunk[: CAPTURE_BYTES + 1 - len(held)]
 
 
 @contextlib.contextmanager
@@ -141,19 +154,33 @@ def _execute(
         env=env,
         start_new_session=True,
     )
+    held = []
+    for name in ("stdout", "stderr"):  # read here, so that communicate only feeds and waits
+        kept = bytearray()
+        reader = threading.Thread(target=_drain, args=(getattr(process, name), kept), daemon=True)
+        setattr(process, name, None)
+        reader.start()
+        held.append((reader, kept))
     try:
-        out, err = process.communicate(data, timeout=room)
+        for reader, _ in held:
+            reader.join(max(budget.left(), 0))
+        process.communicate(data, timeout=max(min(timeout, budget.left()), 0))
+        if any(reader.is_alive() for reader, _ in held):  # a child of git still holds a pipe
+            raise subprocess.TimeoutExpired(args, room)
     except BaseException:
         _kill(process)
         raise
+    if any(len(kept) > CAPTURE_BYTES for _, kept in held):
+        raise Oversized("git wrote more than is read")
+    out, err = (bytes(kept) for _, kept in held)
     if check and process.returncode:
         raise subprocess.CalledProcessError(process.returncode, args, out, err)
     return subprocess.CompletedProcess(args, process.returncode, out, err)
 
 
 def _kill(process: subprocess.Popen) -> None:
-    """Kill the process group and wait a bounded time. The pipes are closed unread, since a child
-    that left the group can hold them open for ever."""
+    """Kill the process group and wait a bounded time. No pipe is read to its end here, since a
+    child that left the group can hold one open for ever."""
     try:
         if hasattr(os, "killpg"):  # Windows has no process groups
             os.killpg(process.pid, signal.SIGKILL)
