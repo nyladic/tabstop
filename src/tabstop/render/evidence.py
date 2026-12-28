@@ -7,6 +7,7 @@ import re
 import sqlite3
 import subprocess
 from pathlib import Path
+from typing import TypeGuard
 
 from tabstop.core import factbook, gitrun, projects, proof, testruns
 from tabstop.core.clock import at_stamp
@@ -48,7 +49,7 @@ class Backed(str):
         return line
 
 
-def _held(line: str) -> bool:
+def _held(line: str) -> TypeGuard[Backed]:
     return isinstance(line, Backed)
 
 
@@ -105,7 +106,8 @@ class Evidence:
             self.generations = (snapshot.scope_generation, snapshot.ignore_generation)
 
     def proof_line(self, db: sqlite3.Connection, project: str) -> str:
-        self.project, refs = project, []
+        self.project = project
+        refs: list[str] = []
         line = proof_line(db, project, refs=refs)
         self.shown = self.shown or bool(line)
         return Backed(line, refs) if line else ""
@@ -114,7 +116,7 @@ class Evidence:
         self.project = project
         found = [self._run_line(db, project), self._git_line(db, project)]
         # the run line arrives with its run, and the others rest on none
-        lines = [x if isinstance(x, Backed) else Backed(x) for x in found if x]
+        lines: list[str] = [x if isinstance(x, Backed) else Backed(x) for x in found if x]
         self.shown = self.shown or bool(lines)
         return lines
 

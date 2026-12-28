@@ -92,7 +92,8 @@ class Budget:
     """One deadline that several git processes share. It starts when the first one asks."""
 
     def __init__(self, seconds: float):
-        self.seconds, self.end = seconds, None
+        self.seconds = seconds
+        self.end: float | None = None
 
     def left(self) -> float:
         if self.end is None:
