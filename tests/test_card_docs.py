@@ -4,6 +4,7 @@ try:  # pins the local zone to noon; see clock.py
     import clock
 except ModuleNotFoundError:
     from tests import clock  # noqa: F401
+import json
 import re
 import subprocess
 import sys
@@ -132,21 +133,27 @@ class Docs(unittest.TestCase):
         ):
             self.says(fact, architecture, "docs/architecture.md")
 
-    def test_changelog_entries_sit_under_0_8_0(self):
+    def test_changelog_entries_sit_under_unreleased(self):
         for name in ("CHANGELOG.md", "src/tabstop/CHANGELOG.md"):
             with self.subTest(file=name):
-                found = re.search(r"(?ms)^## \[0\.8\.0\].*?$(.*?)(?=^## \[|\Z)", read(name))
-                self.assertIsNotNone(found, f"{name} has no 0.8.0 heading")
+                text = read(name)
+                self.assertFalse("## [0.8.0]" in text, f"{name} has a 0.8.0 heading")
+                found = re.search(r"(?ms)^## \[Unreleased\].*?$(.*?)(?=^## \[|\Z)", text)
+                self.assertIsNotNone(found, f"{name} has no Unreleased heading")
                 release = found.group(1)
                 for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
                     block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
-                    self.assertIsNotNone(block, f"{name} 0.8.0 has no {heading}")
+                    self.assertIsNotNone(block, f"{name} Unreleased has no {heading}")
                     self.says(sentence, block.group(1), f"{name} {heading}")
 
-    def test_versions_are_0_8_0(self):
+    def test_version_is_left_to_the_release_pull_request(self):
+        # The release pull request sets the new version (release.yml).
         version = re.search(r'(?m)^version = "(.+)"$', read("pyproject.toml")).group(1)
-        self.assertEqual(version, "0.8.0")
-        self.assertEqual(tabstop.__version__, "0.8.0")
+        self.assertEqual(version, "0.7.0")
+        self.assertEqual(tabstop.__version__, "0.7.0")
+        for name in ("plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"):
+            with self.subTest(file=name):
+                self.assertEqual(json.loads(read(name))["version"], "0.7.0")
         done = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "version_sync.py"), "--check"],
             capture_output=True,
