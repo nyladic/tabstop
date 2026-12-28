@@ -14,7 +14,7 @@ from tabstop.hooks.guard import proof_line, record_hook_failure
 
 from .git import repo_since, unborn
 from .testview import result_word
-from .text import counted
+from .text import counted, printable
 
 CARD_GIT_SECONDS = 1.0  # for all the git calls of one card
 COMMAND_CHARS = 120
@@ -26,19 +26,40 @@ RUNS_PARKED = "Latest test run unknown, older runs are still being checked."
 RUN_UNKNOWN = "Latest test run unknown."
 GIT_UNKNOWN = "! Git state unknown, so check for uncommitted and unpushed work."
 STATUS_LINE = re.compile(r"[ MTADRCU?!]{2} .")
-# one statement, so the generations and the runs are read at one moment
+# one statement, so the generations and the runs are read at one moment. The plus keeps the lookup
+# on the refs, where the project's index would walk every run
 CURRENT_SQL = (
     "SELECT COALESCE((SELECT value FROM meta WHERE key = 'scope_generation'), 0), "
     "COALESCE((SELECT value FROM meta WHERE key = 'ignore_generation'), 0), "
     "json_group_array(ref) FROM test_runs "
-    f"WHERE ref IN (SELECT value FROM json_each(?)) AND {factbook.visible()}"
+    f"WHERE ref IN (SELECT value FROM json_each(?)) AND +project = ? AND {factbook.visible()}"
 )
 
 
+class Backed(str):
+    """A line of evidence, with the refs of the stored runs it rests on. It is cut only when
+    nothing else is left to cut."""
+
+    refs: tuple
+
+    def __new__(cls, text: str, refs=()):
+        line = super().__new__(cls, text)
+        line.refs = tuple(refs)
+        return line
+
+
 def _held(line: str) -> bool:
-    """Whether a line is evidence, which is cut only when nothing else is left to cut."""
-    starts = (RUN_START + " ", RUNS_PARKED, RUN_UNKNOWN, "! ")
-    return line.startswith(starts)
+    return isinstance(line, Backed)
+
+
+def printable_body(parts: list[str]) -> list[str]:
+    """The parts as printable lines, a line of evidence keeping its runs."""
+    body = []
+    for part in parts:
+        for line in part.split("\n"):
+            shown = printable(line)
+            body.append(Backed(shown, part.refs) if isinstance(part, Backed) else shown)
+    return body
 
 
 def capped(lines: list[str], limit: int = CARD_CHARS) -> str:
@@ -74,21 +95,26 @@ class Evidence:
 
     def start(self, snapshot) -> None:
         """Begin one render. The budget is kept, so a second render gets only what is left."""
-        self.run = ""  # the ref of the run the run line names
-        self.proof_refs: list = []  # the refs of the runs the proof line rests on
+        self.project = ""
+        self.card_lines: list[str] = []  # the card as lines, before they are joined
+        self.body: list[str] = []  # what the cap is given, before it cuts anything
+        self.tail = ""  # what follows the capped body
         self.checkout: str | None = ""  # None when git or its files could not be read
         self.shown = False
         if snapshot:
             self.generations = (snapshot.scope_generation, snapshot.ignore_generation)
 
     def proof_line(self, db: sqlite3.Connection, project: str) -> str:
-        line = proof_line(db, project, refs=self.proof_refs)
+        self.project, refs = project, []
+        line = proof_line(db, project, refs=refs)
         self.shown = self.shown or bool(line)
-        return line
+        return Backed(line, refs) if line else ""
 
     def lines(self, db: sqlite3.Connection, project: str) -> list[str]:
+        self.project = project
         found = [self._run_line(db, project), self._git_line(db, project)]
-        lines = [line for line in found if line]
+        # the run line arrives with its run, and the others rest on none
+        lines = [x if isinstance(x, Backed) else Backed(x) for x in found if x]
         self.shown = self.shown or bool(lines)
         return lines
 
@@ -99,27 +125,27 @@ class Evidence:
         with gitrun.bounded(self.budget):
             return repo_since(self.checkout, since, with_files=False)
 
+    def text(self, body: list[str]) -> str:
+        """The capped body and what follows it."""
+        return "\n".join([capped(body), self.tail])
+
     def current(self, db: sqlite3.Connection, context: str) -> str:
         """The context as it may still be printed. Empty when the scope or the ignores changed
-        since the render. A run line or a proof line is dropped when a run it rests on is gone
-        or hidden."""
+        since the render. A line is dropped when a run it rests on is gone, hidden or filed under
+        another project, and the cap is applied to what is left."""
         if not context or not self.shown:
             return context
-        asked = [ref for ref in (self.run, *self.proof_refs) if ref]
+        asked = sorted({ref for line in self.body if _held(line) for ref in line.refs})
         try:
-            row = db.execute(CURRENT_SQL, (json.dumps(asked),)).fetchone()
+            row = db.execute(CURRENT_SQL, (json.dumps(asked), self.project)).fetchone()
         except sqlite3.Error:
             record_hook_failure("test run")
             return ""
         if (row[0], row[1]) != self.generations:
             return ""
         held = set(json.loads(row[2]))
-        lines = context.split("\n")
-        if self.run and self.run not in held:
-            lines = [x for x in lines if not x.startswith(RUN_START + " ")]
-        if not held.issuperset(self.proof_refs):
-            lines = [x for x in lines if not (x.startswith("! ") and "saying it is done" in x)]
-        return "\n".join(lines)
+        kept = [x for x in self.body if not _held(x) or held.issuperset(x.refs)]
+        return context if len(kept) == len(self.body) else self.text(kept)
 
     def _run_line(self, db: sqlite3.Connection, project: str) -> str:
         try:
@@ -131,9 +157,9 @@ class Evidence:
             command = " ".join(row["shown"].split())  # masked whole first, then one line, then cut
             if len(command) > COMMAND_CHARS:
                 command = command[: COMMAND_CHARS - 1] + "…"
-            self.run = row["ref"]
             word = result_word(row["result"])
-            return f"{RUN_START} {word} {at_stamp(row['at'])}, from `{command}`."
+            line = f"{RUN_START} {word} {at_stamp(row['at'])}, from `{command}`."
+            return Backed(line, (row["ref"],))
         except Exception:
             record_hook_failure("test run")
             return RUN_UNKNOWN

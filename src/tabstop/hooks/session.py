@@ -132,7 +132,7 @@ def session_context(
     """
     from tabstop.render import card
     from tabstop.render import text as render_text
-    from tabstop.render.evidence import CARD_CHARS, NOTICE_CHARS, capped
+    from tabstop.render.evidence import CARD_CHARS, NOTICE_CHARS, capped, printable_body
 
     cwd = real_folder(db, folder)
     if projects.open_snapshot(db) is not None:
@@ -153,7 +153,8 @@ def session_context(
     elif refs.has_project(db, project):
         # the notices go out with the card, so they come out of its limit
         room = CARD_CHARS - (len(notice) + 1 if notice else 0)
-        parts = [card.card(db, project, limit=room, ctx=ctx, evidence=evidence, own=for_claude)]
+        text = card.card(db, project, limit=room, ctx=ctx, evidence=evidence, own=for_claude)
+        parts = (evidence.card_lines if evidence else []) or [text]
     else:
         parts = [
             f"Tabstop has no notes yet for {projects.base_name(root)}, a project new to it. "
@@ -166,10 +167,13 @@ def session_context(
             parts += evidence.lines(db, project)
     if notice:
         parts.append(notice)
-    body = capped(render_text.printable_lines("\n".join(parts)).split("\n"))
+    body = printable_body(parts)
     others = other_projects(db, project, ctx=ctx)
     tail = [for_claude(part) for part in (others, NOTE_INSTRUCTION) if part]
-    return "\n".join([body, render_text.printable_lines("\n".join(tail))])
+    after = render_text.printable_lines("\n".join(tail))
+    if evidence:  # kept, so the last look before the print can drop lines and cap again
+        evidence.body, evidence.tail = body, after
+    return "\n".join([capped(body), after])
 
 
 def session_names(data: dict, session: str) -> tuple:

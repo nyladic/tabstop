@@ -199,7 +199,7 @@ def _cramped(
     limit: int,
     held: tuple = (),
     own: Own = _as_written,
-) -> str:
+) -> list[str]:
     """Build a card too small for its mandatory part: whole lines from the end, then the problem
     line becomes its summary. Nothing is cut; the header, a warning and the footer always stay.
     The `held` lines are never dropped."""
@@ -219,7 +219,7 @@ def _cramped(
         # a warning is never dropped or cut: it becomes the one whole line that counts them
         fixed[1] = _problem_block(problems, 0, command_name, own)[0]
     footer = _footer(_counts(units, set(), dropped), command_name, project)
-    return "\n".join([*fixed, own(footer)])
+    return [*fixed, own(footer)]
 
 
 def _fill(
@@ -228,7 +228,7 @@ def _fill(
     names: tuple[str, str],
     limit: int,
     own: Own,
-) -> str:
+) -> list[str]:
     """Choose units by priority, then drop the lowest chosen one until the card fits.
 
     Each pass removes one unit from a finite set, and with none chosen the card is the mandatory
@@ -240,7 +240,7 @@ def _fill(
         footer = own(_footer(left, *names)) if any(left.values()) else ""
         lines = [*_assemble(units, fixed, chosen), *([footer] if footer else [])]
         if _size(lines) <= limit or not chosen:
-            return "\n".join(lines)
+            return lines
         chosen.discard(max(chosen))
 
 
@@ -317,7 +317,11 @@ def card(
     fixed = _fixed(head, problems, count, after, command_name, own)
     everything = _assemble(units, fixed, set(range(len(units))))
     if all(kind != "decided+" for kind, _ in units) and _size(everything) <= limit:
-        return "\n".join(everything)
-    if (limited := _mandatory(head, problems, after, command_name, limit, own)) is None:
-        return _cramped(head, problems, after, units, names, limit, tuple(held), own)
-    return _fill(limited, units, names, limit, own)
+        lines = everything
+    elif (limited := _mandatory(head, problems, after, command_name, limit, own)) is None:
+        lines = _cramped(head, problems, after, units, names, limit, tuple(held), own)
+    else:
+        lines = _fill(limited, units, names, limit, own)
+    if evidence:  # the hook drops and cuts whole lines, each still knowing its runs
+        evidence.card_lines = lines
+    return "\n".join(lines)
