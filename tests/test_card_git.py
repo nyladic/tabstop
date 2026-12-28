@@ -611,8 +611,7 @@ class Full(Warned):
                 self.assertEqual(self.lines(card, RUN_START), [run])
                 self.assertEqual(self.lines(card, GIT_START), [ALL])
                 self.assertLess(card.index(RUN_START), card.index(GIT_START))
-                if notes:
-                    self.assertLessEqual(len(card), 2000)
+                self.assertLessEqual(len(card), 2000)
 
 
 if __name__ == "__main__":

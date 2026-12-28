@@ -369,7 +369,7 @@ class Changed(Small):
 class Bounded(Small):
     NEWEST = "pytest zz_newest"
 
-    def measure(self, count):
+    def measure(self, count, tied=False):
         """Fill `count` runs and count the database work of the whole hook, then find the queries
         that return the newest run, however they are spelled."""
         folder = self.repo(f"p{count}")
@@ -378,10 +378,10 @@ class Bounded(Small):
         self.db.executemany(
             "INSERT INTO test_runs (project, session, ref, event_ref, at, command, result, "
             "source, cwd, root, seq, changed_seq) VALUES (?, 's', ?, ?, ?, 'pytest -q', "
-            "'passed', 't', ?, ?, 1, 1)",
+            f"'{'unclear' if tied else 'passed'}', 't', ?, ?, 1, 1)",
             (
-                (project, f"{count}-{n}", f"e{count}-{n}", self.at(200000 - n), str(folder),
-                 str(folder))
+                (project, f"{count}-{n}", f"e{count}-{n}",
+                 self.at(1) if tied else self.at(200000 - n), str(folder), str(folder))
                 for n in range(count)
             ),
         )  # fmt: skip
@@ -423,6 +423,14 @@ class Bounded(Small):
             if any(value in (self.NEWEST, ref, newest) for row in rows for value in row):
                 plans.append(" ".join(str(r[-1]) for r in db.execute(f"EXPLAIN QUERY PLAN {one}")))
         return card, len(steps), plans
+
+    def test_runs_at_one_instant_are_not_all_sorted(self):
+        _, small, _ = self.measure(1_000, tied=True)
+        card, large, _ = self.measure(100_000, tied=True)
+        self.assertIn(self.NEWEST, self.only_line(card, RUN_START))
+        self.assertLess(
+            large, 2 * small + 100, "the hook's work grows with the runs of one instant"
+        )
 
     def test_latest_run_work_is_bounded(self):
         _, small, _ = self.measure(1_000)

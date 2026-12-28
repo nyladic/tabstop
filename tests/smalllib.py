@@ -63,6 +63,10 @@ if name_of() in control.get("escape_on", []):
     log({{"child": child.pid}})
     time.sleep(30)
 time.sleep(control.get("sleep_on", {{}}).get(name_of(), control.get("sleep", 0)))
+big = control.get("big", {{}}).get(name_of())
+if big:
+    sys.stdout.write((big[0] + "\\n") * big[1])
+    sys.exit(0)
 how = control.get("fail", {{}}).get(name_of())
 if how == "exit128":
     sys.exit(128)
