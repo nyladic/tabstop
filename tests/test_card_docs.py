@@ -134,7 +134,12 @@ class Docs(unittest.TestCase):
             self.says(fact, architecture, "docs/architecture.md")
 
     def test_changelog_entries_sit_under_unreleased(self):
-        for name in ("CHANGELOG.md", "src/tabstop/CHANGELOG.md"):
+        # The packaged copy holds released sections only (version_sync.py).
+        self.assertFalse(
+            "## [0.8.0]" in read("src/tabstop/CHANGELOG.md"),
+            "src/tabstop/CHANGELOG.md has a 0.8.0 heading",
+        )
+        for name in ("CHANGELOG.md",):
             with self.subTest(file=name):
                 text = read(name)
                 self.assertFalse("## [0.8.0]" in text, f"{name} has a 0.8.0 heading")
