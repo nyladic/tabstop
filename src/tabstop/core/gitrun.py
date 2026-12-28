@@ -116,6 +116,12 @@ def _drain(pipe, held: bytearray) -> None:
             held += chunk[: CAPTURE_BYTES + 1 - len(held)]
 
 
+def _feed(pipe, data: bytes) -> None:
+    """Give a process its input and close the pipe. One that stops reading early is no error."""
+    with contextlib.suppress(OSError, ValueError), pipe:
+        pipe.write(data)
+
+
 @contextlib.contextmanager
 def bounded(budget: Budget | None):
     """Hold every git process started inside to what is left of `budget`. None changes nothing."""
@@ -154,8 +160,12 @@ def _execute(
         env=env,
         start_new_session=True,
     )
+    if data is not None:  # written while the output is read, so neither side waits on the other
+        feeder = threading.Thread(target=_feed, args=(process.stdin, data), daemon=True)
+        process.stdin = None
+        feeder.start()
     held = []
-    for name in ("stdout", "stderr"):  # read here, so that communicate only feeds and waits
+    for name in ("stdout", "stderr"):  # read here, so that communicate only waits
         kept = bytearray()
         reader = threading.Thread(target=_drain, args=(getattr(process, name), kept), daemon=True)
         setattr(process, name, None)
@@ -164,7 +174,7 @@ def _execute(
     try:
         for reader, _ in held:
             reader.join(max(budget.left(), 0))
-        process.communicate(data, timeout=max(min(timeout, budget.left()), 0))
+        process.communicate(timeout=max(min(timeout, budget.left()), 0))
         if any(reader.is_alive() for reader, _ in held):  # a child of git still holds a pipe
             raise subprocess.TimeoutExpired(args, room)
     except BaseException:
