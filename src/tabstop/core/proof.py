@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from tabstop.core import factbook, textclean
 from tabstop.core.clock import at_stamp
-from tabstop.core.factbook import ALLOWED, FAILED, PASSED
+from tabstop.core.factbook import FAILED, PASSED, visible
 from tabstop.render.text import printable
 
 SHOWN = 3
@@ -97,6 +97,7 @@ class Proof:
     changed: bool = False  # something the state rests on arrived inside the window given to read
     docs: int = 0  # docs edits after the last pass (all of them with no pass); they need no run
     only_docs: bool = False  # docs were edited and code never was, whatever a pass covered
+    refs: list = field(default_factory=list)  # the runs the state rests on
 
     @property
     def proven(self) -> bool:
@@ -133,6 +134,7 @@ def read(db: sqlite3.Connection, project: str, window: tuple[int, int] | None = 
         found.run_at = last["at"]
     if best:
         found.passed_at, found.has_pass = best["at"], True
+    found.refs = [ref for runs in (last, best) if runs for ref in runs["refs"]]
     found.edits, names, _ = _uncovered(db, project, best, window)
     found.docs = _uncovered(db, project, best, window, DOCS)[0]
     found.unnamed = names.pop(None, 0)
@@ -218,7 +220,7 @@ def _uncovered(
         queries.append(
             (
                 "julianday(at) = ? AND EXISTS (SELECT 1 FROM test_runs t WHERE t.project = ? AND "
-                f"t.hidden = 0 AND t.{ALLOWED} AND t.result IN ({marks}) AND julianday(t.at) = ? "
+                f"{visible('t.')} AND t.result IN ({marks}) AND julianday(t.at) = ? "
                 "AND NOT (t.session = work.session AND t.call_byte IS NOT NULL AND "
                 "t.call_byte > work.byte))",
                 (jd, project, *runs["results"], jd),

@@ -4,7 +4,7 @@ import json
 import sqlite3
 from datetime import timezone
 
-from tabstop.core import isotime, textclean
+from tabstop.core import factbook, isotime, textclean
 from tabstop.core.clock import clock  # noqa: F401 -- re-exported for the renderers
 from tabstop.core.projects import ensure_allowed, is_ignored, is_throwaway, project_id
 from tabstop.core.testparse import (
@@ -14,7 +14,7 @@ from tabstop.core.testparse import (
     judge,
 )
 
-ALLOWED = "cwd IN (SELECT cwd FROM allowed_folders)"
+ALLOWED = factbook.ALLOWED
 SUMMARY_SQL = (
     "SELECT command, result, at, id, rn_all, rn_res, n, r FROM ("
     "SELECT command, result, at, id, "
@@ -23,7 +23,7 @@ SUMMARY_SQL = (
     "ORDER BY at DESC, id DESC) AS rn_res, "
     "COUNT(*) OVER (PARTITION BY command) AS n, "
     "SUM(result != 'unclear') OVER (PARTITION BY command) AS r "
-    f"FROM test_runs WHERE project = ? AND hidden = 0 AND {ALLOWED}) "
+    f"FROM test_runs WHERE project = ? AND {factbook.visible()}) "
     "WHERE rn_all = 1 OR (rn_res = 1 AND result != 'unclear')"
 )
 
@@ -196,18 +196,35 @@ def allow_folders(db: sqlite3.Connection) -> None:
 def recent(db: sqlite3.Connection, project: str, most: int = SHOWN) -> list[dict]:
     allow_folders(db)
     rows = db.execute(
-        f"SELECT at, result, command FROM test_runs WHERE project = ? AND hidden = 0 AND {ALLOWED} "
+        f"SELECT at, result, command FROM test_runs WHERE project = ? AND {factbook.visible()} "
         "ORDER BY at DESC, id DESC LIMIT ?",
         (project, most),
     )
     return [{"at": row["at"], "result": row["result"], "command": row["command"]} for row in rows]
 
 
+# by the instant, since the stored text of two times does not sort as the times do
+LATEST_SQL = (
+    "SELECT ref, at, result, command FROM test_runs INDEXED BY tests_time_id "
+    f"WHERE project = ? AND {factbook.visible()} ORDER BY julianday(at) DESC, id DESC LIMIT 1"
+)
+
+
+def latest(db: sqlite3.Connection, project: str) -> dict | None:
+    """The newest run a project shows, its command only as a person reads it, masked whole."""
+    allow_folders(db)
+    row = db.execute(LATEST_SQL, (project,)).fetchone()
+    if row is None:
+        return None
+    shown = textclean.clean(display_command(row["command"]), "COMMAND")
+    return {"ref": row["ref"], "at": row["at"], "result": row["result"], "shown": shown}
+
+
 def history(db: sqlite3.Connection, project: str) -> list[dict]:
     """Every run a project shows, newest first, with its command as a person reads it."""
     allow_folders(db)
     rows = db.execute(
-        f"SELECT at, result, command FROM test_runs WHERE project = ? AND hidden = 0 AND {ALLOWED} "
+        f"SELECT at, result, command FROM test_runs WHERE project = ? AND {factbook.visible()} "
         "ORDER BY at DESC, id DESC",
         (project,),
     )
@@ -298,7 +315,7 @@ def count(db: sqlite3.Connection, project: str) -> int:
     """How many test runs a project shows in all, of which `recent` returns the newest few."""
     allow_folders(db)
     return db.execute(
-        f"SELECT COUNT(*) FROM test_runs WHERE project = ? AND hidden = 0 AND {ALLOWED}",
+        f"SELECT COUNT(*) FROM test_runs WHERE project = ? AND {factbook.visible()}",
         (project,),
     ).fetchone()[0]
 

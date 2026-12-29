@@ -31,6 +31,7 @@ from .schema import (
     INDEXES_10,
     INDEXES_11,
     INSTALL_TABLES,
+    LATEST_RUN_INDEXES,
     NEW_COLUMNS_10,
     NEW_COLUMNS_11,
     NEW_COLUMNS_12,
@@ -795,6 +796,9 @@ def ensure_tables(db: sqlite3.Connection) -> None:
         db.execute(statement)
     for statement in EVENT_INDEXES.split(";"):
         db.execute(statement)
+    for statement in LATEST_RUN_INDEXES:
+        with contextlib.suppress(sqlite3.OperationalError):  # busy, so the next connect makes it
+            db.execute(statement)
     normalize_stored(db)
     clear_old_erased(db)
     park_unchecked(db)

@@ -1,8 +1,13 @@
 """The one way Tabstop runs git, so every call is read-only in effect and bound to one folder."""
 
+import contextlib
 import os
 import re
+import signal
 import subprocess
+import threading
+import time
+from contextvars import ContextVar
 from pathlib import Path
 
 # Settings put before the subcommand. A repository's own config can name a program for git to run,
@@ -83,17 +88,127 @@ def decoded(done: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
     return done
 
 
-def _plain(root: str, *args: str, timeout: float) -> subprocess.CompletedProcess:
-    return decoded(
-        subprocess.run(
-            command(root, *args),
+class Budget:
+    """One deadline that several git processes share. It starts when the first one asks."""
+
+    def __init__(self, seconds: float):
+        self.seconds = seconds
+        self.end: float | None = None
+
+    def left(self) -> float:
+        if self.end is None:
+            self.end = time.monotonic() + self.seconds
+        return self.end - time.monotonic()
+
+
+_BUDGET: ContextVar[Budget | None] = ContextVar("git_budget", default=None)
+REAP_SECONDS = 0.2  # for a killed git to leave
+CAPTURE_BYTES = 1 << 20  # of one stream under a budget, and past it there is no answer
+
+
+class Oversized(OSError):
+    """Git wrote more than is read, so its answer is not known."""
+
+
+def _drain(pipe, held: bytearray) -> None:
+    """Read a pipe to its end, keeping no more than one byte past the cap."""
+    with contextlib.suppress(OSError, ValueError), pipe:
+        while chunk := pipe.read1(65536):
+            held += chunk[: CAPTURE_BYTES + 1 - len(held)]
+
+
+def _feed(pipe, data: bytes) -> None:
+    """Give a process its input and close the pipe. One that stops reading early is no error."""
+    with contextlib.suppress(OSError, ValueError), pipe:
+        pipe.write(data)
+
+
+@contextlib.contextmanager
+def bounded(budget: Budget | None):
+    """Hold every git process started inside to what is left of `budget`. None changes nothing."""
+    held = _BUDGET.set(budget or _BUDGET.get())
+    try:
+        yield
+    finally:
+        _BUDGET.reset(held)
+
+
+def _execute(
+    args: list[str], *, timeout: float, env: dict, check: bool = False, data: bytes | None = None
+) -> subprocess.CompletedProcess:
+    """Run one git command line. Under a budget it gets only the time left, none when that is
+    spent, and runs in its own session, so a timeout kills everything it started."""
+    stdin = subprocess.DEVNULL if data is None else None
+    budget = _BUDGET.get()
+    if budget is None:
+        return subprocess.run(
+            args,
             capture_output=True,
             timeout=timeout,
-            check=False,
-            env=clean_environment(),
-            stdin=subprocess.DEVNULL,
+            check=check,
+            env=env,
+            stdin=stdin,
+            input=data,
         )
+    room = min(timeout, budget.left())
+    if room <= 0:
+        raise subprocess.TimeoutExpired(args, 0)
+    process = subprocess.Popen(
+        args,
+        stdin=subprocess.PIPE if data is not None else stdin,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        start_new_session=True,
     )
+    if data is not None:  # written while the output is read, so neither side waits on the other
+        feeder = threading.Thread(target=_feed, args=(process.stdin, data), daemon=True)
+        process.stdin = None
+        feeder.start()
+    held = []
+    for name in ("stdout", "stderr"):  # read here, so that communicate only waits
+        kept = bytearray()
+        reader = threading.Thread(target=_drain, args=(getattr(process, name), kept), daemon=True)
+        setattr(process, name, None)
+        reader.start()
+        held.append((reader, kept))
+    try:
+        for reader, _ in held:
+            reader.join(max(budget.left(), 0))
+        process.communicate(timeout=max(min(timeout, budget.left()), 0))
+        if any(reader.is_alive() for reader, _ in held):  # a child of git still holds a pipe
+            raise subprocess.TimeoutExpired(args, room)
+    except BaseException:
+        _kill(process)
+        raise
+    if any(len(kept) > CAPTURE_BYTES for _, kept in held):
+        raise Oversized("git wrote more than is read")
+    out, err = (bytes(kept) for _, kept in held)
+    if check and process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, args, out, err)
+    return subprocess.CompletedProcess(args, process.returncode, out, err)
+
+
+def _kill(process: subprocess.Popen) -> None:
+    """Kill the process group and wait a bounded time. No pipe is read to its end here, since a
+    child that left the group can hold one open for ever."""
+    try:
+        if hasattr(os, "killpg"):  # Windows has no process groups
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    except OSError:
+        process.kill()
+    for pipe in (process.stdin, process.stdout, process.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError):
+                pipe.close()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=REAP_SECONDS)
+
+
+def _plain(root: str, *args: str, timeout: float) -> subprocess.CompletedProcess:
+    return decoded(_execute(command(root, *args), timeout=timeout, env=clean_environment()))
 
 
 _TOPS: dict[tuple[str, str], Path | Refused | NotRepository] = {}
@@ -241,13 +356,11 @@ def run(
     toplevel(root, timeout=timeout)
     if args and args[0] in FILTERING:
         check_filters(root, timeout=timeout)
-    done = subprocess.run(
+    done = _execute(
         command(root, *args),
-        capture_output=True,
         timeout=timeout,
         check=check,
         env=clean_environment(extra_env),
-        stdin=subprocess.DEVNULL if stdin is None else None,
-        input=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
+        data=stdin.encode("utf-8", "surrogateescape") if stdin is not None else None,
     )
     return decoded(done) if text else done

@@ -229,6 +229,15 @@ INDEXES_11 = (
 )
 
 
+# The latest run and the latest verdict, without walking the runs that share an instant or have no
+# verdict. The row ID ends every index. Added at each connect, with no schema move, so an older
+# Tabstop still reads the store.
+LATEST_RUN_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS tests_time_id ON test_runs (project, julianday(at))",
+    "CREATE INDEX IF NOT EXISTS tests_time_result ON test_runs (project, result, julianday(at))",
+)
+
+
 INDEXES_10 = (
     "CREATE INDEX IF NOT EXISTS sources_session ON sources (session, read_at)",
     # the first-prompt cursor reads the newest action of each authorized ref

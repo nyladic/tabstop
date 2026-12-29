@@ -1,6 +1,7 @@
 """Say what happened after a note, in the one wording every screen uses."""
 
 import sqlite3
+from collections.abc import Callable
 
 from tabstop.core.viewtypes import Status, View
 from tabstop.render import phrase
@@ -101,15 +102,23 @@ def unnoted(seen: View, project: str, work: str) -> int:
 
 
 def activity_line(
-    db: sqlite3.Connection, seen: View, project: str, notes: list[Status], shown: list[Status]
+    db: sqlite3.Connection,
+    seen: View,
+    project: str,
+    notes: list[Status],
+    shown: list[Status],
+    count: Callable[[str], tuple[int, int, str]] | None = None,
 ) -> str:
     """Say how much happened after the note the line counts from, because an old note may no
-    longer be true. `shown` is the stopped notes shown with it."""
+    longer be true. `shown` is the stopped notes shown with it. `count`
+    reads git since a moment, else the project's stored folder is read."""
     found = cutoff(notes, shown)
     if found is None:
         return ""
     since, anchor = found
-    commits, files, unknown = repo_since(seen.roots.get(project, ""), since)
+    commits, files, unknown = (
+        count(since) if count else repo_since(seen.roots.get(project, ""), since)
+    )
     return since_note(
         typed_since(db, project, since),
         commits,

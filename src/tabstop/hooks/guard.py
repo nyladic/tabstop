@@ -80,12 +80,15 @@ def limit_queries(db, hard: float) -> None:
     db.execute(f"PRAGMA busy_timeout = {max(1, int((hard - time.monotonic()) * 1000))}")
 
 
-def proof_line(db, project: str, window: tuple[int, int] | None = None) -> str:
+def proof_line(
+    db, project: str, window: tuple[int, int] | None = None, refs: list | None = None
+) -> str:
     """The one line saying whether tests ran after the last edit, or "" when there is none to say.
 
     Hooks never fail: the import, the read and the formatting all sit inside this guard, so any
     failure (a query past its deadline too) drops this line and leaves the rest of the context.
-    With a window (cursor, top], only a change inside it speaks.
+    With a window (cursor, top], only a change inside it speaks. `refs` is given the runs the
+    line rests on.
     """
     try:
         from tabstop.core import proof
@@ -93,6 +96,8 @@ def proof_line(db, project: str, window: tuple[int, int] | None = None) -> str:
         found = proof.read(db, project, window)
         if window is not None and not found.changed:
             return ""
+        if refs is not None:
+            refs.extend(found.refs)
         return proof.card_line(found)
     except Exception:
         record_hook_failure("proof")  # quiet for the person, and a line for the maintainer

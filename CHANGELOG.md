@@ -4,6 +4,14 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- The session-start card shows the latest recorded test run and warns about uncommitted files, unpushed commits and a detached HEAD. The reason is that a new session could start believing work was tested and saved when it was not.
+
+### Fixed
+
+- A named pipe or a slow git in a project no longer costs the session its start card.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

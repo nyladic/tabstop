@@ -18,7 +18,15 @@ from tabstop.core import jsontext
 PASSED = ("passed", "output says passed")
 FAILED = ("failed", "output says failed")
 ALLOWED = "cwd IN (SELECT cwd FROM allowed_folders)"
-HIDDEN = f"project = ? AND hidden = 0 AND {ALLOWED}"
+
+
+def visible(alias: str = "") -> str:
+    """The one rule for a stored run or edit a screen may rest on: not hidden, and in a folder
+    that may be read. An erased one is deleted, so no query finds it."""
+    return f"{alias}hidden = 0 AND {alias}{ALLOWED}"
+
+
+HIDDEN = f"project = ? AND {visible()}"
 
 # ---------------------------------------------------------------------------------- test verdicts
 
@@ -40,25 +48,32 @@ def tied_runs(
     instant are one set, which fails. With results PASSED and FAILED this is the project's verdict.
     """
     marks = ",".join("?" * len(results))
-    row = db.execute(
-        f"SELECT julianday(at) AS jd FROM test_runs WHERE {HIDDEN} AND result IN ({marks}) "
-        "AND julianday(at) IS NOT NULL ORDER BY julianday(at) DESC LIMIT 1",
-        (project, *results),
-    ).fetchone()
-    if row is None:
+    newest = []
+    for result in results:  # one seek each, so runs with no verdict are never walked past
+        found = db.execute(
+            f"SELECT julianday(at) AS jd FROM test_runs WHERE {HIDDEN} AND result = ? "
+            "AND julianday(at) IS NOT NULL ORDER BY julianday(at) DESC LIMIT 1",
+            (project, result),
+        ).fetchone()
+        if found:
+            newest.append(found["jd"])
+    if not newest:
         return None
+    jd = max(newest)
     rows = db.execute(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', at) AS iso, result, seq, changed_seq, failed_tests "
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', at) AS iso, ref, result, seq, changed_seq, "
+        "failed_tests "
         f"FROM test_runs WHERE {HIDDEN} AND result IN ({marks}) AND julianday(at) = ? "
         "ORDER BY at, id",
-        (project, *results, row["jd"]),
+        (project, *results, jd),
     ).fetchall()
     low, high = window or (0, 0)
     return {
-        "jd": row["jd"],
+        "jd": jd,
         "at": rows[0]["iso"],
         "failed": any(r["result"] in FAILED for r in rows),
         "names": names_of(rows),
         "moved": any(low < max(r["seq"], r["changed_seq"]) <= high for r in rows),
         "results": results,
+        "refs": [r["ref"] for r in rows],
     }
