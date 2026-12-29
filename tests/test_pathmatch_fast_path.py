@@ -27,7 +27,7 @@ TEXTS = {
     "escaped unicode": r"caf\u00e9 and \ud83d\ude00 and \ud800 alone",
     "windows": r"C:\Users\someone\notes and /mnt/c/Users/someone",
     "lone backslash": "a \\ b and one at the end \\",
-    "unicode": "caf\u00e9 \u00fcber \u4e2d\u6587 \U0001f600",
+    "unicode": "caf\u00e9 \u00fcber \u4e2d\u6587 \N{GRINNING FACE}",
     "decomposed": "cafe\u0301 and A\u030angstro\u0308m",
     "leading mark": "\u0301 starts with a mark",
     "lines and tabs": "one\ntwo\r\n\tthree\x00four",
