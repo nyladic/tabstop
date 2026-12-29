@@ -393,7 +393,8 @@ class Deadline(Warned):
 # runs one pointer reader in its own process, noting every file it opens
 SPY = """
 import json, os, resource, sys
-resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))  # /dev/zero must not fill memory
+if sys.platform != "darwin":  # macOS refuses this limit, and the run has its own timeout there
+    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))  # /dev/zero must not fill memory
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from tabstop.core import projects
