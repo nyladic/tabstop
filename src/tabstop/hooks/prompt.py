@@ -185,6 +185,8 @@ def _delta_builder(data: dict, folder: str, session: str, request: dict, marker,
         )
         rendered = readdelta.prompt_delta(ctx, project, session, start)
         text = rendered.text
+        if delta.is_far(text):  # the whole answer, with nothing more read
+            return rendered
         cursor = readdelta.delta_cursor(ctx, start)
         lines = delta.event_problem_lines(ctx.db, session, cursor, ctx.snapshot.top)
         lines += delta.source_problem_lines(

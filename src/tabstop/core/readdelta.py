@@ -76,6 +76,8 @@ def delta(ctx: ReadContext, project: str, session: str, began: str, cursor: int,
         return ""
     reply_turn = boundary[2]
     project = resolve_project(ctx.meta, project)
+    if project and render_delta.too_far_behind(db, cursor, top):
+        return render_delta.far_text(project)
     closure = ctx.gather(Seeds(window=(cursor, top), actions_window=(cursor, top)))
     fresh_refs = frozenset(
         row["ref"] for row in closure.subjects if cursor < row["first_seq"] <= top
