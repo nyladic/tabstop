@@ -219,11 +219,16 @@ def lines(raw: str) -> str:
 
 
 def _note(raw: str, init: bool) -> str:
+    return home(_folded(raw, init))
+
+
+def _folded(raw: str, init: bool) -> str:
+    """A note's line before the home rule."""
     # masked while its lines are apart, so an empty value never takes the next line's word
     text = fold(unbold(secrets.mask(safe(raw, lines=True))))
     if init and text.startswith(INIT_MARK + " "):
         text = text[len(INIT_MARK) + 1 :]
-    return home(text)
+    return text
 
 
 def excerpt(raw: str) -> str:
@@ -251,7 +256,15 @@ def lint_mode() -> bool:
 
 def clean(raw: str, profile: str, init: bool = False) -> str:
     """The text a field shows, by its profile, between lint marks in lint mode."""
-    text = home(_clean(raw, profile, init))
+    if profile == "NOTE":
+        # A second pass of the home rule can hide more after the first changed something, and
+        # does nothing after a first that changed nothing, so a plain note is read only once.
+        before = _folded(raw, init)
+        text = home(before)
+        if text != before:
+            text = home(text)
+    else:
+        text = home(_clean(raw, profile, init))
     return f"{LINT_OPEN}{text}{LINT_CLOSE}" if text and lint_mode() else text
 
 
@@ -270,8 +283,6 @@ def _clean(raw: str, profile: str, init: bool = False) -> str:  # noqa: PLR0911 
         return excerpt(raw)
     if profile == "POINT":
         return secrets.mask(_note(raw, init))
-    if profile == "NOTE":
-        return _note(raw, init)
     raise ValueError(f"unknown profile {profile}")
 
 
