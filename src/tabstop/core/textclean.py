@@ -268,7 +268,7 @@ def clean(raw: str, profile: str, init: bool = False) -> str:
     return f"{LINT_OPEN}{text}{LINT_CLOSE}" if text and lint_mode() else text
 
 
-def _clean(raw: str, profile: str, init: bool = False) -> str:  # noqa: PLR0911 (one per profile)
+def _clean(raw: str, profile: str, init: bool = False) -> str:
     """The text a field shows, by its profile. `init` says the note came from an init import,
     so its exact provenance prefix goes."""
     if profile == "FULL":
