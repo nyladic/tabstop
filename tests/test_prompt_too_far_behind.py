@@ -90,9 +90,7 @@ class Store(Case):
             ("typed", "typed", "you", "2026-10-01T10:00:00+00:00"),
             ("reply", "reply", "ai", "2026-10-01T10:01:00+00:00"),
         ):
-            self.raw_event(
-                session, f"{session}-{name}", self.cwd, "go on", at=at, how=how, who=who
-            )
+            self.raw_event(session, f"{session}-{name}", self.cwd, "go on", at=at, how=how, who=who)
 
     def note(self, session, kind, name, text, target="", cwd=""):
         self.count += 1
@@ -106,9 +104,7 @@ class Store(Case):
         return ref
 
     def notes(self, count, prefix="n", session="other"):
-        return [
-            self.note(session, "decided", f"{prefix}-{i}", text_of(i)) for i in range(count)
-        ]
+        return [self.note(session, "decided", f"{prefix}-{i}", text_of(i)) for i in range(count)]
 
     def action(self, ref, action):
         seq = self.E.store_meta.next_seq(self.db)
@@ -125,8 +121,6 @@ class Store(Case):
     def done(self):
         self.db.execute("COMMIT")
         return self
-
-
 
 
 class HookProcess(unittest.TestCase):
