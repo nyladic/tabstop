@@ -62,6 +62,12 @@ SERIAL = {
     "test_codex.Index": "a locked index read must give up within 2 seconds",
     "test_codex.FirstRecord": "an unfinished first record must be given up within 2 seconds",
     "test_output_fixes.LastCommit": "the screen must not wait for a git that sleeps 8 seconds",
+    "test_card_git.Deadline": "a hung git may add at most 1.3 seconds to the hook",
+    "test_card_git.Pointers": "the hook must answer within 3 seconds beside a pipe nobody writes",
+    "test_card_review.Stdin": "a git that is given input must be done within 1 second",
+    "test_card_review.Huge": "the hook must answer within 3 seconds beside a git with huge output",
+    "test_hook_perf.CleaningBound": "a thousand notes must be cleaned within 1.5 seconds",
+    "test_git_reads.OverviewBudget": "a lookup with a 0.4 second deadline must end within 0.8",
     "test_public_hygiene": "it reads every untracked file in the checkout, which includes the "
     "scratch folders tests/outside.py makes there while other workers run",
 }
