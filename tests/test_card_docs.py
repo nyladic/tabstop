@@ -133,20 +133,17 @@ class Docs(unittest.TestCase):
         ):
             self.says(fact, architecture, "docs/architecture.md")
 
-    def test_changelog_entries_sit_under_unreleased_or_this_version(self):
-        # The release pull request renames Unreleased to the version (release.yml), and the
-        # suite runs there too, so both states are right.
-        version = re.search(r'(?m)^version = "(.+)"$', read("pyproject.toml")).group(1)
+    def test_changelog_entries_sit_together_under_one_release(self):
+        # The release pull request renames Unreleased to the version (release.yml), and later
+        # releases come above it, so the entries stay in whichever section they were released in.
         text = read("CHANGELOG.md")
-        sections = dict(re.findall(r"(?ms)^## \[([^\]]+)\][^\n]*$(.*?)(?=^## \[|\Z)", text))
-        release = sections.get("Unreleased", "")
-        if ADDED not in flat(release):
-            release = sections.get(version, "")
+        sections = re.findall(r"(?ms)^## \[([^\]]+)\][^\n]*$(.*?)(?=^## \[|\Z)", text)
+        for sentence in (ADDED, FIXED):
+            self.assertEqual(flat(text).count(sentence), 1, f"CHANGELOG.md, how often: {sentence}")
+        name, release = next((n, body) for n, body in sections if ADDED in flat(body))
         for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
             block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
-            self.assertIsNotNone(
-                block, f"CHANGELOG.md has no {heading} under Unreleased or {version}"
-            )
+            self.assertIsNotNone(block, f"CHANGELOG.md has no {heading} under {name}")
             self.says(sentence, block.group(1), f"CHANGELOG.md {heading}")
 
     def test_versions_agree_with_the_newest_released_heading(self):
