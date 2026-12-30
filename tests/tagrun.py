@@ -67,7 +67,7 @@ SERIAL = {
     "test_card_review.Stdin": "a git that is given input must be done within 1 second",
     "test_card_review.Huge": "the hook must answer within 3 seconds beside a git with huge output",
     "test_hook_perf.CleaningBound": "a thousand notes must be cleaned within 1.5 seconds",
-    "test_review_r9.OverviewBudget": "a lookup with a 0.4 second deadline must end within 0.8",
+    "test_git_reads.OverviewBudget": "a lookup with a 0.4 second deadline must end within 0.8",
     "test_public_hygiene": "it reads every untracked file in the checkout, which includes the "
     "scratch folders tests/outside.py makes there while other workers run",
 }

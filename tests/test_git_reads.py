@@ -1,5 +1,5 @@
-"""Round nine of the 0.3.1 review. Old git, the overview's time budget, credential flags, git
-output decoding, the lock environment and the run journal."""
+"""Reading from git. Old git, the overview's time budget, credential flags, output decoding, the
+lock environment, and the run journal."""
 
 try:  # pins the local zone to noon; see clock.py
     import clock
