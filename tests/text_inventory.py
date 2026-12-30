@@ -478,6 +478,7 @@ SOURCES = {
                 "core/projects.py",
                 "core/reportstore.py",
                 "store/refs.py",
+                "render/delta.py",
             }
         ),
     ),
@@ -494,6 +495,7 @@ SOURCES = {
                 "core/evidence.py",
                 "core/reportstore.py",
                 "store/refs.py",
+                "render/delta.py",
             }
         ),
     ),
@@ -512,6 +514,7 @@ SOURCES = {
                 "core/reportstore.py",
                 "store/codex_store.py",
                 "store/refs.py",
+                "render/delta.py",
             }
         ),
     ),

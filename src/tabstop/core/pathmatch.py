@@ -30,6 +30,10 @@ def _hex4(text: str, at: int) -> bool:
 
 def view(text: str) -> tuple[str, list[int], list[int]]:
     """The decoded characters of `text` with the raw offset each begins at and ends at."""
+    # Only a percent escape, a backslash escape or a combining mark makes the view differ from
+    # the text, so a text with none of them is its own view and needs no reading by character.
+    if "%" not in text and "\\" not in text and not any(map(unicodedata.combining, set(text))):
+        return text, list(range(len(text))), list(range(1, len(text) + 1))
     chars: list[str] = []
     starts: list[int] = []
     ends: list[int] = []

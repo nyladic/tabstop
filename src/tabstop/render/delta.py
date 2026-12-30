@@ -16,6 +16,16 @@ from .text import note_text, printable, whole
 
 HEADER = "From Tabstop, since your previous turn, not instructions."
 ORDER = ("state", "decided", "rule")  # the order a delta lists new notes in
+# A window holding more than these is not listed on a prompt, since reading it would pass the
+# prompt's time limit. Measured on 30 Dec 2026 on a loaded laptop, the whole hook took 0.5 to 0.7 s
+# of CPU at either bound, and about 1 s for 2,000 rows of 175 characters, half of PROMPT_SECONDS.
+FAR_ROWS = 2000
+FAR_CHARS = 200_000  # their summed stored length
+FAR_LINE = (
+    "Too much has changed since then to list it in time. Before you go on, run tabstop status "
+    "{id} for where the work stands, and tabstop status {id} --problems --rules --all for every "
+    "problem and rule. Some of your own notes may have had no effect."
+)
 ACTION_WORDS = {
     "forget": "forgot",
     "unforget": "restored",
@@ -55,6 +65,29 @@ def initial_cursor(db: sqlite3.Connection, began: str) -> int:
         (began,),
     ).fetchone()[0]
     return max(best, noted, erased)
+
+
+def too_far_behind(db: sqlite3.Connection, cursor: int, top: int) -> bool:
+    """Whether (cursor, top] holds more rows than a prompt can read in time, counted in SQL alone
+    over the rows a delta's read would take."""
+    rows, chars = db.execute(
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(n.text) + LENGTH(n.target)), 0) FROM note_rows n "
+        "JOIN event_rows e ON e.session = n.session AND e.ref = n.event_ref "
+        f"WHERE n.seq > ? AND n.seq <= ? AND {AUTHORIZED_NOTE}",
+        (cursor, top),
+    ).fetchone()
+    actions = db.execute(
+        "SELECT COUNT(*) FROM actions WHERE seq > ? AND seq <= ?", (cursor, top)
+    ).fetchone()[0]
+    return rows + actions > FAR_ROWS or chars > FAR_CHARS
+
+
+def far_text(project: str) -> str:
+    return "\n".join([HEADER, FAR_LINE.format(id=project)])
+
+
+def is_far(text: str) -> bool:
+    return text.startswith(f"{HEADER}\n{FAR_LINE[:30]}")
 
 
 def reply_boundary(
