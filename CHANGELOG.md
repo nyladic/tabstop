@@ -4,6 +4,8 @@ All notable changes to Tabstop are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-30
+
 ### Fixed
 
 - A session far behind on a large history now gets one line that names the two status screens to read, instead of "Tabstop could not check for changes in time." on every turn. The reason is that listing thousands of changes ran past the prompt's time limit, so the session never caught up.
