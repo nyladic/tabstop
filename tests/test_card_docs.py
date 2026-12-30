@@ -138,9 +138,9 @@ class Docs(unittest.TestCase):
         # releases come above it, so the entries stay in whichever section they were released in.
         text = read("CHANGELOG.md")
         sections = re.findall(r"(?ms)^## \[([^\]]+)\][^\n]*$(.*?)(?=^## \[|\Z)", text)
-        holding = [(name, body) for name, body in sections if ADDED in flat(body)]
-        self.assertEqual(len(holding), 1, "the entry stands in one section of CHANGELOG.md")
-        name, release = holding[0]
+        for sentence in (ADDED, FIXED):
+            self.assertEqual(flat(text).count(sentence), 1, f"CHANGELOG.md, how often: {sentence}")
+        name, release = next((n, body) for n, body in sections if ADDED in flat(body))
         for heading, sentence in (("Added", ADDED), ("Fixed", FIXED)):
             block = re.search(rf"(?ms)^### {heading}$(.*?)(?=^### |\Z)", release)
             self.assertIsNotNone(block, f"CHANGELOG.md has no {heading} under {name}")
