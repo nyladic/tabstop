@@ -141,7 +141,7 @@ jobs:
       - name: Test the tag
         env:
           TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
-        run: python tests/tagrun.py all -j auto
+        run: python tests/tagrun.py all -j ${{ runner.os == 'macOS' && 3 || 4 }}
   # A release starts as a pre-release and becomes a full one only here, after its tests passed.
   # Publishing is its own workflow on main, so no pull request event ever holds the PyPI identity.
   ready:

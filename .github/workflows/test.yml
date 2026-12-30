@@ -1,8 +1,9 @@
 name: test
-# A pull request runs the suite on every Python on Linux, and once on macOS, whose runners are the
-# scarce resource. A release tests its tag on both. What is merged was just tested, so main skips
-# macOS. "tests passed" is the one test check the main branch requires, so this list of jobs can
-# change without changing the branch's rules.
+# A pull request runs the suite on every Python on Linux. macOS runners are scarce and slow, so only
+# the release pull request runs it there too, before anything is tagged. A release tests its tag on
+# both. Each run uses every CPU of its machine, 4 on Linux and 3 on macOS. "tests passed" is the
+# one test check the main branch requires, so this list of jobs can change without changing the
+# branch's rules.
 on:
   push:
     branches: [main]
@@ -34,7 +35,7 @@ jobs:
         env:
           TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
           PYTHONFAULTHANDLER: "1" # a child that crashes prints every thread's stack to stderr
-        run: python tests/tagrun.py all -j auto
+        run: python tests/tagrun.py all -j 4
       - run: pip install . && tabstop --version && python tabstop.py --version
   test-sync:
     # the optional extra installed, so the encryption tests run and are not skipped, and the age
@@ -43,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.head_ref == 'release/next' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         exclude:
           - {os: macos-latest, python: "3.10"}
@@ -70,7 +71,7 @@ jobs:
         env:
           TABSTOP_DB: ${{ runner.temp }}/tabstop-test.db
           TABSTOP_REQUIRE_CRYPTO: "1"
-        run: python tests/tagrun.py all -j auto
+        run: python tests/tagrun.py all -j ${{ runner.os == 'macOS' && 3 || 4 }}
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -142,7 +143,7 @@ jobs:
       - name: Every job really ran and passed
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED: ${{ github.event_name == 'push' && 13 || 14 }}
+          EXPECTED: ${{ github.head_ref == 'release/next' && 14 || 13 }}
         run: |
           set -euo pipefail
           # every attempt, and of each job its newest, so a rerun of the failed jobs keeps the ones that passed

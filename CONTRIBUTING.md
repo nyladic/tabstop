@@ -11,7 +11,7 @@ TABSTOP_DB=/tmp/tabstop-test.db python3 tests/tagrun.py all
 
 Always set `TABSTOP_DB` when running tests or trying the tool, so your real record stays untouched. It picks the database only, and `install` and `uninstall` still edit the settings file of the folder you give them. Python 3.10 or newer is needed, and there are no runtime dependencies.
 
-Add `-j auto` to run the suite in parallel, as CI does. It splits the test modules over several worker processes, one for each CPU less two, and gives each worker its own database and temporary folder. The few tests that need the machine to themselves run alone after the others. Without `-j` the suite runs in one process.
+Add `-j auto` to run the suite in parallel. It splits the test modules over several worker processes, one for each CPU less two, and gives each worker its own database and temporary folder. CI uses one worker for each CPU. The few tests that need the machine to themselves run alone after the others. Without `-j` the suite runs in one process.
 
 ```sh
 TABSTOP_DB=/tmp/tabstop-test.db python3 tests/tagrun.py all -j auto

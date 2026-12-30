@@ -189,7 +189,7 @@ TABSTOP_DB=/tmp/tabstop-test.db python3 tests/tagrun.py all
 
 A worker that goes 15 minutes without finishing a test is stuck. A watchdog prints every thread's stack and exits it, so the run fails with the test's name in the log in place of waiting for the CI limit. `TAGRUN_TIMEOUT` sets the seconds, and tagrun refuses a value that is not a finite number above 0.
 
-With `-j auto` it runs the suite in parallel, and CI runs it that way. Each test module goes to one of several worker processes, one for each CPU less two. Each worker is `tagrun.py` itself running its share, with its own database next to the one in `TABSTOP_DB` and its own temporary folder, so no two workers share a store or a temporary folder. The shares are balanced by how long each module took in the last run, and by test counts on the first run. A module that would take longer than an even share is split by test class over several workers. The tests that must have the machine to themselves run alone after the others. Most of them have time limits that a busy machine would miss, and `test_public_hygiene` reads the scratch folders other tests make in the checkout. `SERIAL` in `tagrun.py` names these modules and says why for each. The summary is the same as a run in one process, with one more line giving the wall time and the number of workers.
+With `-j auto` it runs the suite in parallel. Each test module goes to one of several worker processes, one for each CPU less two, and in CI one for each CPU. Each worker is `tagrun.py` itself running its share, with its own database next to the one in `TABSTOP_DB` and its own temporary folder, so no two workers share a store or a temporary folder. The shares are balanced by how long each module took in the last run, and by test counts on the first run. A module that would take longer than an even share is split by test class over several workers. The tests that must have the machine to themselves run alone after the others. Most of them have time limits that a busy machine would miss, and `test_public_hygiene` reads the scratch folders other tests make in the checkout. `SERIAL` in `tagrun.py` names these modules and says why for each. The summary is the same as a run in one process, with one more line giving the wall time and the number of workers.
 
 A few tests are structural rather than behavioural. They parse the source with `ast` to check two things.
 
@@ -202,7 +202,8 @@ Privacy tests assert on what was opened, not only on what was printed.
 
 CI runs these checks.
 
-- the suite on Linux and macOS across Python 3.10, 3.11, 3.12, 3.13 and 3.14
+- the suite on Linux across Python 3.10, 3.11, 3.12, 3.13 and 3.14
+- the suite on macOS before a release
 - ruff and codespell
 - a smoke test on Windows with Python 3.14
 - an install of the built package into a clean environment
